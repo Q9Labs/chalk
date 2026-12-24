@@ -101,35 +101,42 @@ defmodule ChalkSync.WhiteboardV1.Episode do
   def set_presentation(%Identity{} = identity, operation) do
     with {:ok, commit} <- Repository.set_presentation(identity, operation) do
       {:ok, commit_frame(commit),
-       %{
-         "type" => "presentation_updated",
-         "scene_id" => commit.scene_id,
-         "revision" => Integer.to_string(commit.revision),
-         "presenting" => commit.presenting,
-         "presenter_id" => if(commit.presenting, do: identity.participant_id, else: nil)
-       }}
+       presentation_frame(commit, commit.presenting, identity.participant_id)}
     end
   end
 
+  defp presentation_frame(scene, presenting, presenter_id) do
+    %{
+      "type" => "presentation_updated",
+      "scene_id" => scene.scene_id,
+      "revision" => Integer.to_string(scene.revision),
+      "presenting" => presenting,
+      "presenter_id" => if(presenting, do: presenter_id, else: nil)
+    }
+  end
+
+  @doc "The pages of the current scene, and whether that revision of it is open for everyone."
   def snapshot(%Identity{} = identity, request_id) do
     with {:ok, snapshot} <- Repository.snapshot(identity),
          {:ok, pages} <- pages(snapshot.elements),
          true <- length(pages) <= @snapshot_max_pages do
-      {:ok,
-       pages
-       |> Enum.with_index()
-       |> Enum.map(fn {elements, page} ->
-         %{
-           "type" => "snapshot_page",
-           "request_id" => request_id,
-           "scene_id" => snapshot.scene_id,
-           "revision" => Integer.to_string(snapshot.revision),
-           "page" => page,
-           "page_count" => length(pages),
-           "elements" => elements,
-           "app_state" => snapshot.app_state
-         }
-       end)}
+      frames =
+        pages
+        |> Enum.with_index()
+        |> Enum.map(fn {elements, page} ->
+          %{
+            "type" => "snapshot_page",
+            "request_id" => request_id,
+            "scene_id" => snapshot.scene_id,
+            "revision" => Integer.to_string(snapshot.revision),
+            "page" => page,
+            "page_count" => length(pages),
+            "elements" => elements,
+            "app_state" => snapshot.app_state
+          }
+        end)
+
+      {:ok, frames, presentation_frame(snapshot, snapshot.is_presenting, snapshot.presenter_id)}
     else
       false -> {:error, :invalid_payload}
       other -> other
