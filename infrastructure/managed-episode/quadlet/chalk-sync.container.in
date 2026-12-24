@@ -1,6 +1,7 @@
 [Unit]
 Description=Chalk production SyncEngine
-After=network-online.target chalk-api.service
+After=network-online.target chalk-api.service chalk-host-lease.service
+Requires=chalk-host-lease.service
 # Sync does not need the API to run, so it does not Require it: while the database is away the API's start can
 # time out, and a Requires would cancel Sync's start with it and leave Sync down. Wants and PartOf keep the
 # ordering and the stop and restart that follow the API.

@@ -35,4 +35,17 @@ for unit in chalk-api chalk-sync; do
   grep -Fxq 'Restart=on-failure' "${work}/rendered/quadlet/${unit}.container" || fail "${unit} does not restart on failure"
 done
 ! grep -Eq '^Requires=.*chalk-api\.service' "${work}/rendered/quadlet/chalk-sync.container" || fail "chalk-sync requires the API, so a timed-out API start would strand it"
+# Two hosts must never run the same environment. Every unit that serves or dispatches needs this host's lease, and losing
+# the lease stops exactly those units.
+for unit in "${work}"/rendered/quadlet/*.container; do
+  name="$(basename "$unit" .container)"
+  case "$name" in chalk-redis | chalk-api-migrate | chalk-host-lease) continue ;; esac
+  grep -Eq '^Requires=.*chalk-host-lease\.service' "$unit" && grep -Eq '^After=.*chalk-host-lease\.service' "$unit" || fail "${name} can start without the host lease"
+  grep -Eq "^Conflicts=.*${name}\.service" "${work}/rendered/systemd/chalk-host-lease-lost.service" || fail "${name} keeps running after the host lease is lost"
+done
+lease="$(sed -n '/^---chalk-host-lease.service---$/,/^---.*---$/p' "${work}/generated")"
+for setting in Type=notify RestartPreventExitStatus=75 RestartMode=direct StopWhenUnneeded=yes OnFailure=chalk-host-lease-lost.service; do
+  grep -Fxq "$setting" <<<"$lease" || fail "the generated host lease unit lost ${setting}"
+done
+grep -Fq -- '--sdnotify=container' <<<"$lease" || fail "the host lease reports ready before it holds the lease"
 echo "PASS Quadlet generator accepts the rendered units (${quadlet}, $(podman --version))"

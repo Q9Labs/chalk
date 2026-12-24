@@ -11,6 +11,8 @@ ExecStartPre=/usr/local/libexec/chalk-deployment-controller boot-end
 ExecStart=/usr/local/libexec/chalk-deployment-controller restore
 RemainAfterExit=yes
 Restart=on-failure
+# 75 means another host serves this environment. Trying again would take its place the moment it stops for a deploy.
+RestartPreventExitStatus=75
 RestartSec=15s
 TimeoutStartSec=15min
 UMask=0077

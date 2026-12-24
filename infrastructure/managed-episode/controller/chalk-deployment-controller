@@ -744,6 +744,7 @@ install_runtime_files() {
     chalk-api-migrate.container \
     chalk-api.container \
     chalk-cloudflared.container \
+    chalk-host-lease.container \
     chalk-redis.container \
     chalk-runtime.network \
     chalk-recorder-capture.container \
@@ -754,6 +755,7 @@ install_runtime_files() {
     chalk-recorder-issuer.volume \
     chalk-sync.container
   remove_absent_runtime_files "${runtime_source}/systemd" "$runtime_systemd_dir" \
+    chalk-host-lease-lost.service \
     chalk-runtime.target \
     chalk-runtime-watchdog.service \
     chalk-runtime-watchdog.timer
@@ -1470,8 +1472,9 @@ stop_runtime_unit() {
   return "$status"
 }
 
+readonly ANOTHER_HOST_STATUS=75
 # Long-running runtime units in stop order. The migration is a one-shot that run_migrations runs on its own.
-readonly RUNTIME_UNITS=(chalk-recorder-capture chalk-recorder-render chalk-recorder-issuer chalk-cloudflared chalk-sync chalk-api chalk-redis)
+readonly RUNTIME_UNITS=(chalk-recorder-capture chalk-recorder-render chalk-recorder-issuer chalk-cloudflared chalk-sync chalk-api chalk-host-lease chalk-redis)
 
 # What a unit runs with once started from the installed files: its Quadlet (which pins the image), the network and
 # volume it uses, the staged contents of its environment files, and the inputs behind its secrets. Only digests are
@@ -1481,6 +1484,12 @@ runtime_unit_fingerprint() {
   if [[ ! -f "$quadlet" ]]; then
     printf 'absent\n'
     return 0
+  fi
+  if [[ "$unit" == chalk-host-lease ]]; then
+    # Restarting the lease stops everything that needs it, so a new API image alone does not: the running lease process
+    # does the same job. Only its unit or the database it uses does.
+    { grep -v '^Image=' "$quadlet"; grep '^CHALK_DATABASE_URL=' "${stage_root}/env/api.env" || true; } | sha256_stdin
+    return
   fi
   local line path name id destination
   {
@@ -1568,6 +1577,7 @@ runtime_unit_dependants() {
   case "$1" in
     chalk-redis) printf 'chalk-api\n' ;;
     chalk-api) printf 'chalk-sync\n' ;;
+    chalk-host-lease) printf 'chalk-%s\n' api sync cloudflared recorder-capture recorder-render recorder-issuer ;;
     chalk-recorder-issuer) printf 'chalk-recorder-capture\nchalk-recorder-render\n' ;;
   esac
 }
@@ -1613,6 +1623,10 @@ stop_runtime() {
       failed=true
     fi
   done
+  # The lease goes last, so another host cannot start while a unit here still runs. A release from before the lease has none.
+  if [[ -f "${runtime_quadlet_dir}/chalk-host-lease.container" ]] || run_user_systemctl is-active --quiet chalk-host-lease.service; then
+    stop_runtime_unit chalk-host-lease.service || failed=true
+  fi
   if ! stop_runtime_unit chalk-runtime.target; then
     failed=true
   fi
@@ -1620,7 +1634,13 @@ stop_runtime() {
 }
 
 start_runtime() {
-  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log"
+  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log" && return 0
+  # The lease unit exits with this status when another host holds the lease (apps/api/cmd/host-lease).
+  if [[ "$(run_user_systemctl show -p ExecMainStatus --value chalk-host-lease.service 2>/dev/null)" == "$ANOTHER_HOST_STATUS" ]]; then
+    : >"${stage_root}/another-host-serves"
+    printf 'FAIL another host holds the lease on this environment and is alive; nothing was started here\n' >&2
+  fi
+  return 1
 }
 
 run_migrations() {
@@ -1788,12 +1808,15 @@ snapshot_live_runtime() {
     cp "${runtime_quadlet_dir}/${file}" "${destination}/quadlet/${file}"
     chmod 600 "${destination}/quadlet/${file}"
   done
-  if [[ -f "${runtime_quadlet_dir}/chalk-api-migrate.container" ]]; then
-    require_regular_file "${runtime_quadlet_dir}/chalk-api-migrate.container"
-    cp "${runtime_quadlet_dir}/chalk-api-migrate.container" "${destination}/quadlet/chalk-api-migrate.container"
-    chmod 600 "${destination}/quadlet/chalk-api-migrate.container"
-  fi
-  for file in chalk-runtime.target chalk-runtime-watchdog.service chalk-runtime-watchdog.timer; do
+  # Earlier releases have neither of these units.
+  for file in chalk-api-migrate.container chalk-host-lease.container; do
+    [[ -f "${runtime_quadlet_dir}/${file}" ]] || continue
+    require_regular_file "${runtime_quadlet_dir}/${file}"
+    cp "${runtime_quadlet_dir}/${file}" "${destination}/quadlet/${file}"
+    chmod 600 "${destination}/quadlet/${file}"
+  done
+  for file in chalk-runtime.target chalk-runtime-watchdog.service chalk-runtime-watchdog.timer chalk-host-lease-lost.service; do
+    [[ "$file" != chalk-host-lease-lost.service || -f "${runtime_systemd_dir}/${file}" ]] || continue
     require_regular_file "${runtime_systemd_dir}/${file}"
     cp "${runtime_systemd_dir}/${file}" "${destination}/systemd/${file}"
     chmod 600 "${destination}/systemd/${file}"
@@ -2352,6 +2375,11 @@ restore() {
   set -e
   if ((restore_status != 0)); then
     fence_runtime || printf 'WARN runtime fencing reported errors\n' >&2
+    if [[ -e "${stage_root}/another-host-serves" ]]; then
+      # chalk-runtime-restore.service retries every status but this one.
+      printf 'FAIL active release not restored; runtime fenced\n' >&2
+      exit "$ANOTHER_HOST_STATUS"
+    fi
     fail "active release restore health failed; runtime fenced"
   fi
   request_release_id="$(jq -er '.release_id' "$active_pointer")"

@@ -23,7 +23,7 @@ function host(units: Record<string, string>, options: { installed?: string[]; ru
     `d="${state}"; log="${root}/log"; [ "$1" = --user ] && shift`,
     'case "$1" in',
     '  stop) [ "$2" = "$STUCK" ] && exit 1; rm -f "$d/$2" ;;',
-    `  start) echo "start $2" >> "$log"; for u in ${runtime}; do echo active > "$d/$u"; done ;;`,
+    `  start) echo "start $2" >> "$log"; [ "$2" = "$STUCK" ] && exit 1; for u in ${runtime}; do echo active > "$d/$u"; done ;;`,
     '  is-active) quiet=""; [ "$2" = --quiet ] && quiet=1 && shift; if [ -e "$d/$2" ]; then s=$(cat "$d/$2"); else s=inactive; fi; [ -z "$quiet" ] && echo "$s"; [ "$s" = active ] ;;',
     // Like systemd, disabling a unit file that does not exist fails.
     `  disable) unit="$2"; [ "$2" = --now ] && unit="$3"; case " ${installed} " in *" $unit "*) ;; *) exit 1 ;; esac; echo "disable $*" >> "$log"; [ "$2" = --now ] && [ "$3" != "$STUCK" ] && rm -f "$d/$3"; true ;;`,
@@ -45,7 +45,7 @@ function host(units: Record<string, string>, options: { installed?: string[]; ru
   };
 }
 
-const serving = Object.fromEntries(["chalk-api.service", "chalk-cloudflared.service", "chalk-recorder-issuer.service", "chalk-redis.service", "chalk-runtime-watchdog.timer", "chalk-sfu-window-controller.service", "chalk-sync.service"].map((unit) => [unit, "active"]));
+const serving = Object.fromEntries(["chalk-api.service", "chalk-cloudflared.service", "chalk-host-lease.service", "chalk-recorder-issuer.service", "chalk-redis.service", "chalk-runtime-watchdog.timer", "chalk-sfu-window-controller.service", "chalk-sync.service"].map((unit) => [unit, "active"]));
 
 hostTest("the fence stops every unit, the connector included, and an in-flight boot restore", () => {
   const fake = host({ ...serving, "chalk-runtime-restore.service": "activating" });
@@ -82,6 +82,22 @@ hostTest("unfencing starts the installed runtime and turns the boot restore back
   assert.match(fake.log(), /start chalk-runtime\.target/);
   assert.ok(fake.active().includes("chalk-cloudflared.service"));
   assert.ok(fake.active().includes("chalk-sfu-window-controller.service"));
+});
+
+// The runtime does not start while another host holds the lease. A host refused that way must stay fenced: with its boot
+// restore on, a later reboot would start it the moment the other host stops for a deploy.
+hostTest("unfencing a host whose runtime does not start leaves its boot restore and window controller off", () => {
+  for (const [stuck, runFiles] of [
+    ["chalk-runtime.target", true],
+    ["chalk-runtime-restore.service", false],
+  ] as const) {
+    const fake = host({}, { runFiles });
+    const unfenced = fake.run("unfence", stuck);
+    assert.notEqual(unfenced.status, 0);
+    assert.doesNotMatch(unfenced.stdout, /^unfenced$/m);
+    assert.doesNotMatch(fake.log(), /enable/);
+    assert.deepEqual(fake.active(), []);
+  }
 });
 
 hostTest("unfencing after a reboot runs the boot restore, because the runtime files under /run are gone", () => {

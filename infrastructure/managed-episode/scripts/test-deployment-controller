@@ -111,6 +111,7 @@ extra="${FAKE_MIGRATION_EXTRA:---allow-missing-version 20260819120000}"
 # The release's own unit templates, so a change to their restart policy travels the same install path as a real deploy.
 templates="$(dirname "$0")/../quadlet"
 sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-api.container.in" >"$output/quadlet/chalk-api.container"
+sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-host-lease.container.in" >"$output/quadlet/chalk-host-lease.container"
 sed "s|__SYNC_IMAGE_REFERENCE__|$(jq -er '.images.sync' "$1")|" "${templates}/chalk-sync.container.in" >"$output/quadlet/chalk-sync.container"
 printf 'Image=%s\nSecret=chalk-managed-migrator-database-url,type=mount,target=/run/chalk/migrate/database-url\nPodmanArgs=--entrypoint=/usr/local/bin/chalk-migrate\nExec=--database-url-file /run/chalk/migrate/database-url --target %s%s\n' "$image" "$target" "${extra:+ ${extra}}" >"$output/quadlet/chalk-api-migrate.container"
 printf '[Unit]\nDescription=fake runtime\n' >"$output/systemd/chalk-runtime.target"
@@ -466,6 +467,15 @@ fi
 running_units="${FAKE_COMMAND_LOG}.running-units"
 if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
   [[ -e "${running_units}/${*: -1}" ]]
+  exit
+fi
+# Another host holds the lease: the lease unit exits 75, so the target cannot start what requires it.
+if [[ "${FAKE_ANOTHER_HOST:-false}" == true && "$*" == '--user start chalk-runtime.target' ]]; then
+  : >"${running_units}/chalk-redis.service"
+  exit 1
+fi
+if [[ "$*" == '--user show -p ExecMainStatus --value chalk-host-lease.service' ]]; then
+  if [[ "${FAKE_ANOTHER_HOST:-false}" == true ]]; then echo 75; else echo 0; fi
   exit
 fi
 if [[ "${1:-}" == --user ]]; then
@@ -1577,6 +1587,40 @@ stop_line="$(grep -n '^systemctl .*stop chalk-api.service' "${fixture_root}/comm
 jq -e '.release_id == "cutover"' "${cutover_state}/active-release.json" >/dev/null || fail "a ready cutover did not become active"
 grep -Eq '^systemctl .*stop chalk-api\.service' "${fixture_root}/commands.log" || fail "a changed API was not restarted"
 ! grep -Eq '^systemctl .*stop chalk-(redis|cloudflared|recorder-[a-z]+)\.service|stop chalk-runtime\.target' "${fixture_root}/commands.log" || fail "a release that changed only API and Sync restarted Redis, the tunnel or the recorders"
+# The host lease runs from the API image, but a new image alone must not restart it: that would stop the tunnel too.
+grep -Eq '^INFO runtime cutover .* kept=[a-z,-]*chalk-host-lease[ ,]' "${fixture_root}/cutover-ready.log" || fail "a new API image restarted the host lease: $(grep "runtime cutover" "${fixture_root}/cutover-ready.log")"
+# A changed lease unit or database restarts it, and with it everything that requires it, tunnel included.
+printf 'stale\n' >"${fixture_root}/run/runtime-units/chalk-host-lease"
+: >"${fixture_root}/commands.log"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$cutover_state" ok >/dev/null 2>"${fixture_root}/lease-changed.log" || fail "a changed host lease did not restore"
+grep -Eq '^INFO runtime cutover restarted=chalk-sync,chalk-api,chalk-host-lease kept=none ' "${fixture_root}/lease-changed.log" || fail "a changed host lease did not restart what requires it: $(cat "${fixture_root}/lease-changed.log")"
+# Split-brain: another host already serves when a late release, or a boot restore, reaches this one. Neither may leave a
+# unit running here or move the active pointer, and the restore must exit with the status systemd does not retry.
+active_before="$(sha256sum <"${cutover_state}/active-release.json")"
+make_request late "${fixture_root}/late-request.json"
+make_manifest late >"${fixture_root}/late-manifest.json"
+for attempt in deploy restore; do
+  : >"${fixture_root}/commands.log"
+  printf '0' >"${fixture_root}/health-index"
+  rm -f "${fixture_root}/systemctl-failed"
+  status=0
+  if [[ "$attempt" == deploy ]]; then
+    FAKE_ANOTHER_HOST=true run_controller "$cutover_state" "${fixture_root}/late-request.json" "${fixture_root}/late-manifest.json" ok >"${fixture_root}/refused-${attempt}.log" 2>&1 || status=$?
+    [[ "$status" != 0 ]] || fail "a late release went live while another host served"
+  else
+    FAKE_ANOTHER_HOST=true run_restore "$cutover_state" ok >"${fixture_root}/refused-${attempt}.log" 2>&1 || status=$?
+    [[ "$status" == 75 ]] || fail "a refused boot restore exited ${status}, so systemd would retry it"
+  fi
+  grep -Fq 'FAIL another host holds the lease on this environment and is alive' "${fixture_root}/refused-${attempt}.log" || fail "the refused ${attempt} did not say why"
+  [[ -z "$(ls "${fixture_root}/commands.log.running-units")" ]] || fail "the refused ${attempt} left units running: $(ls "${fixture_root}/commands.log.running-units")"
+  [[ "$(sha256sum <"${cutover_state}/active-release.json")" == "$active_before" ]] || fail "the refused ${attempt} moved the active release"
+done
+grep -Fxq 'RestartPreventExitStatus=75' "${managed_root}/systemd/chalk-runtime-restore.service" || fail "the boot restore retries after another host refused it"
+# Failover: once the other host has gone, the same restore starts Chalk here.
+printf '0' >"${fixture_root}/health-index"
+run_restore "$cutover_state" ok >/dev/null || fail "the restore did not start after the other host was gone"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "the failover did not start the runtime"
 noflag_state="${fixture_root}/noflag-state"
 mkdir -p "$noflag_state"
 run_controller "$noflag_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "the base release did not deploy"
@@ -2038,7 +2082,7 @@ fi
 
 if group_enabled restore; then
   # A promoted runtime gives the user manager the container grace, not Ubuntu's 5 seconds.
-  grep -Fxq 'TimeoutStopSec=130' "${fixture_root}/systemd/user@.service.d/timeout.conf" || fail "user manager stop grace was not installed"
+  grep -Fxq 'TimeoutStopSec=145' "${fixture_root}/systemd/user@.service.d/timeout.conf" || fail "user manager stop grace was not installed"
   # The API unit reads boot.env without an optional prefix, so a deploy must leave the file in place before the API starts.
   [[ -s "${fixture_root}/run/boot.env" ]] || fail "deploy did not create boot.env for the API unit"
 
