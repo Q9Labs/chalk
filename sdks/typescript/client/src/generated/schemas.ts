@@ -3373,6 +3373,12 @@ export const EndEpisode429ResponseHeadersSchema = /* @__PURE__ */ (() =>
   }))();
 export type EndEpisode429ResponseHeaders = typeof EndEpisode429ResponseHeadersSchema.Type;
 
+export const EndEpisode503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type EndEpisode503ResponseHeaders = typeof EndEpisode503ResponseHeadersSchema.Type;
+
 export const FinalizeChatAttachmentUploadPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     uploadId: Schema.String,
@@ -3971,6 +3977,12 @@ export const IssueEpisodeParticipantSyncToken429ResponseHeadersSchema = /* @__PU
   }))();
 export type IssueEpisodeParticipantSyncToken429ResponseHeaders = typeof IssueEpisodeParticipantSyncToken429ResponseHeadersSchema.Type;
 
+export const IssueEpisodeParticipantSyncToken503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type IssueEpisodeParticipantSyncToken503ResponseHeaders = typeof IssueEpisodeParticipantSyncToken503ResponseHeadersSchema.Type;
+
 export const IssueScreenAnnotationHelperPairTicketRequestBodySchema = /* @__PURE__ */ (() => ScreenAnnotationHelperPairRequestSchema)();
 export type IssueScreenAnnotationHelperPairTicketRequestBody = typeof IssueScreenAnnotationHelperPairTicketRequestBodySchema.Type;
 
@@ -4543,6 +4555,12 @@ export const RemoveEpisodeParticipant429ResponseHeadersSchema = /* @__PURE__ */ 
   }))();
 export type RemoveEpisodeParticipant429ResponseHeaders = typeof RemoveEpisodeParticipant429ResponseHeadersSchema.Type;
 
+export const RemoveEpisodeParticipant503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type RemoveEpisodeParticipant503ResponseHeaders = typeof RemoveEpisodeParticipant503ResponseHeadersSchema.Type;
+
 export const RequestRecordingExportPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     recording_id: RecordingIdSchema,
@@ -4776,6 +4794,12 @@ export const SetEpisodeDeadline429ResponseHeadersSchema = /* @__PURE__ */ (() =>
   }))();
 export type SetEpisodeDeadline429ResponseHeaders = typeof SetEpisodeDeadline429ResponseHeadersSchema.Type;
 
+export const SetEpisodeDeadline503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type SetEpisodeDeadline503ResponseHeaders = typeof SetEpisodeDeadline503ResponseHeadersSchema.Type;
+
 export const SignalChalkSFUPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     episode_id: EpisodeIdSchema,
@@ -4798,6 +4822,12 @@ export const SignalChalkSFU429ResponseHeadersSchema = /* @__PURE__ */ (() =>
     "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
   }))();
 export type SignalChalkSFU429ResponseHeaders = typeof SignalChalkSFU429ResponseHeadersSchema.Type;
+
+export const SignalChalkSFU503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type SignalChalkSFU503ResponseHeaders = typeof SignalChalkSFU503ResponseHeadersSchema.Type;
 
 export const StartScreenAnnotationHelperDeviceCodeRequestBodySchema = /* @__PURE__ */ (() => HelperDeviceCodeStartSchema)();
 export type StartScreenAnnotationHelperDeviceCodeRequestBody = typeof StartScreenAnnotationHelperDeviceCodeRequestBodySchema.Type;

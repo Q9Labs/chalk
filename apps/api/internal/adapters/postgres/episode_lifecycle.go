@@ -67,6 +67,9 @@ func (r EpisodeLifecycleRepository) transaction(ctx context.Context, work func(*
 	}
 
 	if err := work(sqlc.New(tx), tx); err != nil {
+		if lockWaitTimeout(err) {
+			return fmt.Errorf("%w: %w", episodes.ErrLockWait, err)
+		}
 		return mapSFUWindowBindingError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

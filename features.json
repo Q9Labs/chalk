@@ -87,6 +87,7 @@
         "apps/api/internal/httpapi/admission_request.go",
         "apps/api/internal/httpapi/episode_focus.go",
         "apps/api/internal/httpapi/episode_focus_test.go",
+        "apps/api/internal/httpapi/episode_end_lock_wait_test.go",
         "apps/api/internal/httpapi/episode_lifecycle_auth_test.go",
         "apps/sync/test/chalk_sync/participant_details_postgres_test.exs",
         "sdks/typescript/react/src/components/AIBadgeSurfaces.test.tsx",

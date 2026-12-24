@@ -9748,6 +9748,14 @@
               }
             },
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "x-chalk-error-codes": ["service.unavailable"]
           }
         },
@@ -9922,6 +9930,14 @@
               }
             },
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "x-chalk-error-codes": ["service.unavailable"]
           }
         },
@@ -11166,6 +11182,14 @@
               }
             },
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "x-chalk-error-codes": ["media.unavailable", "service.unavailable"]
           }
         },
@@ -11369,6 +11393,14 @@
               }
             },
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "x-chalk-error-codes": ["service.unavailable"]
           }
         },
@@ -11529,6 +11561,14 @@
               }
             },
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "x-chalk-error-codes": ["service.unavailable"]
           }
         },

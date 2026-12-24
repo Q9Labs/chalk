@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
-	"github.com/q9labs/chalk/apps/api/internal/publicinvites"
 )
 
 func TestPublicLeaveLockTimeoutCanRetryTheSameRequest(t *testing.T) {
@@ -72,8 +71,8 @@ func TestPublicLeaveLockTimeoutCanRetryTheSameRequest(t *testing.T) {
 	input := episodes.PublicLeaveInput{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, ParticipantID: participantID, ParticipantGeneration: 1, Request: request}
 	_, err = service.LeavePublic(ctx, input)
 	var postgresError *pgconn.PgError
-	if !errors.Is(err, publicinvites.ErrAccessUnavailable) || !errors.As(err, &postgresError) || postgresError.Code != "55P03" || !strings.Contains(err.Error(), "lock lifecycle control") {
-		t.Fatalf("blocked leave = %v; want retryable access unavailable wrapping the control row lock timeout", err)
+	if !errors.Is(err, episodes.ErrLockWait) || !errors.As(err, &postgresError) || postgresError.Code != "55P03" || !strings.Contains(err.Error(), "lock lifecycle control") {
+		t.Fatalf("blocked leave = %v; want a retryable lock wait wrapping the control row lock timeout", err)
 	}
 	if err := blocker.Rollback(ctx); err != nil {
 		t.Fatal(err)
