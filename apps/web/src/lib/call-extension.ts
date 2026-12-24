@@ -2,7 +2,7 @@ import type { SpaceClient } from "@q9labsai/chalk-client";
 import { useEffect, useState } from "react";
 
 /** How much time one press of the host's button adds to a call. */
-export const EXTENSION_MINUTES = 30;
+const EXTENSION_MINUTES = 30;
 const EXTENSION_TIMEOUT_MS = 30_000;
 
 /**
