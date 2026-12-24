@@ -10,14 +10,18 @@
  * traffic: the text view folds it into one line per Tenant, so a burst of synthetic calls never hides a customer's broken one. A
  * burst is the same for traffic no name gives away: at least BURST_SIZE one-seat Episodes of one Tenant, each starting within
  * BURST_GAP_MS of the one before (an app store's pre-launch devices opening a public Space every minute, say).
+ *
+ * `outliers` compares the bad Episodes the sweep shows with its clean ones (outliers.mjs): the device, country, Tenant or call server
+ * the bad ones have in common.
  */
 import { diagnoseRows } from "../index.mjs";
-import { normalizeRow } from "../rows.mjs";
+import { attr, normalizeRow } from "../rows.mjs";
 import { seatTelemetry } from "../seat-telemetry.mjs";
 import { nameOf, peopleOf, roleOf } from "../seats.mjs";
 import { dedupe } from "../sources.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
+import { outliersOf } from "./outliers.mjs";
 
 /** @typedef {import("./sweep-read.mjs").SweepRead} SweepRead */
 /** @typedef {import("./sweep-read.mjs").SweepWindow} SweepWindow */
@@ -140,6 +144,10 @@ function judgeEpisode(episode, rows, read, now) {
   const result = diagnoseRows(id, dedupe(rows), [...read.gaps, ...early], { now, read: read.read });
   const names = new Map(result.seats.map((seat) => [seat.hash, nameOf([seat])]));
   const telemetry = seatTelemetry(rows);
+  const placed = rows
+    .filter((row) => row.event === "chalk_sfu.placed")
+    .toSorted((a, b) => a.time - b.time)
+    .at(-1);
   return {
     id,
     tenant: String(episode.tenant_id ?? "unknown"),
@@ -151,6 +159,8 @@ function judgeEpisode(episode, rows, read, now) {
     end_reason: episode.end_reason ?? null,
     seats: result.seats.length,
     outcome: result.outcome,
+    plane: /** @type {string | null} */ (result.plane?.provider ?? null),
+    region: /** @type {string | null} */ ((placed && attr(placed, "sfu_region")) ?? null),
     capacity: result.capacity,
     findings: result.findings.map((finding) => lineOf(finding, names)),
     gaps: result.gaps,
@@ -181,6 +191,14 @@ function bursts(episodes) {
 }
 
 /**
+ * The Episodes the sweep shows in full and answers for: the real ones, or every one when `--tenant` names their Tenant or `--person`
+ * names someone in them. The rest is folded traffic.
+ * @template {{ traffic: string }} E
+ * @param {{ window: SweepWindow, person: readonly string[], episodes: E[] }} sweep
+ */
+export const shownEpisodes = ({ window, person, episodes }) => (window.tenant !== null || person.length > 0 ? episodes : episodes.filter((episode) => episode.traffic === "real"));
+
+/**
  * Every Episode of the window, judged, flagged ones first; with `person`, only those where a seat's name holds one of the names.
  * Bursts are found before that filter, so an Episode keeps the traffic it has in the unfiltered sweep.
  * @param {SweepRead} read
@@ -196,5 +214,5 @@ export function judgeSweep(read, window, now, person = []) {
   const judged = read.db.filter((row) => row.event === "db.episode").map((episode) => judgeEpisode(episode, byEpisode.get(episode.episode_id) ?? [], read, now));
   for (const burst of bursts(judged)) for (const episode of burst) episode.traffic = "burst";
   const episodes = judged.filter((episode) => hasPerson(episode, person)).sort((a, b) => rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
-  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, episodes };
+  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, outliers: outliersOf(shownEpisodes({ window, person, episodes })), episodes };
 }

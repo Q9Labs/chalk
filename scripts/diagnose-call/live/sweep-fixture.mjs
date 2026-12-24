@@ -89,6 +89,25 @@ export function serverRows(episode, tenant, at) {
 }
 
 /**
+ * The rows of lesson number `n`: a teacher and a student on the same device, half an hour before `now`, placed in a region. Its Recording
+ * failed when `failed`, and nothing else went wrong.
+ * @param {number} n @param {{ now: number, tenant: string, tenant_name?: string, role?: string, os?: string, region?: string, failed: boolean }} lesson
+ */
+export function lessonRows(n, { now, tenant, tenant_name = "Customer", role = "member", os = "windows", region = "fra", failed }) {
+  const at = (/** @type {number} */ minutes) => new Date(now - minutes * 60_000).toISOString();
+  const id = (/** @type {string} */ kind) => `5e000000-0000-4000-8000-${`${kind}${n}`.padStart(12, "0")}`;
+  const episode = id("f");
+  const seats = ["1", "2"].map((kind) => ({ participant: id(kind), name: `Person ${kind}`, role: "collaborator", metadata: { role }, created_at: at(28), joined_at: at(28), left_at: at(5), left_reason: "left" }));
+  const stats = { type: "call_stats", window_ms: 10_000, send_bitrate_kbps: 30, recv_bitrate_kbps: 30, available_incoming_kbps: 5000, client_os: os, client_family: "chrome", country: "PK", rtt_ms: 60 };
+  return [
+    ...episodeRows({ id: episode, tenant, tenant_name, created_at: at(29), ended_at: at(4), end_reason: "linger_expired", seats, recordings: failed ? [{ id: id("3"), status: "failed" }] : [] }),
+    ...serverRows(episode, tenant, at(25)),
+    { _time: at(29), _rowId: `placed-${n}`, service: { name: "chalk-api" }, attributes: { event: "chalk_sfu.placed", tenant_id: tenant, episode_id: episode, sfu_region: region } },
+    ...seats.flatMap(({ participant }) => [20, 18, 16, 14, 12].map((minutes) => telemetryRow({ episode, tenant, participant, at: at(minutes), connection_id: `conn-${participant.slice(-4)}`, elapsed_ms: (30 - minutes) * 60_000, ...stats }))),
+  ];
+}
+
+/**
  * Stores whose `sweep` answers from these rows; `asked` collects each window it was asked for.
  * @param {readonly Record<string, any>[]} rows @param {import("./sweep-read.mjs").SweepWindow[]} [asked]
  */
