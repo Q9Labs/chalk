@@ -61,15 +61,15 @@ func (p *tapTimingPublication) announce() {
 	}
 	p.rig.mu.Lock()
 	p.rig.stream++
-	writer, stream := p.rig.writer, p.rig.stream
-	p.stream, p.write = stream, writer.EnqueueMedia
+	writer := p.rig.writer
+	p.stream, p.write = p.rig.stream, writer.EnqueueMedia
 	p.rig.mu.Unlock()
 	codec := protocol.CaptureTapCodecOpus
 	if p.track.Kind == captureplane.TrackKindVideo {
 		codec = protocol.CaptureTapCodecVP8
 	}
 	frame, err := protocol.EncodeCaptureTapTrackBegin(protocol.CaptureTapTrackBegin{
-		TapID: captureTapID, StreamID: stream, Owner: selector.Owner, Track: selector.Track, Codec: codec,
+		TapID: captureTapID, StreamID: p.stream, Owner: selector.Owner, Track: selector.Track, Codec: codec,
 		Source: selector.Source, Kind: selector.Kind, Layer: selector.Layer, PayloadType: 111, ClockRate: uint32(p.rate), SSRC: p.ssrc,
 	})
 	if err != nil || !writer.EnqueueFrame(frame, true) {
@@ -116,14 +116,11 @@ func (p *tapTimingPublication) send(instant time.Time) {
 		if p.track.Kind == captureplane.TrackKindVideo {
 			payload = payload[:1100]
 		}
-		p.rig.mu.Lock()
-		stream, write := p.stream, p.write
-		p.rig.mu.Unlock()
 		media := &protocol.CaptureTapMedia{
-			TapID: captureTapID, StreamID: stream, ExtendedSequence: p.sequence, Timestamp: timestamp, SSRC: p.ssrc,
+			TapID: captureTapID, StreamID: p.stream, ExtendedSequence: p.sequence, Timestamp: timestamp, SSRC: p.ssrc,
 			ArrivalUnixNano: arrival, PayloadType: 111, Payload: payload,
 		}
-		if !write(media) {
+		if !p.write(media) {
 			p.rig.t.Errorf("the sender could not send packet %d of %s", p.sequence, p.track.TrackReference)
 			return
 		}

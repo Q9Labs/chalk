@@ -149,7 +149,7 @@ func TestLocalTapSIGKILLAcknowledgedTailLoss(t *testing.T) {
 	}
 	_ = cmd.Wait()
 
-	track, err := waitLocalTapAnnounced(t, peer, pulled.MID)
+	track, err := peer.WaitForTrack(t.Context(), pulled.MID)
 	if err != nil {
 		t.Fatal(err)
 	}

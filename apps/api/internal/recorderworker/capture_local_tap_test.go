@@ -131,7 +131,7 @@ func TestLocalTapPeerReceivesTailThenEOFAndSendsKeyframeControl(t *testing.T) {
 	if !writer.EnqueueFrame(begin, true) {
 		t.Fatal("track begin dropped")
 	}
-	track, err := waitLocalTapAnnounced(t, peer, pulled.MID)
+	track, err := peer.WaitForTrack(t.Context(), pulled.MID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestLocalTapPeerSendsKeyframeAndStopControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	writer.EnqueueFrame(begin, true)
-	if _, err := waitLocalTapAnnounced(t, peer, pulled.MID); err != nil {
+	if _, err := peer.WaitForTrack(t.Context(), pulled.MID); err != nil {
 		t.Fatal(err)
 	}
 	if err := peer.RequestKeyFrame(pulled.MID); err != nil {
@@ -233,7 +233,7 @@ func TestLocalTapEOFFlushesFinalBundleWithoutTailLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	writer.EnqueueFrame(begin, true)
-	track, err := waitLocalTapAnnounced(t, peer, pulled.MID)
+	track, err := peer.WaitForTrack(t.Context(), pulled.MID)
 	if err != nil {
 		t.Fatal(err)
 	}

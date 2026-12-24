@@ -85,7 +85,6 @@ type Coordinator struct {
 	tracks           map[string]captureplane.PulledCaptureTrack
 	retryUnavailable bool
 	pullAttempt      uint64
-	pulledAgain      int
 }
 
 func NewCoordinator(authority AttemptAuthority, signaling SignalingPort, peer PeerPort, config Config) (*Coordinator, error) {

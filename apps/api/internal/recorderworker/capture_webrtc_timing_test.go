@@ -16,13 +16,11 @@ import (
 )
 
 // webRTCTimingCoordinator answers every plan with tracks that are already
-// negotiated, so a test decides when each of them starts to send. A track known
-// under several MIDs moves to the next one when it is pulled again.
+// negotiated, so a test decides when each of them starts to send.
 type webRTCTimingCoordinator struct {
 	captureTestCoordinator
-	rig   *tapTimingRig
 	mu    sync.Mutex
-	known map[captureplane.ProviderReference][]captureplane.PulledCaptureTrack
+	known map[captureplane.ProviderReference]captureplane.PulledCaptureTrack
 	plan  captureplan.Plan
 }
 
@@ -37,24 +35,12 @@ func (c *webRTCTimingCoordinator) Reconcile(_ context.Context, plan captureplan.
 	return c.Snapshot()
 }
 
-func (c *webRTCTimingCoordinator) PullAgain(_ context.Context, tracks []captureplane.PulledCaptureTrack) (recordercapture.Snapshot, error) {
-	c.mu.Lock()
-	for _, track := range tracks {
-		if known := c.known[track.TrackReference]; len(known) > 1 {
-			c.known[track.TrackReference] = known[1:]
-		}
-		c.rig.askedFor(track.TrackReference.String())
-	}
-	c.mu.Unlock()
-	return c.Snapshot()
-}
-
 func (c *webRTCTimingCoordinator) Snapshot() (recordercapture.Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	snapshot := recordercapture.Snapshot{PlanRevision: c.plan.Revision()}
 	for _, track := range c.plan.Tracks() {
-		snapshot.Tracks = append(snapshot.Tracks, c.known[track.TrackReference][0])
+		snapshot.Tracks = append(snapshot.Tracks, c.known[track.TrackReference])
 	}
 	return snapshot, nil
 }
@@ -66,9 +52,9 @@ func startWebRTCTimingRig(t *testing.T, tracks ...captureplane.PulledCaptureTrac
 	now := time.Now().UTC()
 	rig := &tapTimingRig{
 		t: t, now: now, plans: &tapTestPlans{next: make(chan captureplan.Plan, 8)}, storage: &captureTestStorage{key: bytesOf(0x24)},
-		done: make(chan error, 1), asked: map[string]bool{}, starts: map[string]int{}, sent: map[string]int{},
+		done: make(chan error, 1), sent: map[string]int{},
 	}
-	coordinator := &webRTCTimingCoordinator{rig: rig, known: map[captureplane.ProviderReference][]captureplane.PulledCaptureTrack{}}
+	coordinator := &webRTCTimingCoordinator{known: map[captureplane.ProviderReference]captureplane.PulledCaptureTrack{}}
 	sender, err := captureBenchAPI().NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +73,7 @@ func startWebRTCTimingRig(t *testing.T, tracks ...captureplane.PulledCaptureTrac
 		if _, err := sender.AddTrack(local); err != nil {
 			t.Fatal(err)
 		}
-		coordinator.known[track.TrackReference] = append(coordinator.known[track.TrackReference], track)
+		coordinator.known[track.TrackReference] = track
 		publications = append(publications, rig.publication(track, uint32(index+1), func(media *protocol.CaptureTapMedia) bool {
 			return local.WriteRTP(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: uint16(media.ExtendedSequence), Timestamp: media.Timestamp}, Payload: media.Payload}) == nil
 		}))

@@ -85,11 +85,11 @@ func startLocalTapCameraAndMic(t *testing.T, tapID uint32, queue int) (*LocalTap
 		}
 		writer.EnqueueFrame(frame, true)
 	}
-	camera, err := waitLocalTapAnnounced(t, peer, "0")
+	camera, err := peer.WaitForTrack(t.Context(), "0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	microphone, err := waitLocalTapAnnounced(t, peer, "1")
+	microphone, err := peer.WaitForTrack(t.Context(), "1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,19 +224,4 @@ func TestLocalTapTrackEndLeavesTheTrackIdleUntilItsPublicationReturns(t *testing
 	if packet, _, err := camera.ReadRTP(); err != nil || packet.Payload[0] != 1 {
 		t.Fatalf("returning camera read %v", err)
 	}
-}
-
-// waitLocalTapAnnounced returns mid's track once the SFU announced it, which is
-// before it sends anything.
-func waitLocalTapAnnounced(t *testing.T, peer *LocalTapPeer, mid captureplane.ProviderReference) (CaptureMediaTrack, error) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		peer.mu.Lock()
-		track := peer.byMID[mid.String()]
-		peer.mu.Unlock()
-		if track != nil && track.Codec() != "" {
-			return track, nil
-		}
-	}
-	return nil, errors.New("the track was never announced")
 }

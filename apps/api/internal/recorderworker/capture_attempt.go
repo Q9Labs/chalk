@@ -22,7 +22,7 @@ import (
 const (
 	defaultCaptureInitialPlanWait  = 10 * time.Second
 	defaultCapturePlanWait         = 2 * time.Second
-	defaultCaptureSilentTrackWait  = 10 * time.Second
+	defaultCaptureLateTrackWait    = time.Minute
 	defaultCaptureRTPDeadline      = 250 * time.Millisecond
 	defaultCaptureCloseTimeout     = 15 * time.Second
 	defaultCaptureLifecycleRetry   = 100 * time.Millisecond
@@ -160,7 +160,6 @@ type PionCaptureAttempt struct {
 type captureCoordinator interface {
 	Bootstrap(context.Context, captureplan.Plan) (recordercapture.Snapshot, error)
 	Reconcile(context.Context, captureplan.Plan) (recordercapture.Snapshot, error)
-	PullAgain(context.Context, []captureplane.PulledCaptureTrack) (recordercapture.Snapshot, error)
 	Snapshot() (recordercapture.Snapshot, error)
 	Close(context.Context, bool) error
 	RenewLease(capturesignaling.WorkerLease) error
@@ -360,7 +359,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 				cancel(nil)
 				return finish(err, writer)
 			}
-		case event := <-late.plans(planEvents):
+		case event := <-planEvents:
 			if event.checkpointNoRTP {
 				if err := writer.checkpointNoRTP(runCtx, event.at); err != nil {
 					cancel(nil)
@@ -546,7 +545,6 @@ func (a *PionCaptureAttempt) bindTracksWhileWatchingPlans(ctx context.Context, w
 	if err := writer.observePlan(plan); err != nil {
 		return nil, captureplan.Plan{}, false, err
 	}
-	since := a.config.Now()
 bindPlan:
 	for {
 		bindCtx, cancelBind := context.WithTimeout(ctx, a.config.InitialPlanWait)
@@ -576,7 +574,7 @@ bindPlan:
 					return nil, captureplan.Plan{}, false, err
 				}
 				if bound.err == nil {
-					late.update(snapshot.Tracks, bound, since)
+					late.update(snapshot.Tracks, bound.missing)
 				}
 				return bound.tracks, plan, false, bound.err
 			case event := <-runtimeEvents:

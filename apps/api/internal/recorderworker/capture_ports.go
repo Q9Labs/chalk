@@ -211,9 +211,9 @@ type CaptureAttemptConfig struct {
 	Environment     string
 	InitialPlanWait time.Duration
 	PlanWait        time.Duration
-	// SilentTrackWait is how long a planned track may send nothing before it is
-	// pulled again for the first time.
-	SilentTrackWait time.Duration
+	// LateTrackWait is how long after InitialPlanWait a planned track that sends
+	// no RTP is reported missing. It is still attached when it starts later.
+	LateTrackWait   time.Duration
 	RTPReadDeadline time.Duration
 	CloseTimeout    time.Duration
 	// KeyFrameInterval asks each video sender for a keyframe at least this
@@ -237,8 +237,8 @@ func (c CaptureAttemptConfig) normalized() CaptureAttemptConfig {
 	if c.InitialPlanWait > captureplan.MaximumWait {
 		c.InitialPlanWait = captureplan.MaximumWait
 	}
-	if c.SilentTrackWait <= 0 {
-		c.SilentTrackWait = defaultCaptureSilentTrackWait
+	if c.LateTrackWait <= 0 {
+		c.LateTrackWait = defaultCaptureLateTrackWait
 	}
 	if c.PlanWait <= 0 {
 		c.PlanWait = defaultCapturePlanWait

@@ -46,9 +46,6 @@ func localTapSelector(track captureplane.PulledCaptureTrack) (protocol.CaptureTa
 	}
 	return selector, nil
 }
-
-// WaitForTrack returns mid's track once it sent a packet, as the Pion peer does. An
-// announcement alone does not count: a track may be announced and send nothing.
 func (p *LocalTapPeer) WaitForTrack(ctx context.Context, mid captureplane.ProviderReference) (CaptureMediaTrack, error) {
 	p.mu.Lock()
 	track := p.byMID[mid.String()]
@@ -57,12 +54,12 @@ func (p *LocalTapPeer) WaitForTrack(ctx context.Context, mid captureplane.Provid
 		return nil, fmt.Errorf("local capture tap MID %s is not registered", mid)
 	}
 	select {
-	case <-track.startedCh:
+	case <-track.boundCh:
 		return track, nil
 	default:
 	}
 	select {
-	case <-track.startedCh:
+	case <-track.boundCh:
 		return track, nil
 	case <-track.done:
 	case <-p.done:
