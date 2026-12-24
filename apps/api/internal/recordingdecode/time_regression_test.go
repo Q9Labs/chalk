@@ -3,6 +3,7 @@ package recordingdecode
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,6 +126,50 @@ func step(on bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+// A clock that jumps back to before the recording stands still at one time, because the recorder stores none below zero.
+// Its pictures stand still too, so the log line has to name that case.
+func TestTheLogNamesAJumpToBeforeTheStart(t *testing.T) {
+	logger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(logger) })
+	for _, codec := range []string{"opus", "h264", "vp8"} {
+		for name, test := range map[string]struct {
+			back   int64
+			before bool
+		}{
+			"within the recording": {back: 5_000},
+			"to before the start":  {back: 60_000, before: true},
+		} {
+			t.Run(codec+" "+name, func(t *testing.T) {
+				var output bytes.Buffer
+				slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+				source := recordingpresentation.MediaSource{Kind: recordingpresentation.MediaKindCamera}
+				order, regressions := NewSoundOrder(recordingpresentation.MediaSource{Kind: recordingpresentation.MediaKindMicrophone}, 60_000), timeRegressions{}
+				clock := pictureClock{regressions: &regressions, limit: 60 * uint32(videoClockRate), inPlace: true}
+				for index := range int64(200) {
+					at := max(0, 10_000+jumpsBack(100, 20, test.back)(index))
+					if codec == "opus" {
+						order.Place(regressionPacket(int(index), at, opusClockRate, []byte{0x48, 1, 2}, false))
+						continue
+					}
+					for part := range 8 {
+						packet := regressionPacket(int(index)*8+part, at, videoClockRate, []byte{0x90, 0x80, 0x80, byte(index), 1, 2}, part == 7)
+						placed := clock.next(packet, codec == "vp8")
+						regressions.count(uint64(packet.Timestamp), uint64(placed), videoClockRate, clock.inPlace)
+					}
+				}
+				if codec == "opus" {
+					order.Log(t.Context(), "recording")
+				} else {
+					regressions.log(t.Context(), "file", "recording", source)
+				}
+				if line := output.String(); !strings.Contains(line, fmt.Sprintf("jumped_before_start=%t", test.before)) {
+					t.Errorf("the log says %q, want jumped_before_start=%t", line, test.before)
+				}
+			})
+		}
+	}
 }
 
 // A VP8 picture that is newer than the last one goes on in its place after a jump, also when pictures between them were

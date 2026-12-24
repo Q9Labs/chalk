@@ -37,16 +37,21 @@ type timeRegressions struct {
 	first, filled uint64 // the time of the first of them, and up to where the track was filled then
 	jumps         int
 	furthest      uint64
+
+	stoodAt     uint64 // the last time behind that a sound or picture had
+	stood       int    // how many in a row had it
+	beforeStart bool
 }
 
 // place returns where something with the time at belongs in a track that is filled up to reached. It reports false when
 // that time is filled and the clock has not jumped, as far as is known yet.
 func (r *timeRegressions) place(at, reached uint64) (uint64, bool) {
-	switch {
-	case at >= reached:
+	if at >= reached {
 		r.offset, r.behind = 0, 0
 		return at, true
-	case at+r.offset >= reached:
+	}
+	r.stand(at)
+	if at+r.offset >= reached {
 		r.behind = 0
 		return at + r.offset, true
 	}
@@ -64,6 +69,16 @@ func (r *timeRegressions) place(at, reached uint64) (uint64, bool) {
 	r.offset = max(r.filled-r.first, reached-at)
 	r.furthest = max(r.furthest, r.offset)
 	return at + r.offset, true
+}
+
+// stand counts sounds or pictures behind that say the same time. The recorder stores no time before the start, so a
+// clock that jumped back to before it stands still there. No other clock does.
+func (r *timeRegressions) stand(at uint64) {
+	if at != r.stoodAt {
+		r.stoodAt, r.stood = at, 0
+	}
+	r.stood++
+	r.beforeStart = r.beforeStart || r.stood >= lastingJump
 }
 
 // count adds one packet with the time at. One that is out of place starts before reached, up to where the track is filled.
@@ -110,7 +125,8 @@ func (r *timeRegressions) log(ctx context.Context, output, recordingID string, s
 	}
 	slog.Log(ctx, level, "a track's stored time went back; its recording goes on without refusing it",
 		"event", "recording.track_time_regressed", "output", output, "recording_id", recordingID, "source_id", source.SourceID, "kind", string(source.Kind),
-		"packets", r.packets, "regressed_packets", r.regressed, "clock_jumps", r.jumps, "furthest_jump_ms", ticksToMillisecondsFloor(r.furthest, rate))
+		"packets", r.packets, "regressed_packets", r.regressed, "clock_jumps", r.jumps, "furthest_jump_ms", ticksToMillisecondsFloor(r.furthest, rate),
+		"jumped_before_start", r.beforeStart)
 }
 
 // SoundOrder gives each packet of one microphone its place in the recording.
@@ -154,6 +170,7 @@ type pictureClock struct {
 	limit       uint32 // the last time that belongs to the recording
 	stored      uint32 // the last picture's own time
 	placed      uint32 // where it was put
+	ended       bool   // whether its last packet was seen
 	inPlace     bool   // whether that is the place its clock gives, and not one it is held at
 	ssrc        uint32
 	id          vp8PictureID
@@ -165,7 +182,10 @@ func (c *pictureClock) next(packet recordingbundle.RTPPacket, vp8 bool) uint32 {
 	if !vp8 {
 		if packet.Timestamp != c.stored {
 			c.move(packet.Timestamp)
+		} else if c.ended && c.stored < c.placed {
+			c.regressions.stand(uint64(c.stored)) // another picture at the same time
 		}
+		c.ended = packet.Marker
 		return c.placed
 	}
 	var descriptor codecs.VP8Packet
