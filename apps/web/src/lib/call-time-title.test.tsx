@@ -37,3 +37,12 @@ it("counts the last five minutes down in the tab, and gives the title back when 
   act(() => root.unmount());
   expect(document.title).toBe("Algebra · Chalk");
 });
+
+it("leaves a title the page set during the countdown", () => {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root.render(<CallTimeTitle deadline={new Date(Date.now() + 200_000).toISOString()} />));
+  expect(document.title).toBe("3:20 left · Algebra · Chalk");
+  document.title = "Dashboard · Chalk";
+  act(() => root.unmount());
+  expect(document.title).toBe("Dashboard · Chalk");
+});

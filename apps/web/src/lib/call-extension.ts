@@ -30,6 +30,6 @@ export function useCallExtension(client: SpaceClient, deadline: string | null | 
   };
   return {
     message: extension === "pending" ? "Adding time…" : extension === "failed" ? "Couldn’t add time. Try again." : "Need more time?",
-    action: deadline && available && extension !== "pending" ? { label: `Add ${EXTENSION_MINUTES} min`, onClick: () => void extend() } : undefined,
+    action: deadline && available && extension !== "pending" ? { label: `Add ${EXTENSION_MINUTES} min`, onClick: () => void extend(), addsTime: true } : undefined,
   };
 }

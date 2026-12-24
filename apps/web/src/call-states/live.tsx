@@ -53,7 +53,7 @@ export function Live({
         spaceName={spaceName}
         layout={layout}
         screenAnnotation={annotation}
-        timeLimit={galleryLimit() === null ? undefined : new URLSearchParams(location.search).get("as") === "guest" ? { message: "The host can extend this call." } : { message: "Need more time?", action: { label: "Add 30 min", onClick: () => undefined } }}
+        timeLimit={galleryLimit() === null ? undefined : new URLSearchParams(location.search).get("as") === "guest" ? { message: "The host can extend this call." } : { message: "Need more time?", action: { label: "Add 30 min", onClick: () => undefined, addsTime: true } }}
         onLeft={() => undefined}
         onHome={() => undefined}
       />

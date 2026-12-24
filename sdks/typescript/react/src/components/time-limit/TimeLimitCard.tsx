@@ -11,6 +11,14 @@ export interface TimeLimitCardProps {
   readonly onDismiss: () => void;
 }
 
+/**
+ * What a screen reader says about the time limit. The count on screen ticks every second, so it stays out of the live
+ * region and only this line is read: once when the bar appears and again when it turns urgent.
+ */
+export function timeLimitAnnouncement(seconds: number): string {
+  return seconds <= 60 ? "Less than a minute left in this call." : "Less than 5 minutes left in this call.";
+}
+
 /** The bar drains over the last five minutes. */
 const WINDOW_SECONDS = 300;
 
@@ -24,7 +32,10 @@ export function TimeLimitCard({ seconds, message, action, onDismiss }: TimeLimit
   return (
     <>
       <TimeLimitStyles />
-      <section data-part="time-limit-bar" data-urgent={urgent || undefined} className="chalk-time-bar" role={urgent ? "alert" : "status"} aria-label="Call time limit">
+      <section data-part="time-limit-bar" data-urgent={urgent || undefined} className="chalk-time-bar" aria-label="Call time limit">
+        <span key={urgent ? "urgent" : "soon"} className="sr-only" role={urgent ? "alert" : "status"}>
+          {timeLimitAnnouncement(seconds)}
+        </span>
         <svg className="chalk-time-bar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 7v5l3 2" />
@@ -59,13 +70,15 @@ export function TimeLimitCard({ seconds, message, action, onDismiss }: TimeLimit
  * A touch opens it on the first tap and adds time on the second, so a stray tap never extends the call.
  */
 export function TimeLimitChip({ seconds, action }: { readonly seconds: number; readonly action: { readonly label: string; readonly onClick: () => void } }) {
-  const [open, setOpen] = useState(false);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] A chip opened by touch folds again after a few seconds untouched.
+  // How it opened: a mouse closes it by leaving and the keyboard by moving on, so only a tap needs the timer below.
+  const [openedBy, setOpenedBy] = useState<"mouse" | "keyboard" | "tap" | null>(null);
+  const open = openedBy !== null;
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] A chip opened by a tap folds again after a few seconds untouched.
   useEffect(() => {
-    if (!open) return;
-    const timer = setTimeout(() => setOpen(false), 5000);
+    if (openedBy !== "tap") return;
+    const timer = setTimeout(() => setOpenedBy(null), 5000);
     return () => clearTimeout(timer);
-  }, [open]);
+  }, [openedBy]);
   return (
     <>
       <TimeLimitStyles />
@@ -77,18 +90,18 @@ export function TimeLimitChip({ seconds, action }: { readonly seconds: number; r
         data-urgent={seconds <= 60 || undefined}
         aria-label={`${action.label}. Call ends in ${formatDuration(seconds)}.`}
         onPointerEnter={(event) => {
-          if (event.pointerType === "mouse") setOpen(true);
+          if (event.pointerType === "mouse") setOpenedBy("mouse");
         }}
         onPointerLeave={(event) => {
-          if (event.pointerType === "mouse") setOpen(false);
+          if (event.pointerType === "mouse") setOpenedBy(null);
         }}
         // Only keyboard focus opens it: a tap focuses the button too, and that tap must open the chip, not add time.
         onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) setOpen(true);
+          if (event.currentTarget.matches(":focus-visible")) setOpenedBy("keyboard");
         }}
-        onBlur={() => setOpen(false)}
+        onBlur={() => setOpenedBy(null)}
         onClick={() => {
-          if (!open) setOpen(true);
+          if (!open) setOpenedBy("tap");
           else action.onClick();
         }}
       >

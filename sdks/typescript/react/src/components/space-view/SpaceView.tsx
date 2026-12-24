@@ -85,7 +85,14 @@ export interface SpaceViewWhiteboard {
 }
 
 export interface SpaceViewProps {
-  readonly timeLimit?: { readonly message: string; readonly action?: { readonly label: string; readonly onClick: () => void } };
+  readonly timeLimit?: {
+    readonly message: string;
+    /**
+     * The bar's button. Set `addsTime` when it extends the call: only then does a closed bar leave a chip by the timer and
+     * the pop-out window offer it, so a button that leaves the call, such as a sign-up link, stays on the bar alone.
+     */
+    readonly action?: { readonly label: string; readonly onClick: () => void; readonly addsTime?: boolean };
+  };
   readonly colorScheme?: "light" | "dark";
   readonly onColorSchemeChange?: (colorScheme: "light" | "dark") => void;
   readonly spaceName: string;
@@ -314,7 +321,8 @@ export function SpaceView({
   const limitSeconds = countdown.seconds !== null && countdown.seconds > 0 ? countdown.seconds : null;
   const limitCard = limitWarning && limitWarning.minutes !== 10 && limitSeconds !== null ? limitSeconds : null;
   // A host who closes the bar keeps a small chip beside the timer that adds time, so closing it is never a dead end.
-  const limitChip = !limitWarning && limitSeconds !== null && limitSeconds <= 300 && timeLimit?.action ? limitSeconds : null;
+  const addTime = timeLimit?.action?.addsTime ? timeLimit.action : undefined;
+  const limitChip = !limitWarning && limitSeconds !== null && limitSeconds <= 300 && addTime ? limitSeconds : null;
   const limitToast: Toast[] = limitWarning?.minutes === 10 ? [{ id: limitWarning.id, type: "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
   const audioPlaybackToasts = blockedAudioPlaybackToasts(media.audioPlayback.blocked, () => void client.media.resumeAudioPlayback().catch(() => undefined));
   const toasts: Toast[] = [
@@ -351,7 +359,7 @@ export function SpaceView({
     reactionsEnabled: feature("reactions"),
     handRaiseEnabled: feature("handRaise"),
     runCommand,
-    timeLimit: limitSeconds !== null && limitSeconds <= 300 ? { seconds: limitSeconds, action: timeLimit?.action } : undefined,
+    timeLimit: limitSeconds !== null && limitSeconds <= 300 ? { seconds: limitSeconds, action: addTime } : undefined,
   });
   return (
     <ParticipantVolumeProvider>
@@ -397,7 +405,7 @@ export function SpaceView({
                   },
                   duration: episodeDuration,
                   timeLeft: countdown.seconds,
-                  timeControl: limitChip !== null && timeLimit?.action ? <TimeLimitChip seconds={limitChip} action={timeLimit.action} /> : undefined,
+                  timeControl: limitChip !== null && addTime ? <TimeLimitChip seconds={limitChip} action={addTime} /> : undefined,
                   isRecording: recording.current?.status === "recording",
                   layout: headerLayout,
                   onLayoutChange: updateLayout,

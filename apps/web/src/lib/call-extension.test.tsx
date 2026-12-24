@@ -19,14 +19,18 @@ function Extension({ client, deadline, available }: { readonly client: SpaceClie
 
 it("adds 30 minutes once, says so while it waits, and offers the button again when the new deadline arrives", async () => {
   let finish: () => void = () => undefined;
-  const extendEpisode = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+  const asked: number[] = [];
+  const extendEpisode = (minutes: number) => {
+    asked.push(minutes);
+    return new Promise<void>((resolve) => (finish = resolve));
+  };
   const client = { extendEpisode } as unknown as SpaceClient;
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root.render(<Extension client={client} deadline="2026-12-23T14:05:00.000Z" available />));
   expect(shown.message).toBe("Need more time?");
   expect(shown.action?.label).toBe("Add 30 min");
   act(() => shown.action!.onClick());
-  expect(extendEpisode).toHaveBeenCalledWith(30);
+  expect(asked).toEqual([30]);
   expect(shown.message).toBe("Adding time…");
   expect(shown.action).toBeUndefined();
   await act(async () => finish());

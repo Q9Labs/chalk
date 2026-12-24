@@ -24,13 +24,26 @@ it("hears each warning once, as its threshold is crossed, so the call can chime 
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const deadline = new Date(Date.now() + 302_000).toISOString();
   act(() => root.render(<Countdown deadline={deadline} onWarning={(minutes) => heard.push(minutes)} />));
-  // 5:02 left on joining is still inside the ten-minute warning.
-  expect(heard).toEqual([10]);
+  // Joining with 5:02 left shows the ten-minute warning without chiming for it.
+  expect(heard).toEqual([]);
   act(() => void vi.advanceTimersByTime(3_000));
-  expect(heard).toEqual([10, 5]);
+  expect(heard).toEqual([5]);
   act(() => void vi.advanceTimersByTime(30_000));
-  expect(heard).toEqual([10, 5]);
+  expect(heard).toEqual([5]);
   act(() => void vi.advanceTimersByTime(210_000));
-  expect(heard).toEqual([10, 5, 1]);
+  expect(heard).toEqual([5, 1]);
   act(() => root.unmount());
+});
+
+it("does not chime again when the call view comes back inside a threshold, as after a reconnect", () => {
+  const heard: number[] = [];
+  const deadline = new Date(Date.now() + 180_000).toISOString();
+  const first = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => first.render(<Countdown deadline={deadline} onWarning={(minutes) => heard.push(minutes)} />));
+  act(() => first.unmount());
+  const second = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => second.render(<Countdown deadline={deadline} onWarning={(minutes) => heard.push(minutes)} />));
+  act(() => void vi.advanceTimersByTime(5_000));
+  expect(heard).toEqual([]);
+  act(() => second.unmount());
 });

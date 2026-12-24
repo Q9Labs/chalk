@@ -40,6 +40,7 @@ export function TimeLimitFixture({ role = "owner", ended = false, seconds = 600 
             role === "owner"
               ? {
                   label: "Add 30 min",
+                  addsTime: true,
                   onClick: () =>
                     client.updateSnapshot((snapshot) => ({ ...snapshot, connection: { ...snapshot.connection, episode: snapshot.connection.episode && { ...snapshot.connection.episode, deadline: new Date(Date.parse(snapshot.connection.episode.deadline ?? "") + 1800000).toISOString() } } })),
                 }

@@ -11,6 +11,7 @@ import { Overflow, PersonTile, place, SelfView, SpeakerStrip, type AvatarRecipe 
 import { styleWindow } from "./style-window";
 import { useGallery, useSeatCap, useWake, useWindowSize, type WindowSize } from "./use-pop-out-stage";
 import { formatDuration } from "../space-header/space-header-contract";
+import { timeLimitAnnouncement } from "../time-limit/TimeLimitCard";
 
 export type { PopOutMediaControl, PopOutReactions } from "./PopOutControls";
 export type { PopOutAvatar } from "./PopOutTiles";
@@ -89,7 +90,11 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphon
 /** The call's time limit over the top of the window, so a host presenting from another tab still sees it and can add time. */
 function TimeLeft({ seconds, action }: PopOutTimeLimit) {
   return (
-    <div className="chalk-po-limit" data-urgent={seconds <= 60 || undefined} role="status">
+    <div className="chalk-po-limit" data-urgent={seconds <= 60 || undefined}>
+      {/* The count ticks every second, so only this line is announced: once at five minutes and once in the last minute. */}
+      <span className="chalk-po-sr" role="status">
+        {timeLimitAnnouncement(seconds)}
+      </span>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
         <circle cx="12" cy="13" r="8" />
         <path d="M12 9v4l2.5 2.5M9.5 2.5h5" />

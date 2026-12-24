@@ -1,5 +1,5 @@
 import { callCountdown } from "@q9labsai/chalk-client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const SHOWN_FROM_SECONDS = 300;
 
@@ -23,18 +23,23 @@ export function CallTimeTitle({ deadline }: { readonly deadline: string | null |
   const { seconds } = callCountdown(deadline, now);
   const left = seconds !== null && seconds > 0 && seconds <= SHOWN_FROM_SECONDS ? seconds : null;
   const [title, setTitle] = useState<string | null>(null);
+  const written = useRef<string | null>(null);
   const showing = left !== null;
   useEffect(() => {
     if (!showing) return;
     const original = document.title;
     setTitle(original);
     return () => {
-      document.title = original;
+      // A title the page set meanwhile, such as a new route's, is newer than the one saved here: leave it.
+      if (document.title === written.current) document.title = original;
+      written.current = null;
       setTitle(null);
     };
   }, [showing]);
   useEffect(() => {
-    if (left !== null && title !== null) document.title = timeLeftTitle(left, title);
+    if (left === null || title === null) return;
+    written.current = timeLeftTitle(left, title);
+    document.title = written.current;
   }, [left, title]);
   return null;
 }
