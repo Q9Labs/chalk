@@ -81,27 +81,33 @@ func RecordMoved(ctx context.Context, reason LossReason) { RecordRecovery(ctx, r
 // errStaleIncarnation means a node answered for another boot than the binding's.
 var errStaleIncarnation = errors.New("chalk sfu answered for a replaced node incarnation")
 
-// recoveryCandidates lists the nodes that may take a recovering Episode, in the order Place
-// uses: every node that answered within the freshness window, is not draining and speaks a wire
-// protocol this API can send. It does not guess at capacity from the probe: the probe's totals do
-// not show what the Episode already holds on a node, so the node's own atomic reserve decides. It
+// recoveryCandidates lists the nodes that may take a recovering Episode of that many Participants:
+// every node that answered within the freshness window, is not draining and speaks a wire protocol
+// this API can send. Nodes whose last probe shows room for it within their budget come first, because
+// a node may take a recovery past its budget, and that room belongs to its own growing classes while
+// another node is free. Each group keeps the order Place uses. The probe only orders them: its totals
+// do not show what the Episode already holds on a node, so the node's own atomic reserve decides. It
 // does no I/O and, unlike Place, never offers another provider.
-func (f *Fleet) recoveryCandidates() []*Adapter {
+func (f *Fleet) recoveryCandidates(participants int) []*Adapter {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var candidates []*Adapter
+	var roomy, full []*Adapter
 	for _, node := range f.placementOrder {
 		load, probed := f.loads[node.node]
 		if !probed || !f.readyFor(node.node, load, time.Now()) {
 			continue
 		}
-		candidates = append(candidates, node)
+		if charged, _ := f.charged(node.node, load); load.room-charged >= load.reservation(participants) {
+			roomy = append(roomy, node)
+		} else {
+			full = append(full, node)
+		}
 	}
-	return candidates
+	return append(roomy, full...)
 }
 
 // Recover reserves room for a live Episode whose allocation was lost and returns where it
-// now goes. It tries the candidates in placement order and takes the first node whose
+// now goes. It tries the candidates in order and takes the first node whose
 // atomic reserve accepts the Episode's whole shape; a refusal or an unreachable node moves on
 // to the next. When none accepts it returns mediaplane.ErrRecoveryRefused with a bounded
 // reason and the binding stays as it was. Nothing here commits: the caller commits the
@@ -119,7 +125,7 @@ func (f *Fleet) recoveryCandidates() []*Adapter {
 // outcome. Ending those sessions here could close the ones a winning replica has since rejoined,
 // because the end call carries no allocation fence.
 func (f *Fleet) Recover(ctx context.Context, reason LossReason, from mediaplane.Binding, tenantID, episodeID string, participants int) (mediaplane.Placement, error) {
-	candidates := f.recoveryCandidates()
+	candidates := f.recoveryCandidates(participants)
 	if len(candidates) == 0 {
 		RecordRecovery(ctx, reason, outcomeNoNode)
 		return mediaplane.Placement{}, fmt.Errorf("%w: %s", mediaplane.ErrRecoveryRefused, outcomeNoNode)
@@ -184,15 +190,15 @@ func (f *Fleet) recoveryHoldSeconds() int {
 	return recoveryHoldSeconds
 }
 
-// ChargeRecovered counts a recovered Episode against the node until the next probe shows its
+// ChargeRecovered counts a recovered Episode, at its whole size, against the node until the next probe shows its
 // hold, as Place does for a new Episode. The node already acknowledged that hold, so a probe read
 // after now shows it. Only the caller whose binding commit won charges it, so replicas and racing
 // requests that reserved the same Episode charge it once.
-func (f *Fleet) ChargeRecovered(node string) {
+func (f *Fleet) ChargeRecovered(node string, participants int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := time.Now()
-	f.inflight[node] = append(f.inflight[node], &charge{at: now, packets: f.loads[node].episode, heldAt: now})
+	f.inflight[node] = append(f.inflight[node], &charge{at: now, packets: f.loads[node].reservation(participants), heldAt: now})
 }
 
 func (f *Fleet) logRecovery(ctx context.Context, message, node string, err error) {
