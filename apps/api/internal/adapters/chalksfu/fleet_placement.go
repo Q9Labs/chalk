@@ -44,7 +44,7 @@ import (
 // growth is charged softly instead, for growthTTL: later classes count it when they look for a node
 // with room for their expected size, so a booked class does not take the room an unbooked class
 // needs to grow, but a first join never does. A short placement is charged only its first join and
-// gets no hold, since the node cannot hold more.
+// gets no hold, since the node cannot hold more. A request that names a node considers it alone.
 //
 // It reads the last probes and does no I/O of its own, because Episode creation calls it inside a
 // database transaction; the hold is sent in the background.
@@ -52,7 +52,7 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	expected := request.ExpectedSize()
-	selection := f.selectPlacement(expected, request.Expected == 0, f.regionRanks(request.Country))
+	selection := f.selectPlacement(expected, request.Expected == 0, request.Node, f.regionRanks(request.Country))
 	if selection.node == nil {
 		return f.refusal(selection, time.Now()), false
 	}
@@ -104,10 +104,13 @@ type placementSelection struct {
 }
 
 // selectPlacement finds the node for a class of expected Participants, by best fit, or by most room
-// for an unbooked class (see Place). It holds f.mu.
-func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter) int) placementSelection {
+// for an unbooked class (see Place), from the node named only when that is set. It holds f.mu.
+func (f *Fleet) selectPlacement(expected int, unbooked bool, only string, rank func(*Adapter) int) placementSelection {
 	var selection, fallback placementSelection
 	for index, node := range f.placementOrder {
+		if only != "" && node.node != only {
+			continue
+		}
 		load, free, growth, ok := f.candidate(node, &selection)
 		if !ok {
 			continue

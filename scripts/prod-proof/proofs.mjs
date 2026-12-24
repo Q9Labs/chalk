@@ -15,6 +15,7 @@ import { findChalkSfuSpace, chalkSfuSpaceKind, chalkSfuSpaces, spacePlane } from
 import { manualPolicy, spacePayload } from "./space-fixture.mjs";
 import { createEpisodeWhenSpaceClears } from "./space-clears.mjs";
 import { startProofScreenShare } from "./screen-share.mjs";
+import { trackEpisode } from "./tracked-episode.mjs";
 
 // Each key lives 55 minutes; a longer run creates another one and the earlier key stays valid until it expires.
 export async function createProofKey(run) {
@@ -115,10 +116,6 @@ export async function openEpisode(run) {
 }
 // A reused Space is not the run's own, so cleanup learns of an Episode created in it from the
 // ownership file, which this writes before the Episode is used.
-export async function trackEpisode(run, space, episode) {
-  run.ownership.episodes = [...(run.ownership.episodes ?? []), { space_id: space.id, id: episode.id }];
-  await saveOwnership(run);
-}
 // A Space holds one live Episode, and a proof Space is shared with the run before it. Proof runs do not overlap, so a live
 // Episode that carries another run's proof_run_id was left by a proof whose cleanup did not finish: end it. An Episode with no
 // proof_run_id belongs to someone else and is never ended; it only gets the wait below.

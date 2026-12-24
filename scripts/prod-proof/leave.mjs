@@ -3,7 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { evaluateOwnLeaves } from "./leave-criteria.mjs";
 import { launchGuests, waitForMediaProgress } from "./media.mjs";
-import { createSpace, episodeEnd, prepareIntegration, trackEpisode } from "./proofs.mjs";
+import { createSpace, episodeEnd, prepareIntegration } from "./proofs.mjs";
+import { trackEpisode } from "./tracked-episode.mjs";
 import { check, mediaPlane, save } from "./runtime.mjs";
 
 async function createEpisode(run) {

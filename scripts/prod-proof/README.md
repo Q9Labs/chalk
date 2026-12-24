@@ -8,6 +8,8 @@ The proof identity is a dedicated credential held in the team password store, wi
 
 Proof Spaces belong on the Chalk SFU media plane unless a proof explicitly tests another plane. That keeps the default evidence aligned with the media system production actually uses.
 
+To check one Chalk SFU node, pass `--sfu-node=<node>` (for example `--sfu-node=fra1-a`), or set the "Real call proof" workflow's `sfu_node` input. Every Episode the run starts must then land on that node: the API refuses the Episode when the node is full, draining, guarded or silent, and never moves it to another node. The run reads each Episode's node back when it starts and again at the end, and fails if either differs. No other node is drained or changed. The API accepts a node name only with the operator read token beside the proof's own key; `docs/managed-release.md` says where that token lives.
+
 Overlap is a correctness problem, not just a flake. A proof that cannot acquire its needed capture slot, origin or window must retry or fail honestly rather than racing another proof and attributing the wrong evidence.
 
 ## What a proof must show
