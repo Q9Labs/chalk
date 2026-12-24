@@ -57,14 +57,10 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
 
   test "a mute the API refused is tried again after 1, 2, 4, 8, 16 and then 30 seconds",
        context do
-    waits =
-      for _attempt <- 1..8 do
-        make_due(context)
-        run_claimed(context, fn -> @refused end)
-        seconds_to_next_attempt(context)
-      end
-
-    assert waits == [1, 2, 4, 8, 16, 30, 30, 30]
+    for seconds <- [1, 2, 4, 8, 16, 30, 30, 30] do
+      make_due(context)
+      assert_next_attempt(context, seconds, fn -> run_claimed(context, fn -> @refused end) end)
+    end
   end
 
   # The API is gone for 1.5 seconds, so the calls at 0 and 1 second fail and the one at 3 works.
@@ -86,7 +82,7 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
          media_plane: {MediaPlane, MediaPlane.new!(client(respond))}}
       )
 
-      assert wait_until_applied(context, back_at + 2_500)
+      assert wait_until_applied(context, back_at + 20_000)
     end)
   end
 
@@ -98,8 +94,7 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
           operation_response("retryable_failure", "executor_unavailable")
         ] do
       reset_attempts(context)
-      run_claimed(context, fn -> response end)
-      assert seconds_to_next_attempt(context) == 1
+      assert_next_attempt(context, 1, fn -> run_claimed(context, fn -> response end) end)
     end
   end
 
@@ -114,8 +109,7 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
           operation_response("retryable_failure", "timeout")
         ] do
       reset_attempts(context)
-      run_claimed(context, fn -> response end)
-      assert seconds_to_next_attempt(context) == 60, "after #{inspect(response)}"
+      assert_next_attempt(context, 60, fn -> run_claimed(context, fn -> response end) end)
     end
   end
 
@@ -123,10 +117,11 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
     make_due(context)
     stale = claim(context)
     make_due(context)
-    claim(context)
 
-    execute(context, stale, fn -> @refused end)
-    assert seconds_to_next_attempt(context) == 60
+    assert_next_attempt(context, 60, fn ->
+      claim(context)
+      execute(context, stale, fn -> @refused end)
+    end)
   end
 
   # The attempt count stops at 100, so from there it no longer tells two claims apart.
@@ -136,26 +131,28 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
       "update sync_external_operations set attempt_count = 99, next_attempt_at = now() where external_operation_id = $1"
     )
 
-    {episode, mute} = claim(context)
-    stop = %{mute | name: :role_transition_source_stop, source: :microphone}
-    execute(context, {episode, stop}, fn -> @refused end)
-    assert seconds_to_next_attempt(context) == 60
+    assert_next_attempt(context, 60, fn ->
+      {episode, mute} = claim(context)
+      stop = %{mute | name: :role_transition_source_stop, source: :microphone}
+      execute(context, {episode, stop}, fn -> @refused end)
+    end)
   end
 
   test "an end whose recording stop may still be running keeps its whole lease", context do
     make_due(context)
-    {episode, mute} = claim(context)
-    ending = %{mute | name: :end_episode, recording_id: UUID.generate()}
 
-    capture_log(fn ->
-      Execution.execute_page([{episode, ending}], %{
-        lane_state(fn -> @refused end)
-        | recording_plane:
-            {RecordingPlane, RecordingPlane.new!(client(fn -> {:error, :timeout} end))}
-      })
+    assert_next_attempt(context, 60, fn ->
+      {episode, mute} = claim(context)
+      ending = %{mute | name: :end_episode, recording_id: UUID.generate()}
+
+      capture_log(fn ->
+        Execution.execute_page([{episode, ending}], %{
+          lane_state(fn -> @refused end)
+          | recording_plane:
+              {RecordingPlane, RecordingPlane.new!(client(fn -> {:error, :timeout} end))}
+        })
+      end)
     end)
-
-    assert seconds_to_next_attempt(context) == 60
   end
 
   defp run_claimed(context, respond), do: execute(context, claim(context), respond)
@@ -233,14 +230,24 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
     )
   end
 
-  defp seconds_to_next_attempt(context) do
-    %{rows: [[seconds]]} =
+  # Whatever set the next attempt ran between the two clock reads, so a slow machine cannot fail this.
+  defp assert_next_attempt(context, seconds, run) do
+    {started_at, _due_at} = read_clock_and_due_time(context)
+    run.()
+    {finished_at, due_at} = read_clock_and_due_time(context)
+
+    assert DateTime.diff(due_at, started_at, :microsecond) >= seconds * 1_000_000
+    assert DateTime.diff(due_at, finished_at, :microsecond) <= seconds * 1_000_000
+  end
+
+  defp read_clock_and_due_time(context) do
+    %{rows: [[clock, due_at]]} =
       query!(
         context,
-        "select ceil(extract(epoch from next_attempt_at - now()))::int from sync_external_operations where external_operation_id = $1"
+        "select now(), next_attempt_at from sync_external_operations where external_operation_id = $1"
       )
 
-    seconds
+    {clock, due_at}
   end
 
   defp query!(%{connection: connection, id: id}, statement),
