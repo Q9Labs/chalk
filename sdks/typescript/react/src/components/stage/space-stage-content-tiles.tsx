@@ -1,5 +1,5 @@
 import type { ScreenShareCapture, ScreenShareOptions } from "@q9labsai/chalk-client";
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, type ComponentType } from "react";
 import { cn } from "../../utils/cn";
 import { ChalkButton } from "../chalk-ui";
 import type { Participant } from "../participant-grid/ParticipantGrid";
@@ -19,32 +19,32 @@ function BoardOpening() {
 }
 
 /**
- * Shown when the board chunk cannot be fetched, so that does not take the call view down with it. After a deploy the
- * chunk this page knows is gone, and a browser never asks again for one that failed: only a new page can load the board.
+ * A component whose code arrives on its own, or a notice in its place when `load` cannot fetch it, so that does not take
+ * the call view down with it. After a deploy the chunk this page knows is gone, and a browser never asks again for one
+ * that failed: only a new page can load it.
  */
-function BoardUnavailable() {
-  return (
+const lazyContent = <Props extends object>(load: () => Promise<ComponentType<Props>>, content: string) => {
+  const Unavailable = () => (
     <div role="alert" className="grid h-full place-content-center justify-items-center gap-3 rounded-[inherit] bg-[var(--chalk-surface)] px-6 text-center text-sm text-[var(--chalk-muted-text)]">
-      The board could not load. Check your connection, then refresh the page.
+      The {content} could not load. Check your connection, then refresh the page.
       <ChalkButton variant="outline" onClick={() => globalThis.location.reload()}>
         Refresh
       </ChalkButton>
     </div>
   );
-}
-
-/** The board, or the notice in its place when `load` cannot fetch it. */
-export const lazyBoard = (load: () => Promise<Pick<typeof import("../board/Board"), "Board">>) =>
-  lazy(() =>
+  return lazy(() =>
     load().then(
-      (module) => ({ default: module.Board }),
-      () => ({ default: BoardUnavailable }),
+      (component) => ({ default: component }),
+      () => ({ default: Unavailable }),
     ),
   );
+};
+
+export const lazyBoard = (load: () => Promise<Pick<typeof import("../board/Board"), "Board">>) => lazyContent(() => load().then((module) => module.Board), "board");
+export const lazyDocumentView = (load: () => Promise<Pick<typeof import("./DocumentView"), "DocumentView">>) => lazyContent(() => load().then((module) => module.DocumentView), "file");
 
 const Board = lazyBoard(() => import("../board/Board"));
-
-const DocumentView = lazy(() => import("./DocumentView").then((module) => ({ default: module.DocumentView })));
+const DocumentView = lazyDocumentView(() => import("./DocumentView"));
 
 type DocumentContentItem = Extract<ContentItem, { readonly kind: "document" }>;
 type ScreenShareContentItem = Extract<ContentItem, { readonly kind: "screen-share" }>;
