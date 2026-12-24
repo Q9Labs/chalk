@@ -34,7 +34,7 @@ type tapTestPlans struct {
 	previous  captureplan.Plan
 	changedAt time.Time
 	questions int
-	away      atomic.Bool  // every request fails with a 500 meanwhile
+	away      atomic.Bool  // every request fails with a 500 meanwhile, and so does the question that is waiting
 	slow      atomic.Int64 // nanoseconds that the answer with a new plan is late
 	untimed   atomic.Bool  // answers say no times, as an API of an earlier release
 	patient   atomic.Bool  // a question waits as long as it asks to, and not 50 ms
@@ -57,9 +57,6 @@ func (p *tapTestPlans) WaitForPlan(ctx context.Context, input captureplan.WaitIn
 	p.mu.Lock()
 	p.questions++
 	p.mu.Unlock()
-	if p.away.Load() {
-		return captureplan.Change{}, HTTPError{Status: http.StatusInternalServerError, Retryable: true}
-	}
 	asked := time.Now()
 	wait := 50 * time.Millisecond
 	if p.patient.Load() {
@@ -67,6 +64,9 @@ func (p *tapTestPlans) WaitForPlan(ctx context.Context, input captureplan.WaitIn
 	}
 	timeout := time.After(wait)
 	for {
+		if p.away.Load() {
+			return captureplan.Change{}, HTTPError{Status: http.StatusInternalServerError, Retryable: true}
+		}
 		if change, ok := p.change(input.AfterRevision, asked); ok {
 			time.Sleep(time.Duration(p.slow.Load()))
 			return change, nil

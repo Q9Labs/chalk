@@ -22,9 +22,11 @@ func TestAnUntimedAPICostsLittleSoundAndStoresNoneAfterAMute(t *testing.T) {
 	const lostAtMost = 600 * time.Millisecond
 	for name, test := range map[string]struct {
 		rolledBack bool // in the middle of the recording
+		cutOff     bool // the rollback also ends the question that is waiting, and refuses the next ones for a moment
 		stop       bool // the recording stops instead of a mute
 	}{
 		"mute": {}, "stop": {stop: true}, "mute after a rollback": {rolledBack: true}, "stop after a rollback": {rolledBack: true, stop: true},
+		"mute after a rollback with an outage": {rolledBack: true, cutOff: true}, "stop after a rollback with an outage": {rolledBack: true, cutOff: true, stop: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -32,7 +34,13 @@ func TestAnUntimedAPICostsLittleSoundAndStoresNoneAfterAMute(t *testing.T) {
 			if test.rolledBack {
 				time.Sleep(700 * time.Millisecond)
 				capture.plans.untimed.Store(true)
-				time.Sleep(captureplan.WakeFallback) // until the question that is waiting is answered
+				if test.cutOff {
+					capture.plans.away.Store(true)
+					time.Sleep(outageRetry)
+					capture.plans.away.Store(false)
+				} else {
+					time.Sleep(captureplan.WakeFallback) // until the question that is waiting is answered
+				}
 			}
 			time.Sleep(1300 * time.Millisecond)
 			sent := capture.sfu.sent(capture.alice)
