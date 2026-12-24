@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/q9labs/chalk/apps/api/internal/accessgrants"
+	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -37,7 +38,7 @@ func requireParticipantMediaCredential(verifier ParticipantMediaVerifier) func(h
 				writeServiceUnavailable(w)
 				return
 			}
-			ctx := accessgrants.WithSubject(r.Context(), subject)
+			ctx := mediaplane.WithHandOut(accessgrants.WithSubject(r.Context(), subject), subject.CredentialID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

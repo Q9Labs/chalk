@@ -89,11 +89,6 @@ type CreateSessionRequest struct {
 	AllocationGeneration *int64 `json:"allocationGeneration,omitempty"`
 }
 
-type CreateSessionResponse struct {
-	ConnectionID    string `json:"connectionId"`
-	NodeIncarnation string `json:"nodeIncarnation"`
-}
-
 // TracksRequest is a push (local tracks with the client's offer) or a pull
 // (remote tracks without SDP). One request never mixes both. A push with no tracks
 // renegotiates the connection without publishing, as an ICE restart does: the

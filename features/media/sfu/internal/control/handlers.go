@@ -93,7 +93,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	}
 	noteScope(r, request.Scope)
 	trace := traceOf(r)
-	response, err := s.node.Create(request.OperationID, request.Scope, kind, request.AllocationGeneration)
+	response, err := s.node.Create(request.OperationID, request.Scope, kind, request.AllocationGeneration, r.Header.Get(protocol.HeaderReuseUnused) == "true")
 	if err != nil {
 		s.traceRefused(request, trace, err)
 		return err
@@ -105,7 +105,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) addTracks(w http.ResponseWriter, r *http.Request) error {
 	var request protocol.TracksRequest
-	session, err := s.sessionFor(w, r, &request, func() protocol.Scope { return request.Scope })
+	session, err := s.usedSession(w, r, &request, func() protocol.Scope { return request.Scope })
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func (s *Server) addTracks(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) renegotiate(w http.ResponseWriter, r *http.Request) error {
 	var request protocol.RenegotiateRequest
-	session, err := s.sessionFor(w, r, &request, func() protocol.Scope { return request.Scope })
+	session, err := s.usedSession(w, r, &request, func() protocol.Scope { return request.Scope })
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (s *Server) renegotiate(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) closeTracks(w http.ResponseWriter, r *http.Request) error {
 	var request protocol.CloseTracksRequest
-	session, err := s.sessionFor(w, r, &request, func() protocol.Scope { return request.Scope })
+	session, err := s.usedSession(w, r, &request, func() protocol.Scope { return request.Scope })
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (s *Server) closeTracks(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) updateTracks(w http.ResponseWriter, r *http.Request) error {
 	var request protocol.UpdateTracksRequest
-	session, err := s.sessionFor(w, r, &request, func() protocol.Scope { return request.Scope })
+	session, err := s.usedSession(w, r, &request, func() protocol.Scope { return request.Scope })
 	if err != nil {
 		return err
 	}
@@ -259,6 +259,15 @@ func (s *Server) sessionFor(w http.ResponseWriter, r *http.Request, body any, sc
 		session.Note(traceOf(r))
 	}
 	return session, err
+}
+
+// usedSession is sessionFor for a request a browser made, which claims the session for its hand-out.
+func (s *Server) usedSession(w http.ResponseWriter, r *http.Request, body any, scope func() protocol.Scope) (*media.Session, error) {
+	session, err := s.sessionFor(w, r, body, scope)
+	if err != nil {
+		return nil, err
+	}
+	return session, session.Claim(r.Header.Get(protocol.HeaderHandOut))
 }
 
 // decode reads one bounded JSON body and rejects unknown fields and trailing data.

@@ -19,7 +19,7 @@ func TestVerifierReturnsParticipantMediaSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if subject != fixture.subject {
+	if withoutCredentialID(subject) != fixture.subject {
 		t.Fatalf("subject = %#v, want %#v", subject, fixture.subject)
 	}
 }
@@ -269,7 +269,7 @@ func TestExpiredCredentialReturnsOnlyAuthenticatedSubject(t *testing.T) {
 		claims["iat"], claims["nbf"], claims["exp"] = now-86400, now-86400, now-86100
 	})
 	subject, err := fixture.verifier.Verify(context.Background(), token)
-	if !errors.Is(err, accessgrants.ErrExpired) || subject != fixture.subject {
+	if !errors.Is(err, accessgrants.ErrExpired) || withoutCredentialID(subject) != fixture.subject {
 		t.Fatalf("expired subject=%+v err=%v", subject, err)
 	}
 	malformed := rewriteClaims(t, token, fixture.privateKey, func(claims map[string]any) { claims["participant_generation"] = 0 })

@@ -201,6 +201,7 @@ func (a accessPort) RefreshPublicAccess(ctx context.Context, input publicinvites
 		if !sameMediaSubject(proof, arrival) {
 			return publicinvites.PublicAccessGrant{}, publicinvites.ErrMediaProofRejected
 		}
+		ctx = mediaplane.WithHandOut(ctx, proof.CredentialID)
 	}
 	return a.resumePublicAccess(ctx, arrival, input.MediaClients, input.ReplaceMediaConnection)
 }
@@ -323,7 +324,7 @@ func (a accessPort) issue(ctx context.Context, arrival publicinvites.Arrival, re
 			Provider: service.Provider(), Scope: scopeOf(result.Participant.TenantID, result.Participant.EpisodeID, result.Participant.ID, result.Participant.Generation), Episode: episode,
 			ParticipantName: arrival.DisplayName, ExternalParticipantID: result.Participant.ID.String(), ParticipantPreset: "contributor",
 			Metadata:   map[string]string{"tenant_id": arrival.TenantID.String(), "space_id": arrival.SpaceID.String()},
-			AllowRelay: allowRelay,
+			AllowRelay: allowRelay, ReuseUnused: !refresh,
 		})
 	}
 	if err != nil {
@@ -344,9 +345,8 @@ func (a accessPort) issue(ctx context.Context, arrival publicinvites.Arrival, re
 	mediaSubject := accessgrants.Subject{
 		TenantID: arrival.TenantID, SpaceID: arrival.SpaceID, EpisodeID: result.Episode.ID,
 		ParticipantID: result.Participant.ID, ParticipantGeneration: result.Participant.Generation,
-		Provider: provider,
+		Provider: provider, ConnectionID: providerSubject, CredentialID: mediaplane.HandOut(ctx),
 	}
-	mediaSubject.ConnectionID = providerSubject
 	mediaToken, telemetryToken, err := issueGrantCredentials(ctx, a.mediaTokens, clients, mediaSubject)
 	if err != nil {
 		return publicinvites.PublicAccessGrant{}, err
