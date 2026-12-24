@@ -10,14 +10,13 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
   def child_spec(options), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
 
   def start_link(options) do
-    {:ok, opts} = Database.connection_options(Keyword.fetch!(options, :url))
+    {:ok, opts} = Database.listener_options(Keyword.fetch!(options, :url))
 
     SimpleConnection.start_link(
       __MODULE__,
       Keyword.get(options, :reader, Repository),
       Keyword.merge(opts,
         name: Keyword.get(options, :name, __MODULE__),
-        auto_reconnect: true,
         sync_connect: Keyword.get(options, :sync_connect, false)
       )
     )

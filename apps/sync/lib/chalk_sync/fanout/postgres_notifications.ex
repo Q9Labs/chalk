@@ -44,10 +44,8 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
         :error -> Application.fetch_env!(:chalk_sync, :database_url)
       end
 
-    {:ok, connection_options} = Database.connection_options(url)
-
-    {:ok, notifications} =
-      Postgrex.Notifications.start_link(Keyword.put(connection_options, :auto_reconnect, true))
+    {:ok, listener_options} = Database.listener_options(url)
+    {:ok, notifications} = Postgrex.Notifications.start_link(listener_options)
 
     listen_ref = Database.listen(notifications, @channel)
     publication_ref = Database.listen(notifications, @publication_channel)
