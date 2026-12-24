@@ -4970,7 +4970,12 @@ returns integer language sql stable as $$
     select count(*)::integer
     from recording_job_attempt_authorities authority
     join recording_colocated_capture_workers worker on worker.worker_id::text = authority.lease_owner
-    where authority.job_id = target_job_id and authority.kind = 'capture';
+    where authority.job_id = target_job_id and authority.kind = 'capture'
+      and not exists (
+          select 1 from recording_capture_publication_failures failure
+          where failure.job_id = authority.job_id and failure.attempt_count = authority.attempt_count
+            and failure.fencing_generation = authority.fencing_generation
+      );
 $$;
 
 -- True while the colocated worker may take another attempt of the capture job: fewer than three
@@ -5361,9 +5366,6 @@ create table participant_presence_leases (
 );
 create index participant_presence_leases_expiry_idx on participant_presence_leases(expires_at);
 
--- Publication runs after completion has locked the capture job. A volatile
--- function gets a fresh snapshot, including a worker callback that committed
--- while completion waited for that lock.
 create table recording_capture_publication_failures (
     job_id uuid not null,
     attempt_count integer not null,
@@ -5372,6 +5374,18 @@ create table recording_capture_publication_failures (
     foreign key (job_id, attempt_count, fencing_generation)
         references recording_job_attempt_authorities(job_id, attempt_count, fencing_generation)
 );
+comment on table recording_capture_publication_failures is
+    'Attempts that failed for a reason outside the capture and count toward no attempt limit.';
+
+-- A day covers a fault that starts in the evening and is fixed the next working day. The pieces are kept far longer.
+create function recording_capture_completion_retry_open(target_recording_id uuid)
+returns boolean language sql stable as $$
+    select exists (
+        select 1 from recording_pipelines pipeline
+        where pipeline.recording_id = target_recording_id
+          and pipeline.stop_requested_at + interval '24 hours' > clock_timestamp()
+    );
+$$;
 
 create function recording_capture_completion_attempts(target_job_id uuid)
 returns integer language sql stable as $$
@@ -5385,6 +5399,9 @@ returns integer language sql stable as $$
       );
 $$;
 
+-- Publication runs after completion has locked the capture job. A volatile
+-- function gets a fresh snapshot, including a worker callback that committed
+-- while completion waited for that lock.
 create function recording_publish_completed_capture_stop(source_recording_id uuid, trace_id text, span_id text)
 returns boolean
 language plpgsql
