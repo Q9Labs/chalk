@@ -211,9 +211,8 @@ type CaptureAttemptConfig struct {
 	Environment     string
 	InitialPlanWait time.Duration
 	PlanWait        time.Duration
-	// LateTrackWait bounds how long a planned track that sent no RTP at bind
-	// time is still attached when its first packet arrives. After it the
-	// track is reported missing and stays out of the Recording.
+	// LateTrackWait is how long after InitialPlanWait a planned track that sends
+	// no RTP is reported missing. It is still attached when it starts later.
 	LateTrackWait   time.Duration
 	RTPReadDeadline time.Duration
 	CloseTimeout    time.Duration

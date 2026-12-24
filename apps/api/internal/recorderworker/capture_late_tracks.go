@@ -10,18 +10,17 @@ import (
 )
 
 // lateTrackWatch waits for planned MIDs that sent no RTP yet, so no track waits
-// for another. Each MID has its own bounded wait that starts when it is first
-// missing and ends in an attach or in a recording.capture_track_missing line.
+// for another. Each MID has its own wait that starts when it is first missing and
+// ends when the track sends or leaves the plan, however long that takes: a camera
+// that sends nothing costs no attempt, and one that starts late is recorded.
 // Waiting on the first packet itself, not on a checkpoint, starts the reader the
 // moment the track arrives, so the late track keeps its true place on the
-// Recording's clock. An expired binding stays recorded so a later plan change
-// cannot start its wait again.
+// Recording's clock.
 type lateTrackWatch struct {
 	attempt  *PionCaptureAttempt
 	ctx      context.Context
 	results  chan lateTrackResult
 	watching map[string]*lateTrackEntry
-	expired  map[string]captureplane.PulledCaptureTrack
 }
 
 type lateTrackEntry struct {
@@ -39,19 +38,16 @@ type lateTrackResult struct {
 func newLateTrackWatch(ctx context.Context, attempt *PionCaptureAttempt) *lateTrackWatch {
 	return &lateTrackWatch{
 		attempt: attempt, ctx: ctx, results: make(chan lateTrackResult, 16),
-		watching: make(map[string]*lateTrackEntry), expired: make(map[string]captureplane.PulledCaptureTrack),
+		watching: make(map[string]*lateTrackEntry),
 	}
 }
 
 // bindable returns the planned tracks the bind should wait for: those that are
-// neither waiting on a late first packet nor expired.
+// not waiting on a late first packet.
 func (w *lateTrackWatch) bindable(planned []captureplane.PulledCaptureTrack) []captureplane.PulledCaptureTrack {
 	bindable := make([]captureplane.PulledCaptureTrack, 0, len(planned))
 	for _, track := range planned {
 		if entry, ok := w.watching[string(track.MID)]; ok && entry.track == track {
-			continue
-		}
-		if expired, ok := w.expired[string(track.MID)]; ok && expired == track {
 			continue
 		}
 		bindable = append(bindable, track)
@@ -59,8 +55,8 @@ func (w *lateTrackWatch) bindable(planned []captureplane.PulledCaptureTrack) []c
 	return bindable
 }
 
-// update drops watches and expiries whose binding left the plan, then starts a
-// wait for each newly missing track.
+// update drops watches whose binding left the plan, then starts a wait for each
+// newly missing track.
 func (w *lateTrackWatch) update(planned, missing []captureplane.PulledCaptureTrack) {
 	inPlan := make(map[string]captureplane.PulledCaptureTrack, len(planned))
 	for _, track := range planned {
@@ -70,11 +66,6 @@ func (w *lateTrackWatch) update(planned, missing []captureplane.PulledCaptureTra
 		if track, ok := inPlan[mid]; !ok || track != entry.track {
 			entry.cancel()
 			delete(w.watching, mid)
-		}
-	}
-	for mid, track := range w.expired {
-		if current, ok := inPlan[mid]; !ok || current != track {
-			delete(w.expired, mid)
 		}
 	}
 	for _, track := range missing {
@@ -104,8 +95,8 @@ func (w *lateTrackWatch) start(track captureplane.PulledCaptureTrack) {
 	}()
 }
 
-// wait gives a new track the usual time to start, then says that it is silent
-// and keeps waiting for as long as a late track may take.
+// wait returns once the track sends. It says in the log when the usual time to
+// start has passed, and again when the track counts as missing.
 func (w *lateTrackWatch) wait(ctx context.Context, track captureplane.PulledCaptureTrack) (CaptureMediaTrack, error) {
 	config := w.attempt.config
 	bound, err := w.waitFor(ctx, track, config.InitialPlanWait)
@@ -114,8 +105,15 @@ func (w *lateTrackWatch) wait(ctx context.Context, track captureplane.PulledCapt
 	}
 	slog.WarnContext(ctx, "recording capture track sent no RTP; attaching it if media starts",
 		"event", "recording.capture_track_pending", "mid", string(track.MID), "kind", string(track.Kind), "source", string(track.Source),
-		"give_up_after_ms", config.LateTrackWait.Milliseconds())
-	return w.waitFor(ctx, track, config.LateTrackWait)
+		"missing_after_ms", config.LateTrackWait.Milliseconds())
+	bound, err = w.waitFor(ctx, track, config.LateTrackWait)
+	if !errors.Is(err, errCaptureTrackSilent) {
+		return bound, err
+	}
+	slog.WarnContext(ctx, "recording capture track still sent no RTP; the Recording has no media for it so far",
+		"event", "recording.capture_track_missing", "mid", string(track.MID), "kind", string(track.Kind), "source", string(track.Source),
+		"waited_ms", (config.InitialPlanWait + config.LateTrackWait).Milliseconds())
+	return w.attempt.bindTrack(ctx, track)
 }
 
 func (w *lateTrackWatch) waitFor(ctx context.Context, track captureplane.PulledCaptureTrack, limit time.Duration) (CaptureMediaTrack, error) {
@@ -162,11 +160,6 @@ func (w *lateTrackWatch) handle(result lateTrackResult) (CaptureMediaTrack, erro
 		return result.bound, nil
 	case w.ctx.Err() != nil:
 		return nil, w.ctx.Err()
-	case errors.Is(result.err, errCaptureTrackSilent):
-		w.expired[mid] = result.track
-		slog.WarnContext(w.ctx, "recording capture track never sent RTP; the Recording has no media for it",
-			"event", "recording.capture_track_missing", "mid", mid, "kind", string(result.track.Kind), "source", string(result.track.Source), "waited_ms", waitedMS)
-		return nil, nil
 	default:
 		return nil, result.err
 	}
