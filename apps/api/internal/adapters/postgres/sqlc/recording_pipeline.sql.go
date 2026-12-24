@@ -76,14 +76,13 @@ with claimant as (
         and recordings.tenant_id = recording_jobs.tenant_id
         and recordings.status <> 'deleted'
     join episodes on episodes.id = recording_jobs.episode_id
-    left join recording_completion_recoveries recovery
-      on recovery.job_id = recording_jobs.id
-     and recovery.fencing_generation = recording_jobs.fencing_generation
-     and recovery.source_expires_at > clock_timestamp()
-     and exists (select 1 from recording_bundles where recording_id = recording_jobs.recording_id)
-     and recording_capture_finish_epoch(recording_jobs.recording_id) is not null
+    left join recording_completion_recoveries recovery on recovery.job_id = recording_jobs.id
+    -- An operator's recovery opens one attempt past the three.
     cross join lateral (
-        select case when recording_jobs.kind = 'capture' then recording_capture_completion_attempts(recording_jobs.id) else 0 end as attempts
+        select recording_jobs.kind = 'capture' and (recording_capture_completion_attempts(recording_jobs.id) < 3
+            or (recovery.fencing_generation = recording_jobs.fencing_generation
+                and exists (select 1 from recording_bundles where recording_id = recording_jobs.recording_id)
+                and recording_capture_finish_epoch(recording_jobs.recording_id) is not null)) as attempt_left
     ) completion
     -- Transcription preparation runs inside the API, so a render worker claims render jobs only.
     where recording_jobs.kind = $2
@@ -98,6 +97,7 @@ with claimant as (
       and (recording_jobs.kind not in ('render', 'transcription') or
           coalesce((select max(history.retried_at) from recording_job_failure_history history where history.job_id = recording_jobs.id), recording_jobs.created_at) + $4::integer * interval '1 second' > clock_timestamp())
       and recording_jobs.available_at <= now()
+      and (recovery.job_id is null or recovery.source_expires_at > clock_timestamp())
       -- A colocated worker takes only the captures of its own node, and retries one it failed until three
       -- of its attempts failed within ten minutes. Everyone else leaves a capture to it for the grace while it is healthy, has a
       -- slot free for that capture and may still retry it.
@@ -121,14 +121,14 @@ with claimant as (
           where published.tenant_id = recording_jobs.tenant_id and published.episode_id = recording_jobs.episode_id
             and published.status = 'confirmed' and published.control_revision is not null))
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or $6::boolean)
-      and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or (completion.attempts < 3 or recovery.job_id is not null))
+      and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or completion.attempt_left)
       -- A capture has no last attempt while the class runs: past its limit it only retries more slowly.
       and (recording_jobs.kind = 'capture' or recording_jobs.attempt_count < recording_jobs.attempt_limit)
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_operation_id is null or
-          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_finishable(recording_jobs.recording_id)))
+          (completion.attempt_left and recording_capture_finishable(recording_jobs.recording_id)))
       and (recording_jobs.kind <> 'capture' or
           (recording_reservations.state = 'reserved' and recording_reservations.ends_at > now()) or
-          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_finishable(recording_jobs.recording_id)))
+          (completion.attempt_left and recording_capture_finishable(recording_jobs.recording_id)))
       and ((recording_jobs.kind = 'capture' and recording_pipelines.state in ('reserved', 'retryable_failure'))
         or (recording_jobs.kind = 'transcription' and recording_pipelines.capture_completed_at is not null
             and recording_pipelines.state <> 'deleted')
@@ -2051,8 +2051,7 @@ set lease_expires_at = case when recording_jobs.kind in ('render', 'transcriptio
          where pipelines.recording_id = recording_jobs.recording_id))
         else least($1::timestamptz,
             (select recovery.source_expires_at from recording_completion_recoveries recovery
-             where recovery.job_id = recording_jobs.id
-               and recovery.fencing_generation + 1 = recording_jobs.fencing_generation),
+             where recovery.job_id = recording_jobs.id),
             (select case when (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is true
                          then recording_capture_salvage_deadline(recording_jobs.recording_id) end
              from recording_job_attempt_authorities authority
