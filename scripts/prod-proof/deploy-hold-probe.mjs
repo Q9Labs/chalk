@@ -21,7 +21,7 @@ function startSampler() {
     const snapshot = window.proofClient.getSnapshot();
     const received = new Map();
     for (const row of await window.proofRtpRows()) {
-      if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.kind === "audio" ? [row.packetsReceived, row.concealedSamples, row.totalSamplesReceived] : [row.packetsReceived, row.framesDecoded]);
+      if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.kind === "audio" ? [row.packetsReceived, row.concealedSamples, row.jitterBufferEmittedCount, row.timestamp] : [row.packetsReceived, row.framesDecoded]);
     }
     samples.push({
       t,

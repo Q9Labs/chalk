@@ -9,11 +9,13 @@ const gap = (from, to) => (t) => t >= from && t < to;
 const watched = (other, { seconds = 60, away = () => false, silent = () => false, late = () => false, roster = () => people } = {}) => {
   let packets = 0;
   let madeUp = 0;
+  let played = 0;
   return Array.from({ length: seconds * 10 }, (_, i) => {
     const t = i * 100;
     if (!silent(t)) packets += 5;
     if (silent(t) || late(t)) madeUp += 4_800;
-    const counters = [packets, madeUp, 4_800 * (i + 1)];
+    else played += 4_800;
+    const counters = [packets, madeUp, played, t];
     return {
       t,
       status: away(t) ? "reconnecting" : "live",
@@ -83,28 +85,75 @@ test("sound that comes too late to be played is lost, although its packets arriv
   assert.equal(second.soundStoppedMs, 0);
 });
 
-test("a correction of the made up sound is not sound, and a replaced connection is heard from its first played samples", () => {
-  // [packets, made up, all], as Chromium reported them while every frame was dropped: the difference wanders by up to 214 samples.
+// [packets, made up, played, time of the report], as Chromium reported them.
+const read = (rows) => rows.map((row) => [row[3], row]);
+
+test("a second of silence is a second, although the made up samples drift", () => {
+  // Every frame was dropped for 1000 ms while the packets kept arriving.
   const outage = [
-    [0, [5, 0, 48_000]],
-    [100, [10, 3_052, 53_280]],
-    [200, [15, 8_066, 58_080]],
-    [300, [23, 12_862, 62_880]],
-    [400, [34, 17_658, 67_680]],
-    [500, [40, 22_804, 72_960]],
+    [0, 0, 0, 0],
+    [5, 436, 3_840, 107],
+    [11, 5_668, 3_840, 211],
+    [15, 10_028, 3_840, 312],
+    [20, 14_824, 3_840, 413],
+    [26, 19_620, 3_840, 519],
+    [30, 24_462, 3_840, 620],
+    [35, 28_782, 3_840, 721],
+    [40, 34_062, 3_840, 822],
+    [45, 38_862, 3_840, 926],
+    [50, 43_662, 3_840, 1_028],
+    [56, 48_112, 4_800, 1_129],
+    [60, 48_112, 10_560, 1_230],
+    [66, 48_112, 15_360, 1_331],
   ];
-  // 45 of the 500 ms were still played: the first 46, less what the corrections took back.
-  assert.equal(longestSoundGapMs(outage), 455);
-  const replaced = [...outage, [600, null], [700, [1, 4_800, 4_800]], [800, [6, 4_800, 9_600]], [900, [11, 4_800, 14_400]]];
-  assert.equal(longestSoundGapMs(replaced), 655);
+  assert.equal(longestSoundGapMs(read(outage)), 1_002);
 });
 
+/** Samples every `step` ms of a call whose sound is missing in the given [from, to] stretches. */
+const missing = (stretches, { step = 100, stale = () => 0 } = {}) =>
+  Array.from({ length: Math.floor(4_000 / step) }, (_, i) => {
+    const at = i * step - stale(i);
+    const lost = stretches.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(at, to) - from), 0);
+    return [i * step, [i * 5, 0, 48 * (at - lost), at]];
+  });
+
 test("a gap is as long as the sound that is missing, not as the samples around it", () => {
-  const steady = Array.from({ length: 40 }, (_, i) => i * 100);
-  const missing = (from, to) => steady.map((t) => [t, [t / 20, 48 * Math.max(0, Math.min(t, to) - from), 48 * t]]);
-  for (const ms of [250, 900, 999, 1_000]) for (const from of [1_000, 1_030, 1_099]) assert.equal(longestSoundGapMs(missing(from, from + ms)), ms);
-  assert.equal(longestSoundGapMs(missing(3_000, 9_999)), 900);
-  assert.equal(longestSoundGapMs(missing(0, 0)), 0);
+  for (const ms of [250, 900, 999, 1_000])
+    for (const from of [1_000, 1_030, 1_099]) {
+      const measured = longestSoundGapMs(missing([[from, from + ms]]));
+      assert.ok(measured <= ms && measured >= ms - 30, `${ms} ms from ${from} measured as ${measured}`);
+    }
+  assert.equal(longestSoundGapMs(missing([[3_000, 9_999]])), 900);
+  assert.equal(longestSoundGapMs(missing([])), 0);
+});
+
+test("a report that is up to 50 ms old changes nothing", () => {
+  const stale = (i) => (i % 5 === 4 ? 48 : 0);
+  assert.equal(longestSoundGapMs(missing([[1_030, 2_029]], { stale })), 999);
+});
+
+test("a syllable between two holes does not split them and counts none of them twice, a second of sound does", () => {
+  const holes = (backMs) =>
+    missing(
+      [
+        [1_000, 1_090],
+        [1_090 + backMs, 2_060 + backMs],
+      ],
+      { step: 110 },
+    );
+  assert.equal(longestSoundGapMs(holes(20)), 1_060);
+  assert.equal(longestSoundGapMs(holes(1_000)), 970);
+});
+
+test("a replaced connection is heard from its first played samples, and nothing was heard without one", () => {
+  const before = missing([]).slice(0, 10);
+  const after = [
+    [1_000, null],
+    [1_100, [1, 4_800, 0, 1_100]],
+    [1_200, [6, 4_800, 4_800, 1_200]],
+    [1_300, [11, 4_800, 9_600, 1_300]],
+  ];
+  assert.equal(longestSoundGapMs([...before, ...after]), 200);
 });
 
 test("Sync gaps carry when each began, and a seat that vanishes shows", () => {

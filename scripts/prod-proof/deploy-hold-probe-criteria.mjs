@@ -1,9 +1,8 @@
 // Turns the 100 ms samples of deploy-hold-probe.mjs into the seconds each guest lost. Every function takes what `stop()` returned.
 
 const audioHz = 48_000;
-// The least that counts as sound between two samples.
-const audibleMs = 10;
-const audibleSamples = (audioHz * audibleMs) / 1000;
+// Sound is back once a whole interval between two samples was played. Undisturbed intervals had 0.9 to 1.2 of theirs, because packets are 20 ms.
+const wholeShare = 0.7;
 // The last strokes and messages were still on their way when the call was read.
 const deliveryGraceMs = 3_000;
 
@@ -38,30 +37,32 @@ export function concealedMs(points) {
 }
 
 /**
- * The longest time without the other guest's sound, in ms, from what the browser really played: all samples less those it made up.
- * Packets do not say that, because they also count when they come too late to be played. Of the two sample intervals in which a gap
- * begins and ends, only the part that was not played counts, so the 100 ms between samples add nothing to it.
+ * The most sound of the other guest that was missing in one go, in ms: the time that passed less the received sound that left the
+ * browser's buffer to be played (`jitterBufferEmittedCount`). Packets also count when they come too late to be played, and the count
+ * of made up samples drifts by some ms during silence; this one stands still. It ends only when a whole interval was played, so a
+ * syllable between two holes does not split them, and every interval counts once. Measured against the made up samples of 52 gaps in
+ * Chromium it is right to about 30 ms, in one of them to 64.
  */
 export function longestSoundGapMs(points) {
-  let before = points[0]?.[0];
-  let last = points[0]?.[1] ? played(points[0][1]) : 0;
   let gap = 0;
   let longest = 0;
-  for (const [t, value] of points.slice(1)) {
-    const now = value === null ? last : played(value);
-    // A replaced connection starts at zero again. The browser corrects what it made up by a few ms, so a small step back is not one.
-    const heardMs = ((now < last - audibleSamples ? now : now - last) / audioHz) * 1000;
-    const missedMs = Math.max(0, t - before - heardMs);
-    gap += missedMs;
+  let [before, last] = soundAt(points[0], 0);
+  for (const point of points.slice(1)) {
+    const [at, played] = soundAt(point, last);
+    const elapsedMs = at - before;
+    // A replaced connection starts at zero again.
+    const playedMs = ((played < last ? played : played - last) / audioHz) * 1000;
+    gap = Math.max(0, gap + elapsedMs - playedMs);
     longest = Math.max(longest, gap);
-    if (heardMs >= audibleMs) gap = missedMs;
-    before = t;
-    last = now;
+    if (elapsedMs > 0 && playedMs >= elapsedMs * wholeShare) gap = 0;
+    before = at;
+    last = played;
   }
   return Math.round(longest);
 }
 
-const played = ([, madeUp, all]) => all - madeUp;
+// Chromium hands out one report for 50 ms, so its own time counts, not the time it was asked. Without a report nothing was played.
+const soundAt = ([t, value], last) => (value === null ? [t, last] : [value[3], value[2]]);
 
 /** What each guest lost of every other guest's microphone and camera. */
 export function mediaLoss({ participants, guests }) {
