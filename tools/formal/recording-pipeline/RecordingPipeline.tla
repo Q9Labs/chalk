@@ -71,7 +71,7 @@ vars == <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, cap
           alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
           nodeGen, bad>>
 
-MaxGen == TryLimit + 3
+MaxGen == TryLimit + 4 \* one claim more than the counted ones, for a completion that is not counted
 Gens == 0..MaxGen
 
 TypeOK ==
@@ -347,17 +347,20 @@ NodeComplete(n) ==
                    nodeGen, bad>>
 
 \* FailRecordingJob: a normal failure retries until the attempt limit. After a stop was requested, a
-\* completion failure retries until three completion-only attempts have run.
-NodeFail(n, completionFailure) ==
+\* completion failure retries until three completion-only attempts have run. One that the API could not serve is
+\* not counted for a day after the stop; the model lets that happen at any time.
+NodeFail(n, completionFailure, uncounted) ==
     /\ Holds(n)
     /\ (completionFailure => (pipeStop # "none" \/ compOnly))
+    /\ (uncounted => (completionFailure /\ pipeStop # "none"))
     /\ LET next == IF completionFailure \/ CompletionAvailable
-                       THEN IF compTries >= 3 THEN "terminal" ELSE "pending"
+                       THEN IF compTries >= 3 /\ ~uncounted THEN "terminal" ELSE "pending"
                        ELSE IF tries >= TryLimit THEN "terminal" ELSE "pending"
        IN /\ job' = next /\ pipe' = PipeAfter(next)
+    /\ compTries' = IF uncounted /\ compOnly THEN compTries - 1 ELSE compTries
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
-                   ready, gen, tries, compTries, compOnly, alloc, committed,
+                   ready, gen, tries, compOnly, alloc, committed,
                    closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* RelinquishCaptureRecordingJob: a node hands the job back before any stop was requested.
@@ -371,20 +374,23 @@ NodeRelinquish(n) ==
 
 \* RecoverExpiredRecordingJobs: expired leases, and (second clause) pending capture jobs whose stop was
 \* requested. The job goes terminal when attempts ran out outside completion-only mode, when the salvage
-\* deadline passed, or when a stop was requested and no completion attempt is left. The pipeline update
-\* has no state guard: it follows the job.
-Recover ==
+\* deadline passed, or when a stop was requested and no completion attempt is left. A lease that expired while
+\* completion was available is not counted for a day after the stop. The pipeline update has no state guard: it
+\* follows the job.
+Recover == \E uncounted \in BOOLEAN :
     /\ \/ (job = "leased" /\ ~leaseLive)
        \/ (job = "pending" /\ pipeStop # "none" /\ Break # "recover_skips_stopped")
+    /\ (uncounted => (job = "leased" /\ CompletionAvailable))
     /\ LET co == CompletionAvailable
            sourceExpired == ready /\ salvageOver /\ ~StopConfirmed
            dead == (tries >= TryLimit /\ ~co) \/ sourceExpired
-                   \/ (pipeStop # "none" /\ (~co \/ compTries >= 3))
+                   \/ (pipeStop # "none" /\ (~co \/ (compTries >= 3 /\ ~uncounted)))
            next == IF dead THEN "terminal" ELSE "pending"
        IN /\ job' = next /\ pipe' = PipeAfter(next)
+    /\ compTries' = IF uncounted /\ compOnly THEN compTries - 1 ELSE compTries
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
-                   ready, gen, tries, compTries, compOnly, alloc, committed,
+                   ready, gen, tries, compOnly, alloc, committed,
                    closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* ExpireRecordingReservations: a reservation nobody claimed in time fails.
@@ -437,7 +443,7 @@ Next ==
     \/ PublishCaptureStopped \/ ApplyCaptureStopped \/ ApplyDeadlineStop
     \/ \E n \in Nodes :
          \/ Claim(n) \/ NodeReady(n) \/ NodeAllocate(n) \/ NodeCommit(n)
-         \/ NodeComplete(n) \/ NodeFail(n, FALSE) \/ NodeFail(n, TRUE) \/ NodeRelinquish(n)
+         \/ NodeComplete(n) \/ NodeFail(n, FALSE, FALSE) \/ NodeFail(n, TRUE, FALSE) \/ NodeFail(n, TRUE, TRUE) \/ NodeRelinquish(n)
     \/ LeaseExpires \/ Recover \/ ExpireReservation
     \/ RenderStart \/ RenderCommit \/ RenderFails
     \/ ReservationEnds \/ SalvageDeadlinePasses
