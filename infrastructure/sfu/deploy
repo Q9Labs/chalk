@@ -324,9 +324,9 @@ if $capture_on; then
   server_name="$(sed -n 's/^SERVER_NAME=//p' "${dir}/capture.conf")"
   slots="$(sed -n 's/^SLOTS=//p' "${dir}/capture.conf")"
   [[ -n "$control_plane_url" && -n "$server_name" ]] || { echo "${dir}/capture.conf needs CONTROL_PLANE_URL= and SERVER_NAME=" >&2; exit 1; }
-  # The worker gets a share the SFU was not admitted against: a quarter of the vCPUs and of the
-  # memory. The measured per-recording cost in the PR keeps well inside it. Its cgroup starts reclaiming
-  # at nine tenths of the ceiling (memory.high), so it slows before the kernel would kill it.
+  # The worker's CPU cap and memory come from the size table. The SFU comes first when both want the CPU
+  # (CPUWeight in the unit). The worker's cgroup starts reclaiming at nine tenths of the ceiling
+  # (memory.high), so it slows before the kernel would kill it.
   capture_memory="$(node_table --arg size "$node_size" '.sizes[$size].capture.memory')"
   [[ "$capture_memory" =~ ^([0-9]+)m$ ]] || { echo "capture memory ${capture_memory} in ${sfu_table} is not in megabytes (<n>m)" >&2; exit 1; }
   capture_memory_high="$((BASH_REMATCH[1] * 9 / 10))M"
