@@ -38,6 +38,7 @@ func newCaptureBudget(t *testing.T) *captureBudget {
 	execCleanupFixture(t, tx, `update recording_pipelines set capture_completed_at=null, capture_ready_at=now()-interval '1 minute' where recording_id=$1`, f.recordingID.Bytes())
 	// The priority keeps claims on this job when another test left one pending.
 	execCleanupFixture(t, tx, `update recording_jobs set attempt_limit=$2, priority=1000 where id=$1`, f.jobID.Bytes(), budgetAttemptLimit)
+	execCleanupFixture(t, tx, `update tenants set recording_render_mode='automatic' where id=(select tenant_id from recordings where id=$1)`, f.recordingID.Bytes())
 	queries := sqlc.New(tx)
 	return &captureBudget{
 		tx: tx, f: f, queries: queries,
@@ -154,20 +155,22 @@ func (b *captureBudget) finish(t *testing.T, wantEpoch int64) {
 	if err != nil || !claimed.CompletionOnly || claimed.CaptureEpoch != wantEpoch {
 		t.Fatalf("the ended class must be finished from epoch %d: claim=%+v err=%v", wantEpoch, claimed, err)
 	}
-	completed, err := postgres.NewRecordingPipelineRepository(b.queries).CompleteCapture(t.Context(), b.lease, b.f.recordingID)
+	completed, err := postgres.NewRecordingPipelineRepository(b.queries).WithTranscriptionEnabled(true).CompleteCapture(t.Context(), b.lease, b.f.recordingID)
 	if err != nil || completed.State != recordingpipeline.JobStateSucceeded {
 		t.Fatalf("finish from stored pieces: job=%+v err=%v", completed, err)
 	}
 	var completeness string
 	var pieces int
 	var keyed bool
+	var followUps int
 	if err := b.tx.QueryRow(t.Context(), `select capture_completeness, capture_media_bundle_count,
-		exists(select 1 from recording_data_keys keys where keys.recording_id=pipelines.recording_id and keys.capture_epoch=pipelines.capture_epoch)
-		from recording_pipelines pipelines where recording_id=$1`, b.f.recordingID.Bytes()).Scan(&completeness, &pieces, &keyed); err != nil {
+		exists(select 1 from recording_data_keys keys where keys.recording_id=pipelines.recording_id and keys.capture_epoch=pipelines.capture_epoch),
+		(select count(*) from recording_jobs jobs where jobs.recording_id=pipelines.recording_id and jobs.kind in ('render','transcription') and jobs.state='pending')
+		from recording_pipelines pipelines where recording_id=$1`, b.f.recordingID.Bytes()).Scan(&completeness, &pieces, &keyed, &followUps); err != nil {
 		t.Fatal(err)
 	}
-	if completeness != "partial" || pieces != b.sequence || !keyed {
-		t.Fatalf("want an incomplete recording of all %d pieces that a renderer can open: completeness=%s pieces=%d keyed=%v", b.sequence, completeness, pieces, keyed)
+	if completeness != "partial" || pieces != b.sequence || !keyed || followUps != 2 {
+		t.Fatalf("want an incomplete recording of all %d pieces that is exported and transcribed: completeness=%s pieces=%d keyed=%v follow-up jobs=%d", b.sequence, completeness, pieces, keyed, followUps)
 	}
 }
 
@@ -180,10 +183,10 @@ func (b *captureBudget) states(t *testing.T) (recording, reservation string, res
 	return recording, reservation, reservationEnds
 }
 
-func (b *captureBudget) queuedForTheFleet(t *testing.T) int32 {
+func (b *captureBudget) queuedForTheFleet(t *testing.T, at time.Time) int32 {
 	t.Helper()
 	row, err := b.queries.GetRecordingFleetDemand(t.Context(), sqlc.GetRecordingFleetDemandParams{
-		Role: "capture", ObservedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}, OwnCapture: true, RecordingCap: 100,
+		Role: "capture", ObservedAt: pgtype.Timestamptz{Time: at, Valid: true}, OwnCapture: true, RecordingCap: 100,
 	})
 	if err != nil {
 		t.Fatal(err)

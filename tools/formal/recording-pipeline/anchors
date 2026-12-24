@@ -5,13 +5,15 @@
 ClaimGuard	apps/api/db/queries/recording_pipeline.sql	(recording_jobs.kind = 'capture' and recording_pipelines.state in ('reserved', 'retryable_failure'))
 ClaimGuard	apps/api/db/queries/recording_pipeline.sql	(recording_reservations.state = 'reserved' and recording_reservations.ends_at > now())
 ClaimGuard	apps/api/db/queries/recording_pipeline.sql	recording_jobs.kind <> 'capture' or recording_pipelines.stop_operation_id is null or
-ClaimGuard	apps/api/db/queries/recording_pipeline.sql	recording_jobs.attempt_count < recording_jobs.attempt_limit or
+ClaimGuard	apps/api/db/queries/recording_pipeline.sql	recording_job_spent_attempts(recording_jobs.id) < recording_jobs.attempt_limit or
 Write	apps/api/db/queries/recording_pipeline.sql	and state = 'leased' and recording_jobs.attempt_count = sqlc.arg(attempt_count) and recording_jobs.fencing_generation = sqlc.arg(fencing_generation) and recording_jobs.lease_token = sqlc.arg(lease_token) and recording_jobs.lease_owner = sqlc.arg(lease_owner) and recording_jobs.lease_expires_at > now()
 Write	apps/api/db/queries/recording_key_object_authority.sql	and jobs.lease_expires_at > clock_timestamp()
 NodeComplete	apps/api/db/queries/recording_pipeline.sql	'recording.capture.salvaged'
 NodeComplete	apps/api/db/queries/recording_pipeline.sql	and recording_jobs.lease_expires_at > clock_timestamp()
 Recover	apps/api/db/queries/recording_pipeline.sql	or (jobs.kind = 'capture' and jobs.state = 'pending' and pipelines.stop_requested_at is not null
 Recover	apps/api/db/queries/recording_pipeline.sql	(expired.capture_stopped and (not expired.completion_only or expired.completion_attempts >= 3))
+NodeFail	apps/api/db/queries/recording_pipeline.sql	when failure_policy.out_of_attempts and failure_policy.waits_until is null then 'terminal_failure' else 'pending' end
+Recover	apps/api/db/queries/recording_pipeline.sql	(expired.out_of_attempts and expired.waits_until is null and not expired.completion_only)
 ExpireReservation	apps/api/db/queries/recording_pipeline.sql	and recording_jobs.state = 'pending' and recording_jobs.attempt_count = 0
 DispatchEndStop	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	end_recording_call(recording_plane, episode, operation)
 DispatchEndStop	apps/api/internal/providerbridge/sfu_executor.go	errors.Is(err, recordingpipeline.ErrPipelineNotFound),

@@ -5039,13 +5039,28 @@ $$;
 
 create function recording_capture_waits_until(target_job_id uuid)
 returns timestamptz language sql stable as $$
-    select reservation.ends_at
+    select reservation.ends_at + interval '7 days'
     from recording_jobs job
     join recording_pipelines pipeline on pipeline.recording_id = job.recording_id
     join recording_reservations reservation on reservation.id = pipeline.reservation_id
     where job.id = target_job_id and job.kind = 'capture' and pipeline.stop_requested_at is null
       and recording_job_spent_attempts(job.id) >= job.attempt_limit
       and recording_capture_media_stored(job.recording_id);
+$$;
+
+create function recording_capture_finishable(target_recording_id uuid)
+returns boolean language sql stable as $$
+    select recording_capture_completion_available(target_recording_id) or exists (
+        select 1 from recording_pipelines pipeline
+        join sync_recordings recording on recording.recording_id = pipeline.recording_id
+            and recording.tenant_id = pipeline.tenant_id
+        where pipeline.recording_id = target_recording_id
+          and pipeline.stop_requested_at is not null
+          and pipeline.capture_ready_at is not null
+          and recording_capture_salvage_deadline(target_recording_id) > clock_timestamp()
+          and exists (select 1 from recording_bundles bundle where bundle.recording_id = pipeline.recording_id)
+          and recording_capture_finish_epoch(target_recording_id) is not null
+    );
 $$;
 
 CREATE FUNCTION recording_capture_completion_available(target_recording_id uuid)
@@ -5062,7 +5077,8 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
               recording_capture_stop_confirmed(target_recording_id) OR (
                   recording_capture_salvage_deadline(target_recording_id) > clock_timestamp()
                   AND EXISTS (SELECT 1 FROM recording_bundles bundle WHERE bundle.recording_id = pipeline.recording_id)
-                  AND recording_capture_finish_epoch(target_recording_id) IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM recording_data_keys key WHERE key.recording_id = pipeline.recording_id
+                              AND key.capture_epoch = pipeline.capture_epoch)
               )
           )
     );

@@ -40,13 +40,14 @@ func TestCaptureOutOfAttemptsIsFinishedFromItsPieces(t *testing.T) {
 			b.store(t, "opus")
 			b.store(t, "opus")
 			end(t, b)
-			queued := b.queuedForTheFleet(t)
+			queued := b.queuedForTheFleet(t, time.Now())
 			job := b.spendWithoutMedia(t, end, budgetAttemptLimit)
 			recording, reservation, reservationEnds := b.states(t)
 			if job.State != recordingpipeline.JobStatePending || recording != "pending" {
 				t.Fatalf("a capture with pieces must wait for the class to end: job=%s recording=%s", job.State, recording)
 			}
-			if job.AvailableAt.Before(reservationEnds) || reservation != "released" || b.queuedForTheFleet(t) != queued-1 {
+			// A class may outlast the reserved time of its recording.
+			if reservation != "released" || b.queuedForTheFleet(t, reservationEnds.Add(time.Hour)) != queued-1 {
 				t.Fatalf("a waiting capture must hold no recorder place: available=%s ends=%s reservation=%s", job.AvailableAt, reservationEnds, reservation)
 			}
 			if _, err := b.claim(t); !errors.Is(err, pgx.ErrNoRows) {
