@@ -13,50 +13,106 @@ import (
 // most, and the people who still join or unmute need theirs.
 const maxPullsAgain = 96
 
+// pullsAgain is what a Coordinator remembers of the tracks it pulled again.
+type pullsAgain struct {
+	count int
+	open  *pullAgain // began, and did not get through yet
+	// The last offer that the peer answered. An answer that is sent again must be the
+	// same one.
+	offer    captureplane.ProviderReference
+	answered captureplane.Description
+}
+
+// pullAgain is one try. The API takes one connection's commands in order and lets
+// none past one that is unfinished, such as a command that its caller gave up. So
+// whatever comes next sends a try's commands again first, under the same keys. The
+// API then finishes them, or repeats the results it has.
+type pullAgain struct {
+	revision captureplane.PlanRevision
+	phase    string
+	tracks   []captureplane.PulledCaptureTrack
+	closed   bool
+}
+
 // PullAgain closes tracks that sent nothing and pulls them anew. The tracks come
-// back with other MIDs, and every other track goes on undisturbed. After an error
-// the tracks stay in the snapshot as they were, so no plan has to pull them, and the
-// next PullAgain starts over.
+// back with other MIDs, and every other track goes on undisturbed. A track that has
+// another MID by now is left alone. After an error the tracks stay in the snapshot
+// as they were, so no plan has to pull them, and the next call goes on with them.
 func (c *Coordinator) PullAgain(ctx context.Context, tracks []captureplane.PulledCaptureTrack) (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.ready(); err != nil {
 		return Snapshot{}, err
 	}
-	closing := make([]captureplane.PulledCaptureTrack, 0, len(tracks))
+	c.finishPullAgain(ctx)
+	if err := ctx.Err(); err != nil {
+		return Snapshot{}, err
+	}
+	var silent []captureplane.PulledCaptureTrack
 	for _, track := range tracks {
-		// The MID is another one when the last PullAgain failed after its pull.
-		if pulled, ok := c.tracks[trackKey(track.CaptureTrack)]; ok {
-			closing = append(closing, pulled)
+		if c.tracks[trackKey(track.CaptureTrack)] == track {
+			silent = append(silent, track)
 		}
 	}
-	if len(closing) == 0 || c.pulledAgain+len(closing) > maxPullsAgain {
+	if len(silent) == 0 || c.again.count+len(silent) > maxPullsAgain {
 		return c.snapshotLocked(), nil
 	}
-	c.pulledAgain += len(closing)
-	revision, phase := c.plan.Revision(), fmt.Sprintf("again-%d", c.pulledAgain)
-	metadata := c.authority.metadata(revision, captureplane.OperationCloseCaptureTracks, stableIdempotencyKey(c.authority.CaptureEpoch, revision, captureplane.OperationCloseCaptureTracks, phase))
-	if err := c.executeCloseTracks(ctx, metadata, c.connection.ConnectionReference, closing); err != nil {
-		return Snapshot{}, fmt.Errorf("close silent capture tracks: %w", err)
-	}
-	if err := c.pullClosed(ctx, closing, phase); err != nil {
-		return Snapshot{}, fmt.Errorf("pull silent capture tracks: %w", err)
+	c.again.count += len(silent)
+	c.again.open = &pullAgain{revision: c.plan.Revision(), phase: fmt.Sprintf("again-%d", c.again.count), tracks: silent}
+	if err := c.runPullAgain(ctx); err != nil {
+		return Snapshot{}, err
 	}
 	return c.snapshotLocked(), nil
 }
 
-// pullClosed pulls the tracks that PullAgain just closed.
-func (c *Coordinator) pullClosed(ctx context.Context, closed []captureplane.PulledCaptureTrack, phase string) error {
-	requested := make([]captureplane.CaptureTrack, 0, len(closed))
-	for _, track := range closed {
+// finishPullAgain gets an earlier try through. When the API refuses it for good,
+// nothing is left of it to wait for. When the API fails still, the caller's own
+// command finds that out.
+func (c *Coordinator) finishPullAgain(ctx context.Context) {
+	if c.again.open != nil && c.runPullAgain(ctx) != nil && ctx.Err() == nil {
+		c.again.open = nil
+	}
+}
+
+// finishClosing gets an earlier try's close through, the one command that also
+// holds up the end of the connection.
+func (c *Coordinator) finishClosing(ctx context.Context) {
+	if try := c.again.open; try != nil && !try.closed {
+		_ = c.closeSilent(ctx, try)
+	}
+}
+
+func (c *Coordinator) runPullAgain(ctx context.Context) error {
+	try := c.again.open
+	if !try.closed {
+		if err := c.closeSilent(ctx, try); err != nil {
+			return fmt.Errorf("close silent capture tracks: %w", err)
+		}
+	}
+	if err := c.pullSilent(ctx, try); err != nil {
+		return fmt.Errorf("pull silent capture tracks: %w", err)
+	}
+	c.again.open = nil
+	return nil
+}
+
+func (c *Coordinator) closeSilent(ctx context.Context, try *pullAgain) error {
+	metadata := c.authority.metadata(try.revision, captureplane.OperationCloseCaptureTracks, stableIdempotencyKey(c.authority.CaptureEpoch, try.revision, captureplane.OperationCloseCaptureTracks, try.phase))
+	err := c.executeCloseTracks(ctx, metadata, c.connection.ConnectionReference, try.tracks)
+	try.closed = err == nil
+	return err
+}
+
+func (c *Coordinator) pullSilent(ctx context.Context, try *pullAgain) error {
+	requested := make([]captureplane.CaptureTrack, 0, len(try.tracks))
+	for _, track := range try.tracks {
 		requested = append(requested, track.CaptureTrack)
 	}
 	requested, err := captureplane.CanonicalizeCaptureTracks(requested)
 	if err != nil {
 		return err
 	}
-	revision := c.plan.Revision()
-	metadata := c.authority.metadata(revision, captureplane.OperationPullCaptureTracks, stableIdempotencyKey(c.authority.CaptureEpoch, revision, captureplane.OperationPullCaptureTracks, phase))
+	metadata := c.authority.metadata(try.revision, captureplane.OperationPullCaptureTracks, stableIdempotencyKey(c.authority.CaptureEpoch, try.revision, captureplane.OperationPullCaptureTracks, try.phase))
 	pulled, err := c.executePull(ctx, metadata, c.connection.ConnectionReference, requested, nil)
 	if err != nil {
 		return err
@@ -64,19 +120,36 @@ func (c *Coordinator) pullClosed(ctx context.Context, closed []captureplane.Pull
 	if err := c.validatePulledTracks(pulled, metadata, requested); err != nil {
 		return err
 	}
-	for _, track := range closed {
+	remaining := tracksWithout(c.tracks, try.tracks)
+	if err := c.peer.RegisterTracks(append(remaining, pulled.Tracks...)); err != nil {
+		return fmt.Errorf("register capture tracks: %w", err)
+	}
+	if err := c.settleNegotiation(ctx, try.revision, c.connection.ConnectionReference, pulled.Negotiation, try.phase); err != nil {
+		return err
+	}
+	for _, track := range try.tracks {
 		delete(c.tracks, trackKey(track.CaptureTrack))
 	}
 	c.setActiveTracks(pulled.Tracks)
 	c.retryUnavailable = c.retryUnavailable || len(pulled.Unavailable) > 0
-	if err := c.peer.RegisterTracks(c.snapshotLocked().Tracks); err != nil {
-		return fmt.Errorf("register capture tracks: %w", err)
+	return nil
+}
+
+// answer lets peer answer an offer once.
+func (p *pullsAgain) answer(ctx context.Context, peer PeerPort, offer captureplane.Negotiation) (captureplane.Description, error) {
+	if !offer.ID.IsZero() && offer.ID == p.offer {
+		return p.answered, nil
 	}
-	return c.settleNegotiation(ctx, revision, c.connection.ConnectionReference, pulled.Negotiation, phase)
+	answer, err := peer.AnswerRemoteOffer(ctx, offer)
+	if err == nil {
+		p.offer, p.answered = offer.ID, answer
+	}
+	return answer, err
 }
 
 // PullAgain releases tracks that sent nothing and selects them anew, under other
-// MIDs. After an error the tracks keep their MIDs.
+// MIDs. A track that has another MID by now is left alone. After an error the tracks
+// keep their MIDs.
 func (c *TapCoordinator) PullAgain(_ context.Context, tracks []captureplane.PulledCaptureTrack) (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -86,7 +159,9 @@ func (c *TapCoordinator) PullAgain(_ context.Context, tracks []captureplane.Pull
 	before := c.tracks
 	c.tracks = maps.Clone(before)
 	for _, track := range tracks {
-		delete(c.tracks, trackKey(track.CaptureTrack))
+		if key := trackKey(track.CaptureTrack); c.tracks[key] == track {
+			delete(c.tracks, key)
+		}
 	}
 	snapshot, err := c.selectLocked(c.plan)
 	if err != nil {

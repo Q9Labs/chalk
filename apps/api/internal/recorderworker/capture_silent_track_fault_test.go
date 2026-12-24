@@ -232,3 +232,13 @@ func TestAMicrophoneThatStartsAsItsWaitEndsKeepsTheAttempt(t *testing.T) {
 		}
 	}
 }
+
+// A track is due to be pulled again, and a plan that was held back retires it first.
+// Nothing is pulled for it.
+func TestATrackThatLeftThePlanIsNotPulledAgain(t *testing.T) {
+	watch := newLateTrackWatch(t.Context(), &PionCaptureAttempt{})
+	watch.silent = []captureplane.PulledCaptureTrack{tapTimingTrack(t, "0", "bob-microphone")}
+	if events := make(chan capturePlanEvent); watch.plans(events) != events || watch.pulling {
+		t.Fatal("a track that left the plan was pulled again")
+	}
+}

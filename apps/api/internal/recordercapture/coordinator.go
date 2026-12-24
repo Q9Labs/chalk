@@ -85,7 +85,7 @@ type Coordinator struct {
 	tracks           map[string]captureplane.PulledCaptureTrack
 	retryUnavailable bool
 	pullAttempt      uint64
-	pulledAgain      int
+	again            pullsAgain
 }
 
 func NewCoordinator(authority AttemptAuthority, signaling SignalingPort, peer PeerPort, config Config) (*Coordinator, error) {
@@ -236,6 +236,7 @@ func (c *Coordinator) Close(ctx context.Context, force bool) error {
 		c.closed = true
 		return nil
 	}
+	c.finishClosing(ctx)
 	// The media deadline forbids new capture, not fenced provider cleanup.
 	revision := max(c.plan.Revision(), c.cleanupRevision)
 	metadata := c.authority.metadata(revision, captureplane.OperationCloseCaptureConnection, stableIdempotencyKey(c.authority.CaptureEpoch, revision, captureplane.OperationCloseCaptureConnection, "connection"))
@@ -294,6 +295,10 @@ func (c *Coordinator) reconcileLocked(ctx context.Context, plan captureplan.Plan
 		return Snapshot{}, err
 	}
 	removed, additions := diffTracks(c.tracks, desired)
+	if c.again.open != nil && len(removed)+len(additions) > 0 {
+		c.finishPullAgain(ctx)
+		removed, additions = diffTracks(c.tracks, desired)
+	}
 	if len(removed) > 0 {
 		remaining := tracksWithout(c.tracks, removed)
 		if err := c.peer.RegisterTracks(remaining); err != nil {
@@ -512,7 +517,7 @@ func (c *Coordinator) settleNegotiation(ctx context.Context, revision capturepla
 			if exchanges >= c.maxRounds {
 				return ErrNegotiationLoop
 			}
-			answer, err := c.peer.AnswerRemoteOffer(ctx, negotiation)
+			answer, err := c.again.answer(ctx, c.peer, negotiation)
 			if err != nil {
 				return fmt.Errorf("answer provider offer: %w", err)
 			}
