@@ -33,12 +33,16 @@ function BoardUnavailable() {
   );
 }
 
-const Board = lazy(() =>
-  import("../board/Board").then(
-    (module) => ({ default: module.Board }),
-    () => ({ default: BoardUnavailable }),
-  ),
-);
+/** The board, or the notice in its place when `load` cannot fetch it. */
+export const lazyBoard = (load: () => Promise<Pick<typeof import("../board/Board"), "Board">>) =>
+  lazy(() =>
+    load().then(
+      (module) => ({ default: module.Board }),
+      () => ({ default: BoardUnavailable }),
+    ),
+  );
+
+const Board = lazyBoard(() => import("../board/Board"));
 
 const DocumentView = lazy(() => import("./DocumentView").then((module) => ({ default: module.DocumentView })));
 

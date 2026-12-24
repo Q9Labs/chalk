@@ -1,52 +1,30 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
-import { WHITEBOARD_ITEM_ID } from "./stage-items";
-import { renderBoardContentTile } from "./space-stage-content-tiles";
+import { act, Suspense, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { lazyBoard } from "./space-stage-content-tiles";
 
-vi.mock("../board/Board", () => {
-  throw new TypeError("Failed to fetch dynamically imported module");
-});
+afterEach(() => vi.unstubAllGlobals());
 
-let root: Root;
-let container: HTMLDivElement;
-
-beforeEach(() => {
+it("offers to refresh the page when the board's code cannot be fetched, because this page can never load it", async () => {
+  let refreshes = 0;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div");
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(async () => root.unmount());
-  vi.unstubAllGlobals();
-});
-
-it("offers to refresh the page when the board's code is gone, because this page can never load it", async () => {
-  const reload = vi.fn();
-  vi.stubGlobal("location", { ...globalThis.location, reload });
+  vi.stubGlobal("location", { reload: () => (refreshes += 1) });
+  const Board = lazyBoard(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
+  const container = document.createElement("div");
+  const root = createRoot(container);
   await act(async () =>
     root.render(
-      renderBoardContentTile({
-        item: { kind: "whiteboard", id: WHITEBOARD_ITEM_ID },
-        context: { active: true, primary: true, pinned: false, hidden: false, style: undefined, onClick: undefined, onDoubleClick: undefined },
-        whiteboard: { isOpen: true, props: {} as WhiteboardViewProps },
-        tiles: [],
-        followed: null,
-        follow: vi.fn(),
-        canFollow: false,
-        colorScheme: "light",
-      }),
+      <Suspense>
+        <Board {...({} as ComponentProps<typeof Board>)} />
+      </Suspense>,
     ),
   );
 
-  await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain("The board could not load"));
   const notice = container.querySelector('[role="alert"]');
-  expect(notice?.textContent).toContain("refresh the page");
-
+  expect(notice?.textContent).toContain("The board could not load. Check your connection, then refresh the page.");
   await act(async () => notice?.querySelector("button")?.click());
-  expect(reload).toHaveBeenCalledOnce();
+  expect(refreshes).toBe(1);
+  await act(async () => root.unmount());
 });
