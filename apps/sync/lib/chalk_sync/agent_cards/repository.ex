@@ -12,6 +12,10 @@ defmodule ChalkSync.AgentCards.Repository do
   @timeout TransactionSettings.transaction_timeout_ms()
   @snapshot_bytes 960_000
 
+  # The person's socket waits for these reads and reads again by itself after a failure. DBConnection would run a
+  # timed-out read up to 3 more times first, and the socket would answer nothing for 4 s.
+  @one_try [timeout: 1_000, checkout_retries: 0]
+
   @doc """
   The frames that rebuild one participant's agents state: an `agents_snapshot`, then any answers that did not fit in
   it as `agent_card_response` frames, plus each card's stored revision for deduplicating live frames.
@@ -23,18 +27,16 @@ defmodule ChalkSync.AgentCards.Repository do
         params = episode_params(identity) ++ [UUID.dump!(identity.participant_id)]
 
         with {:ok, %{rows: cards}} <-
-               Postgrex.query(connection, snapshot_cards_sql(), Enum.take(params, 2),
-                 timeout: 1_000
-               ),
+               Postgrex.query(connection, snapshot_cards_sql(), Enum.take(params, 2), @one_try),
              {:ok, %{rows: responses}} <-
                Postgrex.query(
                  connection,
                  snapshot_responses_sql(),
                  params ++ [identity.participant_id],
-                 timeout: 1_000
+                 @one_try
                ),
              {:ok, %{rows: private_messages}} <-
-               Postgrex.query(connection, snapshot_private_sql(), params, timeout: 1_000) do
+               Postgrex.query(connection, snapshot_private_sql(), params, @one_try) do
           snapshot_frames(identity, cards, responses, private_messages)
         else
           _ -> {:retryable, :dependency_unavailable}
