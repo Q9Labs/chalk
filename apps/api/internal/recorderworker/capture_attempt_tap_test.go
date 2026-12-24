@@ -78,7 +78,7 @@ func (p *tapTestPlans) WaitForPlan(ctx context.Context, input captureplan.WaitIn
 		case <-ctx.Done():
 			return captureplan.Change{}, ctx.Err()
 		case <-timeout:
-			return captureplan.Change{}, captureplan.ErrWaitTimeout
+			return captureplan.Change{}, NoChangeError{Untimed: p.untimed.Load()}
 		}
 	}
 }
@@ -89,8 +89,8 @@ func (p *tapTestPlans) change(after captureplane.PlanRevision, asked time.Time) 
 	if p.current.Revision() <= after {
 		return captureplan.Change{}, false
 	}
-	change := captureplan.Change{Plan: p.current}
-	if p.untimed.Load() {
+	change := captureplan.Change{Plan: p.current, Untimed: p.untimed.Load()}
+	if change.Untimed {
 		return change, true
 	}
 	change.Read, change.Ended = time.Since(asked), make(map[captureplan.PublicationReference]time.Duration)

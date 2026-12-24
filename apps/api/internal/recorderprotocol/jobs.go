@@ -123,6 +123,10 @@ type ClaimResponse struct {
 	TraceID   string `json:"trace_id,omitempty"`
 }
 
+// HeaderTrackEnds is on every answer about a capture plan, "no change" included, of an API that says when a track ended.
+// Without it the worker takes the API for an earlier release and asks more often, so it must stay.
+const HeaderTrackEnds = "X-Chalk-Capture-Track-Ends"
+
 type CapturePlanResponse struct {
 	Plan        json.RawMessage `json:"plan"`
 	Fingerprint string          `json:"fingerprint"`
