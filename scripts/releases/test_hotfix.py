@@ -100,6 +100,12 @@ class Verdict(Files):
         self.assertIsNotNone(self.judge(SMOKE_OUTCOME='failed', ROLLBACK_RESULT='success', ROLLBACK=json.dumps(rollback)))
         self.assertIn('ROLLBACK VERIFIED', self.summary.read_text())
 
+    def test_a_rollback_that_left_a_recorder_says_the_api_is_back_and_names_it(self):
+        rollback = dict(restored_source_release_id='managed-base', release_id='r', applied_release_id='r', pages_deployment_id='pages-1', recorders_left='node 2')
+        self.assertIsNotNone(self.judge(SMOKE_OUTCOME='failed', ROLLBACK_RESULT='failure', ROLLBACK=json.dumps(rollback)))
+        self.assertIn('ROLLBACK VERIFIED', self.summary.read_text())
+        self.assertIn('API is back, recorder on node 2 not confirmed off', self.summary.read_text())
+
     def test_a_rollback_to_another_release_is_not_verified(self):
         rollback = dict(restored_source_release_id='managed-other', release_id='r', applied_release_id='r', pages_deployment_id='pages-1')
         self.assertIsNotNone(self.judge(SMOKE_OUTCOME='failed', ROLLBACK_RESULT='success', ROLLBACK=json.dumps(rollback)))
