@@ -368,6 +368,103 @@ func (q *Queries) InsertRecordingCapturePlan(ctx context.Context, arg InsertReco
 	return i, err
 }
 
+const listRecordingCaptureTrackEndings = `-- name: ListRecordingCaptureTrackEndings :many
+select ending.publication_id,
+    ceil(extract(epoch from clock_timestamp() - ending.ended_at) * 1000000)::bigint as ended_microseconds_ago
+from (
+    select (held.value->>'publication_id')::text as publication_id,
+        least(
+            (select pause.created_at from sync_media_pauses pause
+             where pause.tenant_id = $1 and pause.episode_id = $2
+               and pause.participant_id = (held.value->>'participant_id')::uuid
+               and pause.source = held.value->>'source'
+               and pause.publication_id = held.value->>'publication_id'),
+            (select fence.created_at from sync_publication_fences fence
+             where fence.tenant_id = $1 and fence.episode_id = $2
+               and fence.participant_id = (held.value->>'participant_id')::uuid
+               and fence.source = held.value->>'source'),
+            (select retired.created_at from recording_capture_retired_publications retired
+             where retired.tenant_id = $1 and retired.episode_id = $2
+               and retired.publication_id = held.value->>'publication_id'),
+            -- The end of the call marks everyone as left at a time of its own; the recording's stop below is the one that counts.
+            (select participant.left_at from participants participant
+             where participant.tenant_id = $1 and participant.episode_id = $2
+               and participant.id = (held.value->>'participant_id')::uuid
+               and participant.status = 'left' and participant.last_left_reason is distinct from 'episode_ended'),
+            -- The first report after the last one that had the track on. A track can go off and on again between two reads
+            -- of the plan, and that earlier time is not when it ended.
+            (select report.created_at
+             from (
+                 select observation.incarnation, observation.sequence from provider_operation_observations observation
+                 where observation.tenant_id = $1 and observation.episode_id = $2
+                   and (observation.incarnation, observation.sequence) >= ($3::bigint, $4::bigint)
+                   and exists (
+                       select 1 from jsonb_array_elements(observation.publications) as publication(value)
+                       where publication.value->>'publication_id' = held.value->>'publication_id'
+                         and (publication.value->>'enabled')::boolean
+                   )
+                 order by observation.incarnation desc, observation.sequence desc
+                 limit 1
+             ) last_on
+             join provider_operation_observations report
+               on report.tenant_id = $1 and report.episode_id = $2
+              and (report.incarnation, report.sequence) > (last_on.incarnation, last_on.sequence)
+             order by report.incarnation, report.sequence
+             limit 1),
+            (select least(pipeline.stop_requested_at, reservation.ends_at) from recording_pipelines pipeline
+             join recording_reservations reservation on reservation.id = pipeline.reservation_id
+             where pipeline.recording_id = $5 and $6::boolean)
+        ) as ended_at
+    from jsonb_array_elements($7::jsonb) as held(value)
+) ending
+where ending.ended_at is not null
+`
+
+type ListRecordingCaptureTrackEndingsParams struct {
+	TenantID            pgtype.UUID `json:"tenant_id"`
+	EpisodeID           pgtype.UUID `json:"episode_id"`
+	ProviderIncarnation int64       `json:"provider_incarnation"`
+	ProviderSequence    int64       `json:"provider_sequence"`
+	RecordingID         pgtype.UUID `json:"recording_id"`
+	Stopped             bool        `json:"stopped"`
+	Held                []byte      `json:"held"`
+}
+
+type ListRecordingCaptureTrackEndingsRow struct {
+	PublicationID        string `json:"publication_id"`
+	EndedMicrosecondsAgo int64  `json:"ended_microseconds_ago"`
+}
+
+// How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
+// explains the removal wins, and a track without one is left out.
+func (q *Queries) ListRecordingCaptureTrackEndings(ctx context.Context, arg ListRecordingCaptureTrackEndingsParams) ([]ListRecordingCaptureTrackEndingsRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingCaptureTrackEndings,
+		arg.TenantID,
+		arg.EpisodeID,
+		arg.ProviderIncarnation,
+		arg.ProviderSequence,
+		arg.RecordingID,
+		arg.Stopped,
+		arg.Held,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecordingCaptureTrackEndingsRow
+	for rows.Next() {
+		var i ListRecordingCaptureTrackEndingsRow
+		if err := rows.Scan(&i.PublicationID, &i.EndedMicrosecondsAgo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockRecordingCapturePlanHandle = `-- name: LockRecordingCapturePlanHandle :exec
 select pg_advisory_xact_lock(hashtextextended($1::text, 2))
 `

@@ -191,6 +191,8 @@
         "apps/api/internal/adapters/postgres/recording_fleet_demand_index_integration_test.go",
         "apps/api/db/migrations/20261223100000_hot_scan_indexes.sql",
         "apps/api/internal/adapters/postgres/hot_scan_indexes_integration_test.go",
+        "apps/api/internal/adapters/postgres/recording_capture_plan_endings.go",
+        "apps/api/internal/adapters/postgres/recording_capture_plan_endings_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_capture_plan_reads_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_capture_plan_source.go",
         "apps/api/internal/adapters/aws/awsidentity",
