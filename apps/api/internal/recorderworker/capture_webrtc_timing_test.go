@@ -2,11 +2,13 @@ package recorderworker
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pion/rtp"
+	"github.com/pion/sdp/v3"
 	"github.com/pion/webrtc/v4"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/pion"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
@@ -45,6 +47,19 @@ func (c *webRTCTimingCoordinator) Snapshot() (recordercapture.Snapshot, error) {
 	return snapshot, nil
 }
 
+// webRTCTimingAPI is captureBenchAPI with the microphone's audio level.
+func webRTCTimingAPI(t *testing.T) *webrtc.API {
+	t.Helper()
+	engine := &webrtc.MediaEngine{}
+	if err := errors.Join(engine.RegisterDefaultCodecs(), engine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.AudioLevelURI}, webrtc.RTPCodecTypeAudio)); err != nil {
+		t.Fatal(err)
+	}
+	settings := webrtc.SettingEngine{}
+	settings.SetIncludeLoopbackCandidate(true)
+	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	return webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithSettingEngine(settings))
+}
+
 // startWebRTCTimingRig runs the same Recording over a real WebRTC capture
 // connection. It returns one publication per track, none of them sending yet.
 func startWebRTCTimingRig(t *testing.T, tracks ...captureplane.PulledCaptureTrack) (*tapTimingRig, []*tapTimingPublication) {
@@ -55,7 +70,7 @@ func startWebRTCTimingRig(t *testing.T, tracks ...captureplane.PulledCaptureTrac
 		done: make(chan error, 1), sent: map[string]int{},
 	}
 	coordinator := &webRTCTimingCoordinator{known: map[captureplane.ProviderReference]captureplane.PulledCaptureTrack{}}
-	sender, err := captureBenchAPI().NewPeerConnection(webrtc.Configuration{})
+	sender, err := webRTCTimingAPI(t).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,19 +85,28 @@ func startWebRTCTimingRig(t *testing.T, tracks ...captureplane.PulledCaptureTrac
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := sender.AddTrack(local); err != nil {
+		rtpSender, err := sender.AddTrack(local)
+		if err != nil {
 			t.Fatal(err)
 		}
 		coordinator.known[track.TrackReference] = track
 		publications = append(publications, rig.publication(track, uint32(index+1), func(media *protocol.CaptureTapMedia) bool {
-			return local.WriteRTP(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: uint16(media.ExtendedSequence), Timestamp: media.Timestamp}, Payload: media.Payload}) == nil
+			packet := &rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: uint16(media.ExtendedSequence), Timestamp: media.Timestamp}, Payload: media.Payload}
+			if media.Flags&protocol.CaptureTapMediaHasAudioLevel != 0 {
+				for _, extension := range rtpSender.GetParameters().HeaderExtensions {
+					if extension.URI == sdp.AudioLevelURI && packet.SetExtension(uint8(extension.ID), []byte{media.AudioLevel}) != nil {
+						return false
+					}
+				}
+			}
+			return local.WriteRTP(packet) == nil
 		}))
 	}
 	offer, err := captureBenchGatheredOffer(sender)
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer, err := pion.NewPeer(pion.Config{CaptureEpoch: 2, API: captureBenchAPI()})
+	peer, err := pion.NewPeer(pion.Config{CaptureEpoch: 2, API: webRTCTimingAPI(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

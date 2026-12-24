@@ -34,6 +34,7 @@ type captureTrackAhead struct {
 	logged       bool
 	quietPackets int
 	packetTicks  int64
+	sequence     uint64
 }
 
 // measureAhead runs once a second with the smallest arrival lag of the last two
@@ -52,14 +53,14 @@ func (c *captureTrackClock) measureAhead(kind captureplane.TrackKind, ticks int6
 		c.ahead.ms = ahead
 		return
 	}
-	c.moveBack(ahead, ticks, sequence, captureClockRate(kind))
+	rate := captureClockRate(kind)
+	c.moveBack(ahead, ticks, sequence, c.position(ticks, rate))
 }
 
-// moveBack places the track earlier from ticks on, but never before what it
-// already filled. The sender reports count from here on, because they cannot see
-// why the track was late.
-func (c *captureTrackClock) moveBack(milliseconds, ticks int64, sequence uint64, rate int64) {
-	filled := c.position(ticks, rate)
+// moveBack places the track earlier from ticks on, but never before filled, where
+// the stored media ends. The sender reports count from here on, because they
+// cannot see why the track was late.
+func (c *captureTrackClock) moveBack(milliseconds, ticks int64, sequence uint64, filled int64) {
 	c.correctionMS -= milliseconds
 	c.corrections = append(c.corrections, captureClockCorrection{ticks: ticks, sequence: sequence, milliseconds: c.correctionMS, filled: filled})
 	c.pendingCorrectionMS = c.correctionMS
@@ -72,6 +73,8 @@ func (c *captureTrackClock) moveBack(milliseconds, ticks int64, sequence uint64,
 // leave this packet out. A stretch with no sound gives its room away; in a pause
 // that is still sent, quiet packets are left out.
 func (c *captureTrackClock) absorb(packet *rtp.Packet, level uint8, hasLevel bool, advance, ticks int64, sequence uint64, rate int64) bool {
+	follows := sequence == c.ahead.sequence+1
+	c.ahead.sequence = max(c.ahead.sequence, sequence)
 	if hasLevel && level&0x7f >= captureQuietLevel {
 		c.ahead.quietPackets++
 	} else {
@@ -82,12 +85,13 @@ func (c *captureTrackClock) absorb(packet *rtp.Packet, level uint8, hasLevel boo
 	if samples, err := recordingbundle.OpusPacketSamples(packet.Payload); err == nil {
 		c.ahead.packetTicks = int64(samples)
 	}
-	if c.ahead.ms <= 0 || advance <= 0 {
+	// Room that a missing packet left is not free: the packet may still come.
+	if c.ahead.ms <= 0 || advance <= 0 || !follows {
 		return false
 	}
 	if room := min((advance-previousTicks)*1000/rate, c.ahead.ms); room > 0 {
 		c.ahead.ms -= room
-		c.moveBack(room, ticks, sequence, rate)
+		c.moveBack(room, ticks, sequence, c.position(ticks, rate)-room*rate/1000)
 		return false
 	}
 	length := advance * 1000 / rate
@@ -95,7 +99,7 @@ func (c *captureTrackClock) absorb(packet *rtp.Packet, level uint8, hasLevel boo
 		return false
 	}
 	c.ahead.ms -= length
-	c.moveBack(length, ticks, sequence, rate)
+	c.moveBack(length, ticks, sequence, c.position(ticks, rate)-advance)
 	return true
 }
 

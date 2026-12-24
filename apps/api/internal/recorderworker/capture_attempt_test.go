@@ -30,14 +30,14 @@ func TestCaptureTrackClocksShareRecordingOriginWithoutLateTrackCollapse(t *testi
 	audioFirst := &rtp.Packet{Header: rtp.Header{Timestamp: 4_000}}
 	videoFirst := &rtp.Packet{Header: rtp.Header{Timestamp: 90_000}}
 
-	if media, timestamp := audio.normalize(audioFirst, captureplane.TrackKindAudio, 0); media != 0 || timestamp != 0 {
+	if media, timestamp, _ := audio.normalize(audioFirst, captureplane.TrackKindAudio, 0, 0, false); media != 0 || timestamp != 0 {
 		t.Fatalf("first audio clock = media %d timestamp %d, want zero", media, timestamp)
 	}
-	if media, timestamp := video.normalize(videoFirst, captureplane.TrackKindVideo, 500); media != 500 || timestamp != 45_000 {
+	if media, timestamp, _ := video.normalize(videoFirst, captureplane.TrackKindVideo, 500, 0, false); media != 500 || timestamp != 45_000 {
 		t.Fatalf("late video clock = media %d timestamp %d, want recording offset 500/45000", media, timestamp)
 	}
 	audioNext := &rtp.Packet{Header: rtp.Header{Timestamp: audioFirst.Timestamp + 48_000}}
-	if media, timestamp := audio.normalize(audioNext, captureplane.TrackKindAudio, 1_000); media != 1_000 || timestamp != 48_000 {
+	if media, timestamp, _ := audio.normalize(audioNext, captureplane.TrackKindAudio, 1_000, 0, false); media != 1_000 || timestamp != 48_000 {
 		t.Fatalf("continued audio clock = media %d timestamp %d, want 1000/48000", media, timestamp)
 	}
 }
