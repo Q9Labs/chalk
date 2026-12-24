@@ -48,12 +48,12 @@ $$;
 -- +goose StatementEnd
 
 -- A capture that is out of attempts with media stored waits for the class to end and is then finished from what it has.
--- This is the latest time that can take, the end of its reserved time, and null for a capture that does not wait. The
--- stop makes the capture available before that.
+-- Null for a capture that does not wait. The stop makes the capture available, so the time only has to lie after the end of
+-- any class, which lasts a week at most.
 -- +goose StatementBegin
 create function recording_capture_waits_until(target_job_id uuid)
 returns timestamptz language sql stable as $$
-    select reservation.ends_at
+    select reservation.ends_at + interval '7 days'
     from recording_jobs job
     join recording_pipelines pipeline on pipeline.recording_id = job.recording_id
     join recording_reservations reservation on reservation.id = pipeline.reservation_id
@@ -63,54 +63,28 @@ returns timestamptz language sql stable as $$
 $$;
 -- +goose StatementEnd
 
--- A stopped capture can be finished when any of its epochs can, not only the newest. Replaced in place: an earlier release
--- reads it too, and finishes such a capture under its newest epoch.
+-- True when a stopped capture can be finished: recording_capture_completion_available, or an older epoch has the key.
+-- The earlier function stays as it is, because an earlier release reads it and finishes a capture only under its newest
+-- epoch.
 -- +goose StatementBegin
-CREATE OR REPLACE FUNCTION recording_capture_completion_available(target_recording_id uuid)
-RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT EXISTS (
-        SELECT 1 FROM recording_pipelines pipeline
-        JOIN recording_jobs job ON job.recording_id = pipeline.recording_id AND job.kind = 'capture'
-        JOIN sync_recordings recording ON recording.recording_id = pipeline.recording_id
-            AND recording.tenant_id = pipeline.tenant_id
-        WHERE pipeline.recording_id = target_recording_id
-          AND pipeline.stop_requested_at IS NOT NULL
-          AND pipeline.capture_ready_at IS NOT NULL
-          AND (
-              recording_capture_stop_confirmed(target_recording_id) OR (
-                  recording_capture_salvage_deadline(target_recording_id) > clock_timestamp()
-                  AND EXISTS (SELECT 1 FROM recording_bundles bundle WHERE bundle.recording_id = pipeline.recording_id)
-                  AND recording_capture_finish_epoch(target_recording_id) IS NOT NULL
-              )
-          )
+create function recording_capture_finishable(target_recording_id uuid)
+returns boolean language sql stable as $$
+    select recording_capture_completion_available(target_recording_id) or exists (
+        select 1 from recording_pipelines pipeline
+        join sync_recordings recording on recording.recording_id = pipeline.recording_id
+            and recording.tenant_id = pipeline.tenant_id
+        where pipeline.recording_id = target_recording_id
+          and pipeline.stop_requested_at is not null
+          and pipeline.capture_ready_at is not null
+          and recording_capture_salvage_deadline(target_recording_id) > clock_timestamp()
+          and exists (select 1 from recording_bundles bundle where bundle.recording_id = pipeline.recording_id)
+          and recording_capture_finish_epoch(target_recording_id) is not null
     );
 $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- +goose StatementBegin
-CREATE OR REPLACE FUNCTION recording_capture_completion_available(target_recording_id uuid)
-RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT EXISTS (
-        SELECT 1 FROM recording_pipelines pipeline
-        JOIN recording_jobs job ON job.recording_id = pipeline.recording_id AND job.kind = 'capture'
-        JOIN sync_recordings recording ON recording.recording_id = pipeline.recording_id
-            AND recording.tenant_id = pipeline.tenant_id
-        WHERE pipeline.recording_id = target_recording_id
-          AND pipeline.stop_requested_at IS NOT NULL
-          AND pipeline.capture_ready_at IS NOT NULL
-          AND (
-              recording_capture_stop_confirmed(target_recording_id) OR (
-                  recording_capture_salvage_deadline(target_recording_id) > clock_timestamp()
-                  AND EXISTS (SELECT 1 FROM recording_bundles bundle WHERE bundle.recording_id = pipeline.recording_id)
-                  AND EXISTS (SELECT 1 FROM recording_data_keys key WHERE key.recording_id = pipeline.recording_id
-                              AND key.capture_epoch = pipeline.capture_epoch)
-              )
-          )
-    );
-$$;
--- +goose StatementEnd
-
+drop function recording_capture_finishable(uuid);
 drop function recording_capture_waits_until(uuid);
 drop function recording_capture_media_stored(uuid);
 drop function recording_capture_finish_epoch(uuid);

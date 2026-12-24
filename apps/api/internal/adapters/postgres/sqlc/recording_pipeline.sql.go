@@ -63,7 +63,7 @@ with claimant as (
     where worker_id::text = $1::text
 ), candidate as (
     select recording_jobs.id, recovery.source_expires_at as recovery_expires_at,
-        (recording_jobs.kind = 'capture' and recording_capture_completion_available(recording_jobs.recording_id))::boolean as completion_only,
+        (recording_jobs.kind = 'capture' and recording_capture_finishable(recording_jobs.recording_id))::boolean as completion_only,
         (case when recording_jobs.kind = 'transcription'
                 then recording_transcription_source_expires_at(recording_jobs.recording_id, recording_pipelines.capture_completed_at, episodes.config_snapshot)
                 else recording_pipelines.capture_completed_at +
@@ -124,12 +124,12 @@ with claimant as (
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or (completion.attempts < 3 or recovery.job_id is not null))
       and (recording_job_spent_attempts(recording_jobs.id) < recording_jobs.attempt_limit or
           (recording_jobs.kind = 'capture' and (completion.attempts < 3 or recovery.job_id is not null) and
-           recording_capture_completion_available(recording_jobs.recording_id)))
+           recording_capture_finishable(recording_jobs.recording_id)))
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_operation_id is null or
-          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_completion_available(recording_jobs.recording_id)))
+          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_finishable(recording_jobs.recording_id)))
       and (recording_jobs.kind <> 'capture' or
           (recording_reservations.state = 'reserved' and recording_reservations.ends_at > now()) or
-          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_completion_available(recording_jobs.recording_id)))
+          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_finishable(recording_jobs.recording_id)))
       and ((recording_jobs.kind = 'capture' and recording_pipelines.state in ('reserved', 'retryable_failure'))
         or (recording_jobs.kind = 'transcription' and recording_pipelines.capture_completed_at is not null
             and recording_pipelines.state <> 'deleted')
@@ -488,7 +488,7 @@ func (q *Queries) CommitRecordingArtifact(ctx context.Context, arg CommitRecordi
 const completeCaptureRecordingJob = `-- name: CompleteCaptureRecordingJob :one
 with completion_eligibility as materialized (
     select jobs.id,
-        recording_capture_completion_available(jobs.recording_id) as completion_available,
+        recording_capture_finishable(jobs.recording_id) as completion_available,
         (recording_capture_stop_confirmed(jobs.recording_id) or (
             exists (
                 select 1 from recording_job_attempt_authorities authority
@@ -1294,7 +1294,7 @@ with failure_policy as (
     select jobs.id,
         (jobs.kind = 'capture' and (($1::text in ('capture_completion_failed', 'capture_completion_unavailable', 'capture_stop_publication_failed')
          and pipelines.stop_requested_at is not null)
-         or recording_capture_completion_available(jobs.recording_id)))::boolean as completion_failure,
+         or recording_capture_finishable(jobs.recording_id)))::boolean as completion_failure,
         case when jobs.kind = 'capture' then recording_capture_completion_attempts(jobs.id) else 0 end as completion_attempts,
         recording_job_spent_attempts(jobs.id) >= jobs.attempt_limit as out_of_attempts,
         recording_capture_waits_until(jobs.id) as waits_until,
@@ -2074,7 +2074,7 @@ where recording_jobs.id = $2
       where authority.job_id = recording_jobs.id
         and authority.kind = recording_jobs.kind
         and ((convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
-             or recording_capture_completion_available(recording_jobs.recording_id))
+             or recording_capture_finishable(recording_jobs.recording_id))
         and (recording_jobs.kind not in ('render', 'transcription') or
             (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'hard_deadline')::timestamptz > clock_timestamp())
         and authority.attempt_count = $3
@@ -2791,7 +2791,7 @@ with completed_captures as materialized (
         jobs.kind in ('render', 'transcription') and
             coalesce((select max(history.retried_at) from recording_job_failure_history history where history.job_id = jobs.id), jobs.created_at) + $1::integer * interval '1 second' <= clock_timestamp() as execution_deadline_reached,
         (jobs.kind = 'capture' and pipelines.stop_requested_at is not null)::boolean as capture_stopped,
-        (jobs.kind = 'capture' and recording_capture_completion_available(jobs.recording_id))::boolean as completion_only,
+        (jobs.kind = 'capture' and recording_capture_finishable(jobs.recording_id))::boolean as completion_only,
         case when jobs.kind = 'capture' then recording_capture_completion_attempts(jobs.id) else 0 end as completion_attempts,
         recording_job_spent_attempts(jobs.id) >= jobs.attempt_limit as out_of_attempts,
         recording_capture_waits_until(jobs.id) as waits_until,
