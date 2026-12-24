@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { axiom, quote } from "../axiom.mjs";
 import { connectionEnv, readDatabase } from "../database.mjs";
 import { diagnoseRows } from "../index.mjs";
+import { RELEASE_QUERY, isRelease } from "../releases.mjs";
 import { normalizeRow } from "../rows.mjs";
 import { dedupe } from "../sources.mjs";
 import { SWEEP_GAPS, fileSweep, readSpan, sweepQueries } from "./sweep-read.mjs";
@@ -36,6 +37,7 @@ import { liveWorld, recordingWorld } from "./world.mjs";
  *   recording(target: RecordingTarget): Promise<RecordingEvidence | null>,
  *   recordingRows(recording: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
  *   sweep(window: import("./sweep-read.mjs").SweepWindow): Promise<import("./sweep-read.mjs").SweepRead>,
+ *   releases(window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
  * }} Stores
  */
 
@@ -175,6 +177,10 @@ export function realStores(env, fetchImpl = fetch) {
       const read = readSpan(window, db.rows);
       const logs = await Promise.all(sweepQueries(window).map((apl) => readAll((part) => ask(apl, part), read)));
       return { db: db.rows, logs: logs.flat(), read, gaps: [...SWEEP_GAPS, ...db.gaps] };
+    },
+    async releases(window) {
+      if (env.CHALK_LOG_FILE) return (await fileLines(env.CHALK_LOG_FILE)).filter((row) => isRelease(normalizeRow(row)) && Date.parse(row._time) >= window.from_ms && Date.parse(row._time) <= window.to_ms);
+      return readAll((part) => ask(RELEASE_QUERY, part), window);
     },
   };
 }

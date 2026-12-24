@@ -66,6 +66,18 @@ A seat's `reconnect` finding says what reconnected by the SDK's mechanism (Sync,
 
 Client reports are reported, not ledger-checked, so `clean` means no report arrived, never that the call was healthy. The sweep reads rows by Episode id only, so a blocking `gap` line says when a source sent nothing; `diagnose call <episode uuid>` also follows connection, journey and trace ids. `--json` prints the same judgement, and `--strict` exits 3 on a broken or degraded Episode and 2 on an unknown one.
 
+### Did a deploy break it?
+
+```sh
+pnpm run diagnose:prod release
+pnpm run diagnose:prod release --service sfu --window 1h
+pnpm run diagnose:prod release --at 2026-12-23T14:00Z --window 1h
+```
+
+`release` takes the last deploy that left a marker, or the moment `--at` names, and compares the same length of time (30 minutes unless `--window` says otherwise) before it started and after it ended: the Episodes that began on each side, the share that were broken or degraded, and the p95 of the node's own leg of each unmute. Episodes open while the deploy ran are counted apart, because the deploy itself may have cut them. Episodes the rows cannot judge stay out of the share, and synthetic traffic and bursts stay out of everything, since every release runs its own proof calls right after it. Until the window has passed, both sides are cut to the time there is.
+
+`diagnose call` prints a `Release:` line for each service deployed in the 24 hours before a broken or degraded call's last fault. [Deploy markers](observability.md#deploy-markers) says where the rows come from.
+
 ## Simulate a fault
 
 `scripts/diagnose-call/sim/` runs every reader (`call`, `--live`, `sweep`) over the same simulated Episodes. All three judge through one engine, so the suite proves each reader hands it the same rows: every fault must be named, at the same level and for the same person, by all three. `node --test scripts/diagnose-call/sim/` runs it in a few seconds, and the diagnose lane runs it on every PR that touches a producer.
