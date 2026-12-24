@@ -67,7 +67,7 @@ func (p *LocalTapPeer) newTrack(pulled captureplane.PulledCaptureTrack) (*localT
 		queueSize = localTapQueuePackets
 	}
 	return &localTapTrack{
-		peer: p, capture: pulled, selector: selector, boundCh: make(chan struct{}), done: make(chan struct{}),
+		peer: p, capture: pulled, selector: selector, startedCh: make(chan struct{}), done: make(chan struct{}),
 		queue: make(chan localTapPacket, queueSize), releases: map[*rtp.Packet]*localTapBuffer{}, reports: make(chan *rtcp.SenderReport, 4),
 	}, nil
 }

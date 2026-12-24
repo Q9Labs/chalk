@@ -68,7 +68,9 @@ func (t *localTapTrack) accept(media protocol.CaptureTapMedia, now time.Time) {
 	}
 	t.loss.sfu += uint64(media.DroppedSinceLast)
 	if t.enqueue(media, arrivedAt) {
-		t.firstPacketAt.CompareAndSwap(0, arrivedAt.UnixNano())
+		if t.firstPacketAt.CompareAndSwap(0, arrivedAt.UnixNano()) {
+			close(t.startedCh)
+		}
 		t.reportClock(media, arrivedAt)
 	} else {
 		t.loss.queue++

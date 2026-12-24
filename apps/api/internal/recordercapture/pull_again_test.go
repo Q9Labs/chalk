@@ -1,0 +1,173 @@
+package recordercapture
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/q9labs/chalk/apps/api/internal/captureplane"
+	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
+)
+
+// pullTestSignaling is an SFU that gives every track it is asked for a new MID.
+type pullTestSignaling struct {
+	mids   int
+	calls  []string
+	keys   []string
+	refuse error // the next pull
+}
+
+func (s *pullTestSignaling) Execute(_ context.Context, request capturesignaling.ExecuteRequest) (capturesignaling.Execution, error) {
+	command := request.Command
+	key := capturesignaling.CommandKey{SignalingHandle: command.SignalingHandle, Operation: command.Identity.Operation, PlanRevision: command.Identity.PlanRevision, IdempotencyKey: command.Identity.IdempotencyKey}
+	if slices.Contains(s.keys, key.IdempotencyKey) {
+		return capturesignaling.Execution{}, fmt.Errorf("the key of %s was used before", key.Operation)
+	}
+	s.keys = append(s.keys, key.IdempotencyKey)
+	settled := captureplane.Negotiation{Requirement: captureplane.NegotiationNotRequired}
+	var result capturesignaling.CommandResult
+	switch input := command.Input; {
+	case input.CreateCaptureConnection != nil:
+		result.CreateCaptureConnection = &captureplane.CreateCaptureConnectionResult{Connection: input.CreateCaptureConnection.Metadata.Connection("connection"), Negotiation: settled}
+	case input.PullCaptureTracks != nil:
+		if err := s.refuse; err != nil {
+			s.refuse = nil
+			return capturesignaling.Execution{}, err
+		}
+		pull := captureplane.PullCaptureTracksResult{Connection: input.PullCaptureTracks.Metadata.Connection("connection"), Negotiation: settled}
+		for _, track := range input.PullCaptureTracks.Tracks {
+			s.calls = append(s.calls, "pull "+track.TrackReference.String())
+			pull.Tracks = append(pull.Tracks, captureplane.PulledCaptureTrack{CaptureTrack: track, MID: captureplane.ProviderReference(fmt.Sprint(s.mids))})
+			s.mids++
+		}
+		result.PullCaptureTracks = &pull
+	case input.CloseCaptureTracks != nil:
+		for _, track := range input.CloseCaptureTracks.Tracks {
+			s.calls = append(s.calls, "close "+track.TrackReference.String())
+		}
+		result.CloseCaptureTracks = &captureplane.CloseCaptureTracksResult{Connection: input.CloseCaptureTracks.Metadata.Connection("connection"), Tracks: input.CloseCaptureTracks.Tracks, Negotiation: settled}
+	}
+	return capturesignaling.Execution{Key: key, Result: result}, nil
+}
+
+type pullTestPeer struct{ tapTestPeer }
+
+func (*pullTestPeer) CreateLocalOffer(context.Context, ...captureplane.ProviderReference) (captureplane.Negotiation, error) {
+	return captureplane.Negotiation{}, errors.New("no offer is expected")
+}
+
+func (*pullTestPeer) AnswerRemoteOffer(context.Context, captureplane.Negotiation) (captureplane.Description, error) {
+	return captureplane.Description{}, errors.New("no answer is expected")
+}
+
+func (*pullTestPeer) ApplyRemoteAnswer(context.Context, captureplane.Negotiation) error {
+	return errors.New("no answer is expected")
+}
+
+func pullTestTrack(t *testing.T, snapshot Snapshot, name captureplane.ProviderReference) captureplane.PulledCaptureTrack {
+	t.Helper()
+	index := slices.IndexFunc(snapshot.Tracks, func(track captureplane.PulledCaptureTrack) bool { return track.TrackReference == name })
+	if index < 0 {
+		t.Fatalf("%s is not pulled: %+v", name, snapshot.Tracks)
+	}
+	return snapshot.Tracks[index]
+}
+
+func startPullTest(t *testing.T) (*Coordinator, *pullTestSignaling, *pullTestPeer, Snapshot) {
+	t.Helper()
+	now := time.Now().UTC()
+	authority, signaling, peer := tapTestAuthority(t, now), &pullTestSignaling{}, &pullTestPeer{}
+	coordinator, err := NewCoordinator(authority, signaling, peer, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := coordinator.Bootstrap(t.Context(), tapTestPlan(t, authority, 1, now, "alice-mic", "bob-mic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signaling.calls = nil
+	return coordinator, signaling, peer, snapshot
+}
+
+func TestPullAgainTouchesOnlyTheSilentTrack(t *testing.T) {
+	coordinator, signaling, peer, before := startPullTest(t)
+	bob := pullTestTrack(t, before, "bob-mic")
+	after, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"close bob-mic", "pull bob-mic"}; !slices.Equal(signaling.calls, want) {
+		t.Fatalf("the SFU was asked to %q, want %q", signaling.calls, want)
+	}
+	if pullTestTrack(t, after, "alice-mic") != pullTestTrack(t, before, "alice-mic") || pullTestTrack(t, after, "bob-mic").MID == bob.MID {
+		t.Fatalf("pulled again: %+v, before %+v", after.Tracks, before.Tracks)
+	}
+	if !slices.Equal(peer.selections[len(peer.selections)-1], after.Tracks) {
+		t.Fatalf("the peer expects %+v, want %+v", peer.selections[len(peer.selections)-1], after.Tracks)
+	}
+	// The track as it was pulled first is gone, so asking for it again does nothing.
+	signaling.calls = nil
+	if again, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob}); err != nil || len(signaling.calls) != 0 || !slices.Equal(again.Tracks, after.Tracks) {
+		t.Fatalf("a stale pull asked the SFU to %q, err %v", signaling.calls, err)
+	}
+}
+
+func TestPullAgainRecoversFromAFailedPull(t *testing.T) {
+	coordinator, signaling, _, before := startPullTest(t)
+	bob := pullTestTrack(t, before, "bob-mic")
+	signaling.refuse = errors.New("the SFU is busy")
+	if _, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob}); err == nil {
+		t.Fatal("a refused pull was not reported")
+	}
+	after, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pullTestTrack(t, after, "bob-mic")
+	if want := []string{"close bob-mic", "pull bob-mic"}; !slices.Equal(signaling.calls, want) {
+		t.Fatalf("the SFU was asked to %q, want %q", signaling.calls, want)
+	}
+}
+
+// A connection keeps a media section for every track it ever carried, so a silent
+// track must leave room for the people who still join.
+func TestPullAgainLeavesRoomOnTheConnection(t *testing.T) {
+	coordinator, signaling, _, snapshot := startPullTest(t)
+	for range maxPullsAgain + 10 {
+		var err error
+		if snapshot, err = coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{pullTestTrack(t, snapshot, "bob-mic")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(signaling.calls) != 2*maxPullsAgain {
+		t.Fatalf("a silent track was pulled again %d times, want at most %d", len(signaling.calls)/2, maxPullsAgain)
+	}
+	pullTestTrack(t, snapshot, "bob-mic")
+}
+
+func TestTapPullAgainSelectsTheSilentTrackAnew(t *testing.T) {
+	now := time.Now().UTC()
+	authority, peer := tapTestAuthority(t, now), &tapTestPeer{}
+	coordinator, err := NewTapCoordinator(authority, peer, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := coordinator.Bootstrap(t.Context(), tapTestPlan(t, authority, 1, now, "alice-mic", "bob-mic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := pullTestTrack(t, before, "bob-mic")
+	after, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pullTestTrack(t, after, "alice-mic") != pullTestTrack(t, before, "alice-mic") || pullTestTrack(t, after, "bob-mic").MID == bob.MID {
+		t.Fatalf("selected again: %+v, before %+v", after.Tracks, before.Tracks)
+	}
+	if !slices.Equal(peer.selections[len(peer.selections)-1], after.Tracks) {
+		t.Fatalf("the peer expects %+v, want %+v", peer.selections[len(peer.selections)-1], after.Tracks)
+	}
+}

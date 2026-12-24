@@ -91,8 +91,8 @@ func join(t *testing.T, svc *service, scope protocol.Scope) *listener {
 	return l
 }
 
-// pull subscribes to the microphone and answers the node's offer.
-func (l *listener) pull(t *testing.T, svc *service, m *microphone) {
+// pull subscribes to the microphone, answers the node's offer and returns the mid.
+func (l *listener) pull(t *testing.T, svc *service, m *microphone) string {
 	t.Helper()
 	var pulled protocol.TracksResponse
 	svc.mustCall(t, "/v1/sessions/"+l.conn+"/tracks", protocol.TracksRequest{
@@ -114,6 +114,7 @@ func (l *listener) pull(t *testing.T, svc *service, m *microphone) {
 	eventually(t, "the listener to connect", 10*time.Second, func() bool {
 		return l.peer.pc.ConnectionState() == webrtc.PeerConnectionStateConnected
 	})
+	return pulled.Tracks[0].Mid
 }
 
 func (l *listener) audio() int { return l.received.count(webrtc.RTPCodecTypeAudio) }

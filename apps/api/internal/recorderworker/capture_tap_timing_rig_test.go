@@ -41,6 +41,9 @@ type tapTimingRig struct {
 	mu     sync.Mutex
 	writer *protocol.CaptureTapWriter
 	asked  map[string]bool
+	starts map[string]int
+	// live are the publications the SFU announces again each time it is asked.
+	live   map[string]*tapTimingPublication
 	stream uint32
 	sent   map[string]int
 }
@@ -61,7 +64,7 @@ func startTapTimingRig(t *testing.T, config CaptureAttemptConfig) *tapTimingRig 
 	rig := &tapTimingRig{
 		t: t, path: filepath.Join(taptest.SocketDir(t, "taptiming"), "capture.sock"), now: time.Now().UTC(),
 		plans: &tapTestPlans{next: make(chan captureplan.Plan, 8)}, storage: &captureTestStorage{key: bytesOf(0x24)}, lifecycle: &captureTestLifecycle{},
-		done: make(chan error, 1), asked: map[string]bool{}, sent: map[string]int{},
+		done: make(chan error, 1), asked: map[string]bool{}, starts: map[string]int{}, live: map[string]*tapTimingPublication{}, sent: map[string]int{},
 	}
 	rig.bundles = &tapTimingBundles{CaptureBundleSink: rig.storage}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: rig.path, Net: "unix"})
@@ -118,12 +121,22 @@ func (r *tapTimingRig) serve(listener *net.UnixListener) {
 		if err != nil {
 			continue
 		}
-		r.mu.Lock()
 		for _, selector := range start.Tracks {
-			r.asked[selector.Track] = true
+			if publication := r.askedFor(selector.Track); publication != nil {
+				publication.announce()
+			}
 		}
-		r.mu.Unlock()
 	}
+}
+
+// askedFor counts one request for a track, and returns its publication when the
+// SFU has it to announce.
+func (r *tapTimingRig) askedFor(track string) *tapTimingPublication {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked[track] = true
+	r.starts[track]++
+	return r.live[track]
 }
 
 func (r *tapTimingRig) plan(stop captureplan.StopState, tracks ...captureplane.PulledCaptureTrack) {
