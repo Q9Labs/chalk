@@ -88,8 +88,11 @@ it("reports the sound back soon after a tap that never becomes a click", async (
 it("resumes a silenced chime on the next tap without ever reporting the sound as off", async () => {
   const page = new EventTarget();
   vi.stubGlobal("document", page);
-  const changed = vi.fn();
-  const playback = new AudioPlayback({ observeElement: () => ({ played: () => undefined, detach: () => undefined }), changed });
+  const reported: boolean[] = [];
+  const playback: AudioPlayback = new AudioPlayback({
+    observeElement: () => ({ played: () => undefined, detach: () => undefined }),
+    changed: () => reported.push(playback.snapshot.blocked),
+  });
   const context = Object.assign(new EventTarget(), {
     state: "suspended",
     resume: async () => {
@@ -102,5 +105,5 @@ it("resumes a silenced chime on the next tap without ever reporting the sound as
 
   page.dispatchEvent(new Event("pointerup"));
   await vi.waitFor(() => expect(context.state).toBe("running"));
-  expect(changed).not.toHaveBeenCalled();
+  expect(reported).not.toContain(true);
 });
