@@ -50,9 +50,8 @@ type localTapTrack struct {
 	mu    sync.Mutex
 	codec string
 	rid   string
-	bound bool
 
-	boundCh   chan struct{}
+	startedCh chan struct{} // closed at the first packet
 	done      chan struct{}
 	closeOnce sync.Once
 	queue     chan localTapPacket
@@ -197,12 +196,7 @@ func (t *localTapTrack) bind(begin protocol.CaptureTapTrackBegin) {
 	t.mu.Lock()
 	t.codec = localTapCodecName(begin.Codec)
 	t.rid = localTapLayerName(begin.Layer)
-	already := t.bound
-	t.bound = true
 	t.mu.Unlock()
-	if !already {
-		close(t.boundCh)
-	}
 }
 
 // ReleaseRTP returns the packet and its payload buffer to the receiver pools.
