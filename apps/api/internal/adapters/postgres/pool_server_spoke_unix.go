@@ -23,10 +23,11 @@ func serverSpoke(conn net.Conn) bool {
 		return true
 	}
 	spoke := true
-	if err := raw.Read(func(fd uintptr) bool {
+	// Control and not Read: Read waits for a read already under way, and pgx can leave one open on an idle
+	// connection after a slow write. That one waits for the server, so the look would never end.
+	if err := raw.Control(func(fd uintptr) {
 		_, _, err := syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
 		spoke = !errors.Is(err, syscall.EAGAIN)
-		return true
 	}); err != nil {
 		return true
 	}

@@ -105,7 +105,7 @@ func PoolConfig(cfg config.DatabaseConfig) (*pgxpool.Config, error) {
 }
 
 // skipEndedConnection makes the pool drop a connection the server ended while it lay idle and take another. pgx
-// reads nothing from an idle connection and pings only one idle for over a second, so on a busy pool the next
+// does not look at an idle connection and pings only one idle for over a second, so on a busy pool the next
 // request would write to the ended connection and fail.
 func skipEndedConnection(ctx context.Context, conn *pgx.Conn) (bool, error) {
 	return !serverSpoke(conn.PgConn().Conn()) || conn.Ping(ctx) == nil, nil
