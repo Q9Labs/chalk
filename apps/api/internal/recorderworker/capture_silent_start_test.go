@@ -59,6 +59,31 @@ func TestARecordingOfSilentTracksStartsWithItsFirstPacket(t *testing.T) {
 	})
 }
 
+// The call ends before the API has confirmed the first packet. The Recording still starts with it and keeps all of it.
+func TestACallThatEndsBeforeItsFirstPacketIsConfirmedKeepsIt(t *testing.T) {
+	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, alice, camera captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
+		starts := watchStarts(rig)
+		rig.plans.patient.Store(true)
+		rig.attempt.config.PlanWait = 10 * time.Second
+		rig.plan(captureplan.StopStateRunning, camera)
+		rig.run()
+		time.Sleep(silentSixMinutes)
+		rig.plan(captureplan.StopStateRunning, alice, camera)
+		time.Sleep(200 * time.Millisecond)
+		spoke := time.Now()
+		aliceSends := start(alice)
+		time.Sleep(time.Second)
+		aliceSends.end()
+		if started := starts.all(); len(started) > 0 || len(rig.stored()) > 0 {
+			t.Fatalf("the first packet was confirmed before the call ended: %+v", started)
+		}
+		rig.check(rig.finish(alice, camera), alice)
+		if started := starts.all(); len(started) != 1 || started[0].NoPublisher || started[0].At.Before(spoke) {
+			t.Fatalf("the Recording started at %+v, want once and not before %v", started, spoke)
+		}
+	})
+}
+
 // Once the silent camera is off, nobody has anything on, and such a Recording starts at once as it always did: only a
 // started one can be stopped by its host.
 func TestARecordingStartsWhenItsOnlySilentTrackLeaves(t *testing.T) {
