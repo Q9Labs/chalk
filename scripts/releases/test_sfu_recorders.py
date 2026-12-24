@@ -56,7 +56,8 @@ class OffTest(RecorderHarness):
         self.assertEqual((left, self.deployed()), ([], ['10.0.0.1']))
         self.assertIn(f'node 1: making sure that no recorder runs: recorder build {self.newer[:12]} has {self.newer[:12]}, which {self.live[:12]} does not', output)
         self.assertIn('node 2: its recorder stays', output)
-        self.assertNotIn('10.0.0.', output)
+        said = [line for line in output.splitlines() if not line.startswith('::add-mask::')]
+        self.assertNotIn('10.0.0.', '\n'.join(said), 'the log is public and names a node by its place in the list')
 
     def test_a_recorder_built_later_from_the_same_source_stays(self):
         later = self.repo.other()
