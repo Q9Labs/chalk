@@ -29,6 +29,8 @@ type TapCoordinator struct {
 
 	peer   TapPeer
 	tracks map[string]captureplane.PulledCaptureTrack
+	// selections counts the tracks selected so far, for tapMID.
+	selections uint64
 }
 
 func NewTapCoordinator(authority AttemptAuthority, peer TapPeer, config Config) (*TapCoordinator, error) {
@@ -99,7 +101,13 @@ func (c *TapCoordinator) selectLocked(plan captureplan.Plan) (Snapshot, error) {
 	}
 	tracks := make(map[string]captureplane.PulledCaptureTrack, len(desired))
 	for _, track := range desired {
-		tracks[trackKey(track)] = captureplane.PulledCaptureTrack{CaptureTrack: track, MID: tapMID(track)}
+		key := trackKey(track)
+		selected, ok := c.tracks[key]
+		if !ok || selected.CaptureTrack != track {
+			c.selections++
+			selected = captureplane.PulledCaptureTrack{CaptureTrack: track, MID: tapMID(track, c.selections)}
+		}
+		tracks[key] = selected
 	}
 	if err := c.peer.RegisterTracks(sortedTracks(tracks)); err != nil {
 		return Snapshot{}, fmt.Errorf("select local capture tap tracks: %w", err)
@@ -114,10 +122,11 @@ func (c *TapCoordinator) snapshotLocked() Snapshot {
 	return Snapshot{PlanRevision: c.plan.Revision(), Tracks: sortedTracks(c.tracks)}
 }
 
-// tapMID names a tapped track the way a provider MID names a pulled one. It
-// changes with anything that makes the track a different capture (owner, track,
-// Participant generation, source, kind or layer), so the attempt rebinds it.
-func tapMID(track captureplane.CaptureTrack) captureplane.ProviderReference {
-	digest := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s", trackKey(track), track.OwnerReference, track.TrackReference, track.RequestedLayer))
+// tapMID names a tapped track the way a provider MID names a pulled one. A track
+// that changed (owner, track, Participant generation, source, kind or layer) or
+// left the plan and came back, as a mute does, is a different capture with a new
+// MID. The attempt then rebinds it even when it never saw the plan in between.
+func tapMID(track captureplane.CaptureTrack, selection uint64) captureplane.ProviderReference {
+	digest := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%d", trackKey(track), track.OwnerReference, track.TrackReference, track.RequestedLayer, selection))
 	return captureplane.ProviderReference("tap-" + hex.EncodeToString(digest[:8]))
 }

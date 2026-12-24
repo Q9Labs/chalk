@@ -228,3 +228,40 @@ func TestCaptureTapAutoNeverInterleavesConcurrentLayers(t *testing.T) {
 		}
 	}
 }
+
+// TestCaptureTapClockStaysTrueOverLongMutes mutes a microphone for three minutes
+// twenty times. Its RTP clock stands still each time, and the tap's timestamps
+// must still match the arrival times an hour later.
+func TestCaptureTapClockStaysTrueOverLongMutes(t *testing.T) {
+	const (
+		mute   = 3*time.Minute + 7*time.Millisecond + 333
+		packet = 20 * time.Millisecond
+	)
+	pub := &publication{name: "microphone", source: "microphone", kind: webrtc.RTPCodecTypeAudio}
+	layer := &ingressLayer{ssrc: 9, clockRate: 48000}
+	follow := &captureTapFollow{ssrc: 9}
+	arrival, first, firstTimestamp := int64(time.Hour), int64(0), uint32(0)
+	sequence := uint64(0)
+	for range 20 {
+		for range 50 {
+			sequence++
+			arrival += int64(packet)
+			var media protocol.CaptureTapMedia
+			if !follow.route(pub, layer, &rtpPacket{extSeq: sequence, timestamp: uint32(sequence * 960), payload: []byte{1}, arrival: arrival}, &media) {
+				t.Fatalf("the tap refused packet %d", sequence)
+			}
+			if first == 0 {
+				first, firstTimestamp = arrival, media.Timestamp
+			}
+			if media.ExtendedSequence != sequence {
+				t.Fatalf("packet %d went out as %d", sequence, media.ExtendedSequence)
+			}
+			clock := time.Duration(media.Timestamp-firstTimestamp) * time.Second / 48000
+			if off := clock - time.Duration(arrival-first); off.Abs() > time.Millisecond {
+				t.Fatalf("after %v the tap's clock is %v off", time.Duration(arrival-first), off)
+			}
+		}
+		arrival += int64(mute)
+		pub.resumes.Add(1)
+	}
+}
