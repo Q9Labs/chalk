@@ -27,6 +27,7 @@ boot_id_file="${CHALK_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 runtime_dir_root="${CHALK_RUNTIME_DIR_ROOT:-/run/user}"
 user_manager_attempts="${CHALK_USER_MANAGER_ATTEMPTS:-30}"
 podman_bin="${CHALK_PODMAN_BIN:-podman}"
+gateway_address_timeout="${CHALK_GATEWAY_ADDRESS_TIMEOUT:-10}"
 quadlet_generator_bin="${CHALK_QUADLET_GENERATOR_BIN:-/usr/lib/systemd/system-generators/podman-system-generator}"
 aws_bin="${CHALK_AWS_BIN:-aws}"
 health_script="${CHALK_HEALTH_SCRIPT:-}"
@@ -147,6 +148,7 @@ require_host_commands() {
   require_command install
   require_command sed
   require_command tail
+  require_command timeout
   if [[ "$direct_user_commands" != true ]]; then
     require_command runuser
   fi
@@ -1630,11 +1632,20 @@ start_runtime() {
 # the address that the bridge has now makes the kernel keep it for as long as the bridge exists. Netavark does this
 # itself from 1.9.0; Ubuntu 24.04 has 1.4.0.
 keep_gateway_address() {
-  local bridge
-  if ! bridge="$(run_user_podman network inspect chalk-runtime --format '{{.NetworkInterface}}' 2>"${stage_root}/gateway-address.log")" ||
-    ! run_user_podman unshare --rootless-netns bash -c 'set -euo pipefail; address="$(ip -o link show dev "$0" | grep -oP "link/ether \K\S+")"; ip link set dev "$0" address "$address"' "$bridge" 2>>"${stage_root}/gateway-address.log"; then
-    printf 'WARN the runtime network may change its gateway address when a container starts or stops: %s\n' "$(tail -n 1 "${stage_root}/gateway-address.log")" >&2
+  local log="${stage_root}/gateway-address.log" bridge
+  if bridge="$(podman_in_time network inspect chalk-runtime --format '{{.NetworkInterface}}' 2>"$log")" &&
+    podman_in_time unshare --rootless-netns bash -c 'set -euo pipefail; address="$(ip -o link show dev "$0" | grep -oP "link/ether \K\S+")"; ip link set dev "$0" address "$address"' "$bridge" 2>>"$log"; then
+    return
   fi
+  printf 'WARN the runtime network may change its gateway address when a container starts or stops: %s\n' "$(tail -n 1 "$log")" >&2
+}
+
+# The runtime may be down while this runs, so a Podman that hangs must not hold the deploy.
+podman_in_time() {
+  local status=0
+  run_user_command timeout --kill-after=2 "$gateway_address_timeout" "$podman_bin" "$@" || status=$?
+  ((status != 124 && status != 137)) || printf 'podman did not answer within %s s\n' "$gateway_address_timeout" >&2
+  return "$status"
 }
 
 run_migrations() {

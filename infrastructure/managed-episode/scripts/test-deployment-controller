@@ -328,8 +328,12 @@ case "${1:-} ${2:-}" in
       exit 1
     fi
     ;;
-  "network inspect") printf 'podman1\n' ;;
+  "network inspect")
+    [[ "${FAKE_GATEWAY_HANG:-}" != inspect ]] || sleep 30
+    printf 'podman1\n'
+    ;;
   "unshare --rootless-netns")
+    [[ "${FAKE_GATEWAY_HANG:-}" != unshare ]] || sleep 30
     if [[ "${FAKE_GATEWAY_FAILURE:-false}" == true ]]; then
       printf 'test-only device is missing\n' >&2
       exit 1
@@ -1601,6 +1605,14 @@ FAKE_CUTOVER_NO_FLAG=true FAKE_GATEWAY_FAILURE=true run_controller "$noflag_stat
 grep -Fq 'predates --check-cutover' "${fixture_root}/cutover-no-flag.log" || fail "the skipped cutover check was not reported"
 # A host that cannot keep the address still gets its release, and the log says so.
 grep -Fq 'WARN the runtime network may change its gateway address when a container starts or stops: test-only device is missing' "${fixture_root}/cutover-no-flag.log" || fail "a gateway address that could not be kept was not reported"
+# A Podman that hangs costs a deploy seconds and never the deploy, also right after the start, while Chalk is down.
+for hanging_call in inspect unshare; do
+  hang_state="${fixture_root}/hang-${hanging_call}-state"
+  mkdir -p "$hang_state"
+  printf '0' >"${fixture_root}/health-index"
+  FAKE_GATEWAY_HANG="$hanging_call" CHALK_GATEWAY_ADDRESS_TIMEOUT=1 run_controller "$hang_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >"${fixture_root}/hang.log" 2>&1 || fail "a Podman that hangs at ${hanging_call} failed the deploy"
+  grep -Fq 'starts or stops: podman did not answer within 1 s' "${fixture_root}/hang.log" || fail "a Podman that hangs at ${hanging_call} was not cut short"
+done
 # A job re-run repeats a deploy this host already promoted: it passes on health alone and changes nothing.
 retry_state="${fixture_root}/retry-state"
 mkdir -p "$retry_state"
