@@ -1,6 +1,7 @@
 [Unit]
 Description=Chalk direct-TLS recorder identity issuer
-After=network-online.target chalk-api.service
+After=network-online.target chalk-api.service chalk-host-lease.service
+Requires=chalk-host-lease.service
 Wants=chalk-api.service
 
 [Container]

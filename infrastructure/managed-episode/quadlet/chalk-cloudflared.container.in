@@ -1,6 +1,7 @@
 [Unit]
 Description=Chalk outbound-only Cloudflare Tunnel connector
-After=network-online.target chalk-api.service chalk-sync.service
+After=network-online.target chalk-api.service chalk-sync.service chalk-host-lease.service
+Requires=chalk-host-lease.service
 Wants=chalk-api.service chalk-sync.service
 Wants=network-online.target
 StartLimitIntervalSec=120

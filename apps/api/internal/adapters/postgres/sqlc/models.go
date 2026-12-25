@@ -203,6 +203,13 @@ type HelperDeviceRequest struct {
 	IntendedTenantID  pgtype.UUID        `json:"intended_tenant_id"`
 }
 
+type HostLease struct {
+	OnlyRow   bool               `json:"only_row"`
+	Holder    string             `json:"holder"`
+	Beat      int64              `json:"beat"`
+	RenewedAt pgtype.Timestamptz `json:"renewed_at"`
+}
+
 type Identity struct {
 	ID          pgtype.UUID        `json:"id"`
 	TenantID    pgtype.UUID        `json:"tenant_id"`

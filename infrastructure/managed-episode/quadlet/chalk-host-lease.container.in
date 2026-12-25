@@ -1,0 +1,45 @@
+[Unit]
+Description=Chalk production host lease
+After=network-online.target chalk-api-migrate.service
+Wants=network-online.target
+# The API, Sync, the tunnel and the recorder controllers Require this unit, so none of them starts without the lease.
+# Requires= does not stop them when this unit fails, so a lost lease starts a unit that does. They do not use BindsTo=:
+# the first release with this unit would then stop them as soon as its files are installed, before its migration runs.
+OnFailure=chalk-host-lease-lost.service
+# Once the last of them has stopped, this one stops too and frees the lease for another host.
+StopWhenUnneeded=yes
+# A database outage can last hours. The unit keeps retrying, because a start limit would leave it failed until someone starts it by hand.
+StartLimitIntervalSec=0
+
+[Container]
+Image=__API_IMAGE_REFERENCE__
+Pull=never
+ContainerName=chalk-host-lease
+Network=chalk-runtime.network
+PodmanArgs=--entrypoint=/usr/local/bin/chalk-host-lease
+EnvironmentFile=/run/chalk/env/api.env
+EnvironmentFile=/run/chalk/boot.env
+User=65532
+Group=65532
+ReadOnly=true
+ReadOnlyTmpfs=true
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=64
+PodmanArgs=--memory=64m
+Notify=true
+LogDriver=journald
+PodmanArgs=--log-opt=tag=chalk-host-lease
+PodmanArgs=--stop-signal=SIGTERM
+PodmanArgs=--stop-timeout=10
+
+[Service]
+Restart=on-failure
+RestartSec=1s
+# A crash of this process is not the loss of the lease: restart it without entering the failed state OnFailure= acts on.
+# systemd 255 (Ubuntu 24.04) still restarts the units that Require this one along with it, as it does for Redis. 257 does not.
+RestartMode=direct
+# 75 is another host's lease. Trying again would take that host's place the moment it stops for a deploy or a reboot.
+RestartPreventExitStatus=75
+TimeoutStartSec=90
+TimeoutStopSec=15

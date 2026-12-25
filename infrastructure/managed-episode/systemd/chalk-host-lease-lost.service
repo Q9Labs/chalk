@@ -1,0 +1,7 @@
+[Unit]
+Description=Stop Chalk after another host took its lease
+Conflicts=chalk-api.service chalk-sync.service chalk-cloudflared.service chalk-recorder-capture.service chalk-recorder-render.service chalk-recorder-issuer.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/true

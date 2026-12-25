@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+	"github.com/q9labs/chalk/apps/api/internal/systemdnotify"
 )
 
 // wakeDebounce gathers a burst of new Episodes, such as a class block starting on the hour, into one pass.
@@ -32,7 +33,7 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 		cancel()
 		logPass(plans, result, err, ctx.Err() != nil)
 		if err == nil && !notified {
-			if notifyErr := notifySystemdReady(); notifyErr != nil {
+			if notifyErr := systemdnotify.Ready(); notifyErr != nil {
 				slog.Warn("SFU window readiness notification failed", "reason", notifyErr)
 			} else {
 				notified = true

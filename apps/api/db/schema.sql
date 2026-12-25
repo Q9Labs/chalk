@@ -6705,3 +6705,11 @@ create trigger scheduled_episodes_wake_sfu_window
 after insert or update or delete on scheduled_episodes
 for each statement execute function notify_sfu_window_demand();
 
+create table host_lease (
+    only_row boolean primary key default true check (only_row),
+    holder text not null default '',
+    beat bigint not null default 0,
+    renewed_at timestamptz not null default now()
+);
+
+insert into host_lease default values;

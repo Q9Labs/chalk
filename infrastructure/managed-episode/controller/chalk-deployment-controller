@@ -32,6 +32,8 @@ aws_bin="${CHALK_AWS_BIN:-aws}"
 health_script="${CHALK_HEALTH_SCRIPT:-}"
 health_attempts="${CHALK_HEALTH_ATTEMPTS:-36}"
 health_interval_seconds="${CHALK_HEALTH_INTERVAL_SECONDS:-5}"
+# Taking over from a host that died takes 30 seconds of this.
+host_lease_start_seconds="${CHALK_HOST_LEASE_START_SECONDS:-120}"
 lock_file="${CHALK_CONTROLLER_LOCK_FILE:-${state_root}/deployment.lock}"
 active_pointer="${CHALK_ACTIVE_RELEASE_POINTER:-${state_root}/active-release.json}"
 ledger_file="${CHALK_DEPLOYMENT_LEDGER:-${state_root}/deployment-ledger.jsonl}"
@@ -744,6 +746,7 @@ install_runtime_files() {
     chalk-api-migrate.container \
     chalk-api.container \
     chalk-cloudflared.container \
+    chalk-host-lease.container \
     chalk-redis.container \
     chalk-runtime.network \
     chalk-recorder-capture.container \
@@ -754,6 +757,7 @@ install_runtime_files() {
     chalk-recorder-issuer.volume \
     chalk-sync.container
   remove_absent_runtime_files "${runtime_source}/systemd" "$runtime_systemd_dir" \
+    chalk-host-lease-lost.service \
     chalk-runtime.target \
     chalk-runtime-watchdog.service \
     chalk-runtime-watchdog.timer
@@ -1470,8 +1474,9 @@ stop_runtime_unit() {
   return "$status"
 }
 
+readonly ANOTHER_HOST_STATUS=75
 # Long-running runtime units in stop order. The migration is a one-shot that run_migrations runs on its own.
-readonly RUNTIME_UNITS=(chalk-recorder-capture chalk-recorder-render chalk-recorder-issuer chalk-cloudflared chalk-sync chalk-api chalk-redis)
+readonly RUNTIME_UNITS=(chalk-recorder-capture chalk-recorder-render chalk-recorder-issuer chalk-cloudflared chalk-sync chalk-api chalk-host-lease chalk-redis)
 
 # What a unit runs with once started from the installed files: its Quadlet (which pins the image), the network and
 # volume it uses, the staged contents of its environment files, and the inputs behind its secrets. Only digests are
@@ -1481,6 +1486,12 @@ runtime_unit_fingerprint() {
   if [[ ! -f "$quadlet" ]]; then
     printf 'absent\n'
     return 0
+  fi
+  if [[ "$unit" == chalk-host-lease ]]; then
+    # Restarting the lease stops everything that needs it, so a new API image alone does not: the running lease process
+    # does the same job. Only its unit or the database it uses does.
+    { grep -v '^Image=' "$quadlet"; grep '^CHALK_DATABASE_URL=' "${stage_root}/env/api.env" || true; } | sha256_stdin
+    return
   fi
   local line path name id destination
   {
@@ -1568,6 +1579,7 @@ runtime_unit_dependants() {
   case "$1" in
     chalk-redis) printf 'chalk-api\n' ;;
     chalk-api) printf 'chalk-sync\n' ;;
+    chalk-host-lease) printf 'chalk-%s\n' api sync cloudflared recorder-capture recorder-render recorder-issuer ;;
     chalk-recorder-issuer) printf 'chalk-recorder-capture\nchalk-recorder-render\n' ;;
   esac
 }
@@ -1613,14 +1625,44 @@ stop_runtime() {
       failed=true
     fi
   done
+  # The lease goes last, so another host cannot start while a unit here still runs. A release from before the lease has none.
+  if [[ -f "${runtime_quadlet_dir}/chalk-host-lease.container" ]] || run_user_systemctl is-active --quiet chalk-host-lease.service; then
+    stop_runtime_unit chalk-host-lease.service || failed=true
+  fi
   if ! stop_runtime_unit chalk-runtime.target; then
     failed=true
   fi
   [[ "$failed" == false ]]
 }
 
+# The lease unit waits for its database without end, and so does every unit that requires it. That is right for a host that
+# serves, so the limit is here and not in the unit: a start limit there would stop a running host in a long outage.
+limit_host_lease_start() {
+  local start_job="$1" deadline=$((SECONDS + host_lease_start_seconds))
+  while kill -0 "$start_job" 2>/dev/null; do
+    ! run_user_systemctl is-active --quiet chalk-host-lease.service || return 0
+    if ((SECONDS >= deadline)); then
+      printf 'FAIL the host lease did not start within %s seconds, so nothing that needs it was started\n' "$host_lease_start_seconds" >&2
+      # This ends the start job too, because everything it still waits for requires the lease.
+      stop_runtime_unit chalk-host-lease.service || kill "$start_job" 2>/dev/null || true
+      return 0
+    fi
+    sleep 1
+  done
+}
+
 start_runtime() {
-  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log"
+  local start_job
+  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log" &
+  start_job=$!
+  [[ ! -f "${runtime_quadlet_dir}/chalk-host-lease.container" ]] || limit_host_lease_start "$start_job"
+  wait "$start_job" && return 0
+  # The lease unit exits with this status when another host holds the lease (apps/api/cmd/host-lease).
+  if [[ "$(run_user_systemctl show -p ExecMainStatus --value chalk-host-lease.service 2>/dev/null)" == "$ANOTHER_HOST_STATUS" ]]; then
+    : >"${stage_root}/another-host-serves"
+    printf 'FAIL another host holds the lease on this environment and is alive; nothing was started here\n' >&2
+  fi
+  return 1
 }
 
 run_migrations() {
@@ -1788,12 +1830,15 @@ snapshot_live_runtime() {
     cp "${runtime_quadlet_dir}/${file}" "${destination}/quadlet/${file}"
     chmod 600 "${destination}/quadlet/${file}"
   done
-  if [[ -f "${runtime_quadlet_dir}/chalk-api-migrate.container" ]]; then
-    require_regular_file "${runtime_quadlet_dir}/chalk-api-migrate.container"
-    cp "${runtime_quadlet_dir}/chalk-api-migrate.container" "${destination}/quadlet/chalk-api-migrate.container"
-    chmod 600 "${destination}/quadlet/chalk-api-migrate.container"
-  fi
-  for file in chalk-runtime.target chalk-runtime-watchdog.service chalk-runtime-watchdog.timer; do
+  # Earlier releases have neither of these units.
+  for file in chalk-api-migrate.container chalk-host-lease.container; do
+    [[ -f "${runtime_quadlet_dir}/${file}" ]] || continue
+    require_regular_file "${runtime_quadlet_dir}/${file}"
+    cp "${runtime_quadlet_dir}/${file}" "${destination}/quadlet/${file}"
+    chmod 600 "${destination}/quadlet/${file}"
+  done
+  for file in chalk-runtime.target chalk-runtime-watchdog.service chalk-runtime-watchdog.timer chalk-host-lease-lost.service; do
+    [[ "$file" != chalk-host-lease-lost.service || -f "${runtime_systemd_dir}/${file}" ]] || continue
     require_regular_file "${runtime_systemd_dir}/${file}"
     cp "${runtime_systemd_dir}/${file}" "${destination}/systemd/${file}"
     chmod 600 "${destination}/systemd/${file}"
@@ -2069,7 +2114,7 @@ run_candidate() {
 }
 
 rollback_to_stable() {
-  local stable_pointer="$1" cutover_started="${2:-true}"
+  local stable_pointer="$1" cutover_started="${2:-true}" another_host="${3:-false}"
   local stable_release_root stable_runtime stable_manifest
   stable_release_root="$(jq -er '.release_root' "$stable_pointer")"
   stable_runtime="${stable_release_root}/runtime"
@@ -2090,6 +2135,8 @@ rollback_to_stable() {
     install_runtime_files "$stable_runtime"
     reconcile_secrets
     remove_migrator_secret
+    # A refused candidate got further: it published its own settings and identity, which a later unfence would start with.
+    [[ "$another_host" != true ]] || activate_runtime_inputs
     return 0
   fi
   run_candidate "$stable_runtime"
@@ -2282,6 +2329,14 @@ deploy() {
   if [[ "$cutover_started" == true ]] && ! fence_runtime; then
     candidate_failure="${candidate_failure}; runtime fencing reported errors"
   fi
+  # Another host serves, so the previous release must not start either: one from before the host lease would not check.
+  # Only its files, settings and secrets go back.
+  local another_host=false
+  if [[ -e "${stage_root}/another-host-serves" ]]; then
+    another_host=true
+    cutover_started=false
+    candidate_failure="another host holds the lease on this environment, so nothing was started here"
+  fi
   if [[ "$stable_exists" != true ]]; then
     emit_result failed failed false "${candidate_failure}; no previous release exists"
     exit 1
@@ -2292,7 +2347,7 @@ deploy() {
     set -e
     # Called as a plain command so set -e holds inside it: under `|| exit 1` a failed reload of the stable units would be
     # ignored and the deploy would report the previous release restored.
-    rollback_to_stable "$stable_pointer_copy" "$cutover_started"
+    rollback_to_stable "$stable_pointer_copy" "$cutover_started" "$another_host"
     if [[ "$stable_was_adopted" == true ]]; then
       install_controller_runtime "$managed_root"
       install_restore_unit "${managed_root}/systemd/chalk-runtime-restore.service"
@@ -2300,6 +2355,10 @@ deploy() {
   )
   rollback_status=$?
   set -e
+  if ((rollback_status == 0)) && [[ "$another_host" == true ]]; then
+    emit_result failed failed false "$candidate_failure"
+    exit 1
+  fi
   if ((rollback_status == 0)) && [[ "$installed_runtime_restored" == true ]]; then
     emit_result rolled_back failed true "$candidate_failure; previous release restored"
     exit 1
@@ -2316,8 +2375,23 @@ deploy() {
   if ! fence_runtime; then
     rollback_failure="${rollback_failure}; runtime fencing reported errors"
   fi
+  if retry_active_release; then
+    rollback_failure="${rollback_failure}; the boot restore now retries the previous release"
+  fi
   emit_result failed failed false "${candidate_failure}; ${rollback_failure}; candidate fenced"
   exit 1
+}
+
+# Neither release started, for example because the database is away. Nothing else would start Chalk before the next
+# reboot, so the boot restore takes over now and retries until the previous release is healthy. It leaves a host alone
+# that would stay down at a reboot too: one that is fenced by hand, or refused because another host serves. A plain start
+# would do nothing after a boot whose restore succeeded. The first try fails while this deploy still holds the lock.
+retry_active_release() {
+  [[ ! -e "${stage_root}/another-host-serves" ]] || return 1
+  "$systemctl_bin" is-enabled chalk-runtime-restore.service >/dev/null 2>&1 || return 1
+  "$systemctl_bin" restart --no-block chalk-runtime-restore.service >/dev/null 2>"${stage_root}/restore-retry.log" && return 0
+  printf 'WARN the boot restore could not be started; the runtime stays down until someone starts it\n' >&2
+  return 1
 }
 
 restore() {
@@ -2352,11 +2426,24 @@ restore() {
   set -e
   if ((restore_status != 0)); then
     fence_runtime || printf 'WARN runtime fencing reported errors\n' >&2
+    if [[ -e "${stage_root}/another-host-serves" ]]; then
+      # chalk-runtime-restore.service retries every status but this one.
+      printf 'FAIL active release not restored; runtime fenced\n' >&2
+      exit "$ANOTHER_HOST_STATUS"
+    fi
     fail "active release restore health failed; runtime fenced"
   fi
   request_release_id="$(jq -er '.release_id' "$active_pointer")"
   request_id="$(jq -er '.request_id' "$active_pointer")"
   emit_result restored passed false
+}
+
+# While the boot restore retries, it holds the lock most of the time, so a repair would be refused again and again.
+refuse_locked() {
+  if [[ "$1" == deploy && "$("$systemctl_bin" show -p ActiveState --value chalk-runtime-restore.service 2>/dev/null)" == activating ]]; then
+    fail "the boot restore is retrying the active release and holds the deployment lock; to deploy now, run this on the host first: sudo systemctl stop chalk-runtime-restore.service"
+  fi
+  fail "another deployment is in progress"
 }
 
 with_lock() {
@@ -2365,13 +2452,13 @@ with_lock() {
   chmod 700 "$(dirname "$lock_file")"
   if command -v flock >/dev/null 2>&1; then
     exec 9>"$lock_file"
-    flock -n 9 || fail "another deployment is in progress"
+    flock -n 9 || refuse_locked "$1"
     "$@"
     return
   fi
   local lock_directory="${lock_file}.d"
   [[ ! -e "$lock_directory" || ! -L "$lock_directory" ]] || fail "deployment lock path is unsafe"
-  mkdir "$lock_directory" 2>/dev/null || fail "another deployment is in progress"
+  mkdir "$lock_directory" 2>/dev/null || refuse_locked "$1"
   fallback_lock_directory="$lock_directory"
   trap cleanup_stage EXIT
   # A plain call, as with flock: running the command as an `if` condition would switch set -e off for all of it. A

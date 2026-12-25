@@ -111,6 +111,8 @@ extra="${FAKE_MIGRATION_EXTRA:---allow-missing-version 20260819120000}"
 # The release's own unit templates, so a change to their restart policy travels the same install path as a real deploy.
 templates="$(dirname "$0")/../quadlet"
 sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-api.container.in" >"$output/quadlet/chalk-api.container"
+sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-host-lease.container.in" >"$output/quadlet/chalk-host-lease.container"
+[[ -z "${FAKE_BEFORE_HOST_LEASE:-}" ]] || rm -- "$output/quadlet/chalk-host-lease.container"
 sed "s|__SYNC_IMAGE_REFERENCE__|$(jq -er '.images.sync' "$1")|" "${templates}/chalk-sync.container.in" >"$output/quadlet/chalk-sync.container"
 printf 'Image=%s\nSecret=chalk-managed-migrator-database-url,type=mount,target=/run/chalk/migrate/database-url\nPodmanArgs=--entrypoint=/usr/local/bin/chalk-migrate\nExec=--database-url-file /run/chalk/migrate/database-url --target %s%s\n' "$image" "$target" "${extra:+ ${extra}}" >"$output/quadlet/chalk-api-migrate.container"
 printf '[Unit]\nDescription=fake runtime\n' >"$output/systemd/chalk-runtime.target"
@@ -453,6 +455,10 @@ if [[ "$*" == 'show -p InvocationID --value chalk-sfu-window-controller.service'
 ' "$invocation"
   exit
 fi
+if [[ "$*" == 'show -p ActiveState --value chalk-runtime-restore.service' ]]; then
+  printf '%s\n' "${FAKE_RESTORE_STATE:-inactive}"
+  exit
+fi
 if [[ "$*" == 'is-active --quiet chalk-sfu-window-controller.service' ]]; then
   [[ "${FAKE_SFU_WINDOW_INACTIVE:-false}" != true && -e "$sfu_active_state" ]]
   exit
@@ -466,6 +472,29 @@ fi
 running_units="${FAKE_COMMAND_LOG}.running-units"
 if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
   [[ -e "${running_units}/${*: -1}" ]]
+  exit
+fi
+# Another host holds the lease: the lease unit exits 75, so the target cannot start what requires it. A release from
+# before the lease has no such unit and starts.
+if [[ "${FAKE_ANOTHER_HOST:-false}" == true && "$*" == '--user start chalk-runtime.target' && -e "${CHALK_RUNTIME_QUADLET_DIR:?}/chalk-host-lease.container" ]]; then
+  : >"${running_units}/chalk-redis.service"
+  exit 1
+fi
+# This release ("any" for all of them) cannot reach its database, so its lease never becomes active. The start of the
+# target waits for it until the lease is stopped.
+if [[ -n "${FAKE_RELEASE_WITHOUT_DATABASE:-}" && "$*" == '--user start chalk-runtime.target' ]] && jq -e --arg id "$FAKE_RELEASE_WITHOUT_DATABASE" '$id == "any" or .release_id == $id' "${CHALK_CONTROLLER_RUN_ROOT:?}/release/release-manifest.json" >/dev/null; then
+  lease_stops() { grep -c 'stop chalk-host-lease.service' "$FAKE_COMMAND_LOG" || true; }
+  : >"${running_units}/chalk-redis.service"
+  stops_before="$(lease_stops)"
+  for ((tenths = 0; tenths < 300; tenths += 1)); do
+    [[ "$(lease_stops)" == "$stops_before" ]] || exit 1
+    sleep 0.1
+  done
+  printf 'FAIL the start waited for the lease without end\n' >>"${FAKE_COMMAND_LOG}"
+  exit 1
+fi
+if [[ "$*" == '--user show -p ExecMainStatus --value chalk-host-lease.service' ]]; then
+  if [[ "${FAKE_ANOTHER_HOST:-false}" == true ]]; then echo 75; else echo 0; fi
   exit
 fi
 if [[ "${1:-}" == --user ]]; then
@@ -1577,6 +1606,103 @@ stop_line="$(grep -n '^systemctl .*stop chalk-api.service' "${fixture_root}/comm
 jq -e '.release_id == "cutover"' "${cutover_state}/active-release.json" >/dev/null || fail "a ready cutover did not become active"
 grep -Eq '^systemctl .*stop chalk-api\.service' "${fixture_root}/commands.log" || fail "a changed API was not restarted"
 ! grep -Eq '^systemctl .*stop chalk-(redis|cloudflared|recorder-[a-z]+)\.service|stop chalk-runtime\.target' "${fixture_root}/commands.log" || fail "a release that changed only API and Sync restarted Redis, the tunnel or the recorders"
+# The host lease runs from the API image, but a new image alone must not restart it: that would stop the tunnel too.
+grep -Eq '^INFO runtime cutover .* kept=[a-z,-]*chalk-host-lease[ ,]' "${fixture_root}/cutover-ready.log" || fail "a new API image restarted the host lease: $(grep "runtime cutover" "${fixture_root}/cutover-ready.log")"
+# A changed lease unit or database restarts it, and with it everything that requires it, tunnel included.
+printf 'stale\n' >"${fixture_root}/run/runtime-units/chalk-host-lease"
+: >"${fixture_root}/commands.log"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$cutover_state" ok >/dev/null 2>"${fixture_root}/lease-changed.log" || fail "a changed host lease did not restore"
+grep -Eq '^INFO runtime cutover restarted=chalk-sync,chalk-api,chalk-host-lease kept=none ' "${fixture_root}/lease-changed.log" || fail "a changed host lease did not restart what requires it: $(cat "${fixture_root}/lease-changed.log")"
+# Split-brain: another host already serves when a late release, or a boot restore, reaches this one. Neither may leave a
+# unit running here or move the active pointer, and the restore must exit with the status systemd does not retry.
+refused_here() {
+  local attempt="$1" state="$2" pointer_before="$3"
+  grep -Fq 'FAIL another host holds the lease on this environment and is alive' "${fixture_root}/refused-${attempt}.log" || fail "the refused ${attempt} did not say why"
+  [[ -z "$(ls "${fixture_root}/commands.log.running-units")" ]] || fail "the refused ${attempt} left units running: $(ls "${fixture_root}/commands.log.running-units")"
+  [[ "$(sha256sum <"${state}/active-release.json")" == "$pointer_before" ]] || fail "the refused ${attempt} moved the active release"
+}
+active_before="$(sha256sum <"${cutover_state}/active-release.json")"
+printf '0' >"${fixture_root}/health-index"
+status=0
+FAKE_ANOTHER_HOST=true run_restore "$cutover_state" ok >"${fixture_root}/refused-restore.log" 2>&1 || status=$?
+[[ "$status" == 75 ]] || fail "a refused boot restore exited ${status}, so systemd would retry it"
+refused_here restore "$cutover_state" "$active_before"
+# The release this host ran before the late one predates the lease. Rolling back to it would start it beside the other host.
+older_state="${fixture_root}/older-state"
+mkdir -p "$older_state"
+printf '0' >"${fixture_root}/health-index"
+FAKE_BEFORE_HOST_LEASE=true run_controller "$older_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "a release from before the host lease did not deploy"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-api.service" && ! -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" ]] || fail "a release from before the host lease did not replace one with it"
+active_before="$(sha256sum <"${older_state}/active-release.json")"
+cp -R "${fixture_root}/run/env" "${fixture_root}/run/release" "$older_state/"
+make_request late "${fixture_root}/late-request.json"
+make_manifest late >"${fixture_root}/late-manifest.json"
+printf '0' >"${fixture_root}/health-index"
+rm -f "${fixture_root}/systemctl-failed"
+if FAKE_ANOTHER_HOST=true run_controller "$older_state" "${fixture_root}/late-request.json" "${fixture_root}/late-manifest.json" ok >"${fixture_root}/refused-deploy.log" 2>&1; then
+  fail "a late release went live while another host served"
+fi
+refused_here deploy "$older_state" "$active_before"
+grep -Fq 'so nothing was started here' "${fixture_root}/refused-deploy.log" || fail "the refused deploy reported another outcome: $(tail -n 1 "${fixture_root}/refused-deploy.log")"
+[[ ! -e "${fixture_root}/user-quadlet/chalk-host-lease.container" ]] || fail "the refused deploy left its own units installed instead of the previous release's"
+# A later unfence starts what is installed, so the settings and release identity must be the previous release's too.
+for live in env release; do
+  diff -r "${older_state}/${live}" "${fixture_root}/run/${live}" >/dev/null || fail "the refused deploy left its own ${live} files beside the previous release's units"
+done
+grep -Fxq 'RestartPreventExitStatus=75' "${managed_root}/systemd/chalk-runtime-restore.service" || fail "the boot restore retries after another host refused it"
+# Failover: once the other host has gone, the same restore starts Chalk here.
+printf '0' >"${fixture_root}/health-index"
+run_restore "$cutover_state" ok >/dev/null || fail "the restore did not start after the other host was gone"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "the failover did not start the runtime"
+# A release whose lease cannot start, here for a wrong database address, must not hold the deploy: the release before it returns.
+make_request unreachable "${fixture_root}/unreachable-request.json"
+make_manifest unreachable >"${fixture_root}/unreachable-manifest.json"
+printf '0' >"${fixture_root}/health-index"
+: >"${fixture_root}/commands.log"
+# Its database address differs, so the lease that runs now is stopped for it.
+printf 'stale\n' >"${fixture_root}/run/runtime-units/chalk-host-lease"
+active_before="$(sha256sum <"${cutover_state}/active-release.json")"
+if CHALK_HOST_LEASE_START_SECONDS=1 FAKE_RELEASE_WITHOUT_DATABASE=unreachable run_controller "$cutover_state" "${fixture_root}/unreachable-request.json" "${fixture_root}/unreachable-manifest.json" ok >"${fixture_root}/unreachable.log" 2>&1; then
+  fail "a release whose host lease could not start went live"
+fi
+! grep -Fq 'waited for the lease without end' "${fixture_root}/commands.log" || fail "nothing ended the start of a host lease that cannot start"
+grep -Fq 'FAIL the host lease did not start within 1 seconds' "${fixture_root}/unreachable.log" || fail "the deploy did not say that the host lease could not start"
+grep -Fq '"status":"rolled_back"' "${fixture_root}/unreachable.log" || fail "the release before one whose host lease cannot start did not return: $(tail -n 1 "${fixture_root}/unreachable.log")"
+[[ "$(sha256sum <"${cutover_state}/active-release.json")" == "$active_before" ]] || fail "a release whose host lease could not start moved the active release"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "the release before one whose host lease cannot start is not running"
+# The database is away for the whole deploy, so the release before cannot start either. The boot restore takes over, and
+# starts it once the database is back. Not on a host fenced by hand, whose boot restore is disabled.
+for host in serving fenced; do
+  printf '0' >"${fixture_root}/health-index"
+  : >"${fixture_root}/commands.log"
+  : >"${fixture_root}/restore-unit-enabled"
+  [[ "$host" == serving ]] || rm "${fixture_root}/restore-unit-enabled"
+  if CHALK_HOST_LEASE_START_SECONDS=1 FAKE_RELEASE_WITHOUT_DATABASE=any run_controller "$cutover_state" "${fixture_root}/unreachable-request.json" "${fixture_root}/unreachable-manifest.json" ok >"${fixture_root}/outage-${host}.log" 2>&1; then
+    fail "a deploy without a database went live"
+  fi
+  [[ -z "$(ls "${fixture_root}/commands.log.running-units")" ]] || fail "a deploy without a database left units running"
+  retries="$(grep -c '^systemctl restart --no-block chalk-runtime-restore.service' "${fixture_root}/commands.log" || true)"
+  [[ "$host:$retries" == serving:1 || "$host:$retries" == fenced:0 ]] || fail "after a deploy without a database, a ${host} host started its boot restore ${retries} times"
+done
+: >"${fixture_root}/restore-unit-enabled"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$cutover_state" ok >/dev/null || fail "the boot restore did not start the release before once the database was back"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "Chalk does not run after the database came back"
+# A deploy refused while the boot restore holds the lock names the command that ends it. A second deploy does not.
+if command -v flock >/dev/null 2>&1; then
+  for holder in activating:'sudo systemctl stop chalk-runtime-restore.service' active:'another deployment is in progress'; do
+    : >"${fixture_root}/lock-held"
+    flock "${cutover_state}/lock" bash -c 'while [[ -e "$1" ]]; do sleep 0.1; done' _ "${fixture_root}/lock-held" &
+    lock_holder=$!
+    while flock -n "${cutover_state}/lock" true; do sleep 0.1; done
+    status=0
+    FAKE_RESTORE_STATE="${holder%%:*}" run_controller "$cutover_state" "${fixture_root}/unreachable-request.json" "${fixture_root}/unreachable-manifest.json" ok >"${fixture_root}/locked.log" 2>&1 || status=$?
+    rm "${fixture_root}/lock-held"
+    wait "$lock_holder"
+    [[ "$status" == 1 ]] && grep -Fq "${holder#*:}" "${fixture_root}/locked.log" || fail "a deploy refused by the lock (restore ${holder%%:*}) said: $(tail -n 1 "${fixture_root}/locked.log")"
+  done
+fi
 noflag_state="${fixture_root}/noflag-state"
 mkdir -p "$noflag_state"
 run_controller "$noflag_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "the base release did not deploy"
@@ -2038,7 +2164,7 @@ fi
 
 if group_enabled restore; then
   # A promoted runtime gives the user manager the container grace, not Ubuntu's 5 seconds.
-  grep -Fxq 'TimeoutStopSec=130' "${fixture_root}/systemd/user@.service.d/timeout.conf" || fail "user manager stop grace was not installed"
+  grep -Fxq 'TimeoutStopSec=145' "${fixture_root}/systemd/user@.service.d/timeout.conf" || fail "user manager stop grace was not installed"
   # The API unit reads boot.env without an optional prefix, so a deploy must leave the file in place before the API starts.
   [[ -s "${fixture_root}/run/boot.env" ]] || fail "deploy did not create boot.env for the API unit"
 

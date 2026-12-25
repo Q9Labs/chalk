@@ -528,14 +528,14 @@ jq -e --arg environment "$environment" --arg prefix "$hostname_prefix" '
 ' "${managed_root}/cloudflare/ingress.${environment}.json" >/dev/null || fail "Cloudflare ingress contract is invalid"
 
 if [[ -n "${rendered_root}" ]]; then
-  for file in chalk-api.container chalk-sync.container chalk-redis.container chalk-cloudflared.container; do
+  for file in chalk-api.container chalk-sync.container chalk-redis.container chalk-cloudflared.container chalk-host-lease.container; do
     [[ -f "${rendered_root}/quadlet/${file}" ]] || fail "rendered Quadlet is missing: ${file}"
     grep -Eq '^Image=[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$' "${rendered_root}/quadlet/${file}" || fail "rendered Quadlet image is not immutable: ${file}"
     ! grep -q '__' "${rendered_root}/quadlet/${file}" || fail "rendered Quadlet contains a placeholder: ${file}"
   done
-  # A host stop runs these four one after another, so the user manager must wait for all of their stop budgets.
+  # A host stop runs these five one after another, so the user manager must wait for all of their stop budgets.
   stop_budget=15
-  for file in chalk-cloudflared chalk-sync chalk-api chalk-redis; do
+  for file in chalk-cloudflared chalk-sync chalk-api chalk-host-lease chalk-redis; do
     unit_stop="$(sed -n 's/^TimeoutStopSec=\([0-9][0-9]*\)$/\1/p' "${rendered_root}/quadlet/${file}.container")"
     [[ -n "${unit_stop}" ]] || fail "rendered Quadlet has no TimeoutStopSec: ${file}"
     stop_budget=$((stop_budget + unit_stop))

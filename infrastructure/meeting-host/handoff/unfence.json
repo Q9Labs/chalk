@@ -3,10 +3,10 @@
     "set -eu",
     "uid=$(id -u chalk)",
     "user() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user \"$@\"; }",
-    "systemctl enable chalk-runtime-restore.service",
-    "if systemctl cat chalk-sfu-window-controller.service >/dev/null 2>&1; then systemctl enable --now chalk-sfu-window-controller.service; fi",
     "if [ -f \"${CHALK_RUN_ROOT:-/run/chalk}/release/release-manifest.json\" ]; then user start chalk-runtime.target; else systemctl start chalk-runtime-restore.service; fi",
     "for unit in chalk-api.service chalk-sync.service chalk-cloudflared.service; do user is-active --quiet \"$unit\"; done",
+    "systemctl enable chalk-runtime-restore.service",
+    "if systemctl cat chalk-sfu-window-controller.service >/dev/null 2>&1; then systemctl enable --now chalk-sfu-window-controller.service; fi",
     "echo unfenced"
   ]
 }

@@ -25,6 +25,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
     go build -trimpath -ldflags='-s -w' -o /out/chalk-sfu-window-controller ./cmd/sfu-window-controller
 
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
+    go build -trimpath -ldflags='-s -w' -o /out/chalk-host-lease ./cmd/host-lease
+
 COPY images/healthcheck/main.go /healthcheck/main.go
 RUN CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
     go build -trimpath -ldflags='-s -w' -o /out/chalk-healthcheck /healthcheck/main.go
@@ -42,6 +47,7 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --from=build /out/chalk-api /usr/local/bin/chalk-api
 COPY --from=build /out/chalk-migrate /usr/local/bin/chalk-migrate
 COPY --from=build /out/chalk-sfu-window-controller /usr/local/bin/chalk-sfu-window-controller
+COPY --from=build /out/chalk-host-lease /usr/local/bin/chalk-host-lease
 COPY --from=build /out/chalk-healthcheck /usr/local/bin/chalk-healthcheck
 
 USER 65532:65532
