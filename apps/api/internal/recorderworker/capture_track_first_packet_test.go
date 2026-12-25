@@ -23,7 +23,7 @@ func TestAFirstPacketThatArrivesSecondKeepsItsPlace(t *testing.T) {
 			clock := &captureTrackClock{}
 			for _, sequence := range test.order {
 				packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: sequence, Timestamp: (uint32(sequence) - 11) * 960, SSRC: 1}}
-				media, at := clock.normalize(packet, captureplane.TrackKindAudio, test.arrivalMS)
+				media, at, _ := clock.normalize(packet, captureplane.TrackKindAudio, test.arrivalMS, 0, false)
 				if want := test.want[sequence]; media != want || int64(at) != want*48 {
 					t.Errorf("packet %d is stored at %d ms (bound %d ms), want %d ms", sequence, at/48, media, want)
 				}
