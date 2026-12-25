@@ -153,6 +153,7 @@ func (w *apiWiring) awaitShutdown(signalCtx context.Context, stop context.Cancel
 		}
 	case err := <-results.dispatcher:
 		runErr = err
+		results.dispatcher = nil
 	case err := <-results.deadlineScheduler:
 		runErr = err
 	case err := <-results.recordingMaintenance:
@@ -218,7 +219,7 @@ func (results serverResults) drain(runErr error) error {
 	for _, done := range []<-chan error{
 		results.server, results.providerBridge, results.whiteboardCleanup,
 		results.chatCleanup, results.recordingSourceCleanup, results.publicInviteLifecycle,
-		results.recordingMaintenance, results.transcriptionPrep,
+		results.recordingMaintenance, results.transcriptionPrep, results.dispatcher,
 	} {
 		if done != nil {
 			if err := <-done; runErr == nil {

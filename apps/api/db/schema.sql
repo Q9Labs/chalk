@@ -3665,6 +3665,9 @@ create unique index webhook_deliveries_automatic_fanout_key
 create index webhook_deliveries_claim_idx
     on webhook_deliveries(next_attempt_at, created_at, id)
     where state in ('pending', 'retry_wait');
+create index webhook_deliveries_endpoint_due_idx
+    on webhook_deliveries(tenant_id, endpoint_id, next_attempt_at, created_at, id)
+    where next_attempt_at is not null;
 create index webhook_deliveries_lease_expiry_idx
     on webhook_deliveries(lease_expires_at, tenant_id, id)
     where state = 'delivering';

@@ -59,6 +59,9 @@ type Querier interface {
 	ClaimTranscriptionCleanupJob(ctx context.Context, arg ClaimTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
 	ClaimTranscriptionFinalizerJob(ctx context.Context, arg ClaimTranscriptionFinalizerJobParams) (ArtifactJob, error)
 	ClaimUnemittedMediaPlaneChanges(ctx context.Context, limit int32) ([]ClaimUnemittedMediaPlaneChangesRow, error)
+	// Runs after LockDueWebhookTenants in the same transaction. Its snapshot is newer than the tenant locks, so the counts
+	// include every claim another replica committed and the caps hold: 4 active per endpoint and 20 per tenant.
+	// A row that was claimed, canceled or erased since the snapshot has a lease or an end, so the lock step drops it.
 	ClaimWebhookDeliveries(ctx context.Context, arg ClaimWebhookDeliveriesParams) ([]WebhookDelivery, error)
 	ClaimWhiteboardFileCleanup(ctx context.Context, arg ClaimWhiteboardFileCleanupParams) ([]ClaimWhiteboardFileCleanupRow, error)
 	CleanupDeletedWebhookEndpoints(ctx context.Context) (int64, error)
@@ -454,6 +457,13 @@ type Querier interface {
 	LockDashboardJoinIntentForUpdate(ctx context.Context, arg LockDashboardJoinIntentForUpdateParams) (SyncLifecycleIntent, error)
 	LockDashboardParticipantForUpdate(ctx context.Context, arg LockDashboardParticipantForUpdateParams) (Participant, error)
 	LockDeadlineEpisodeForUpdate(ctx context.Context, arg LockDeadlineEpisodeForUpdateParams) (Episode, error)
+	// Locks the tenants a claim may take from until its transaction ends, least recently claimed first, and returns their
+	// endpoints with due work and a free slot. A tenant another replica is claiming from is skipped. It steps from the first
+	// queued delivery of one endpoint to that of the next, so its cost follows the endpoints and not the backlog.
+	// Queued rows are matched by next_attempt_at, which only they have, and not by state. That rules out
+	// webhook_deliveries_claim_idx: with statistics from before a burst the planner took it for empty and read the whole
+	// backlog once per endpoint.
+	LockDueWebhookTenants(ctx context.Context, batchSize int32) ([]LockDueWebhookTenantsRow, error)
 	LockEpisodeAdmissionRequest(ctx context.Context, arg LockEpisodeAdmissionRequestParams) (SyncAdmissionRequest, error)
 	LockEpisodeEndLifecycleIntentForUpdate(ctx context.Context, arg LockEpisodeEndLifecycleIntentForUpdateParams) (SyncLifecycleIntent, error)
 	LockHelperDeviceRequest(ctx context.Context, arg LockHelperDeviceRequestParams) (HelperDeviceRequest, error)
@@ -682,6 +692,9 @@ type Querier interface {
 	TombstoneRecordingTranscripts(ctx context.Context, arg TombstoneRecordingTranscriptsParams) error
 	TombstoneTenantRecording(ctx context.Context, arg TombstoneTenantRecordingParams) error
 	TouchActiveAPIKeyLastUsed(ctx context.Context, arg TouchActiveAPIKeyLastUsedParams) error
+	// Moves the claimed tenants to the back of the claim order. Event producers share-lock these rows, so this runs after
+	// the claim commits instead of holding them for the whole claim. Replicas lock the rows in one order.
+	TouchClaimedWebhookTenants(ctx context.Context, tenantIds []pgtype.UUID) error
 	TouchMCPOAuthGrant(ctx context.Context, arg TouchMCPOAuthGrantParams) error
 	TransferTenantHandoverOwnership(ctx context.Context, arg TransferTenantHandoverOwnershipParams) (pgtype.UUID, error)
 	UpdateSpacePublicAdmissionRequest(ctx context.Context, arg UpdateSpacePublicAdmissionRequestParams) (SpacePublicAdmissionRequest, error)
