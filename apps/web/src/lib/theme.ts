@@ -12,11 +12,15 @@ export function persistThemePreference(preference: ThemePreference): void {
   if (typeof document === "undefined") return;
   document.cookie = `${THEME_COOKIE_NAME}=${preference}; path=/; max-age=${THEME_COOKIE_MAX_AGE}; samesite=lax`;
 }
+/** The site's page that starts a call, which has no invite in its address. */
+export const isStartPath = (pathname: string): boolean => pathname === "/space" || pathname === "/space/";
+/** Every page that opens on the call entrance: starting a call, a Space's own link and an invite link. */
+export const isEntrancePath = (pathname: string): boolean => pathname === "/space" || pathname.startsWith("/space/") || INVITE_CODE_PATH_PATTERN.test(pathname);
 export function resolveTheme({ preference, pathname }: { preference: ThemePreference; pathname: string }): ResolvedTheme {
-  return pathname === "/space" || pathname.startsWith("/space/") || INVITE_CODE_PATH_PATTERN.test(pathname) ? preference : "light";
+  return isEntrancePath(pathname) ? preference : "light";
 }
 const CALL_JOIN_PATH_PATTERN = /^\/dashboard\/call\/[^/]+\/join\/?$/;
-const isCallPath = (pathname: string): boolean => pathname === "/space" || pathname.startsWith("/space/") || INVITE_CODE_PATH_PATTERN.test(pathname) || CALL_JOIN_PATH_PATTERN.test(pathname);
+const isCallPath = (pathname: string): boolean => isEntrancePath(pathname) || CALL_JOIN_PATH_PATTERN.test(pathname);
 /** The head script marks a call path for the call boot frame; leaving for a page that is not a call takes the mark off so that page keeps its own background. */
 export function clearCallBoot(root: HTMLElement, pathname: string): void {
   if (!isCallPath(pathname)) root.removeAttribute("data-call-boot");

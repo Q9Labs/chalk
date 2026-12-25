@@ -619,6 +619,9 @@ importers:
       playwright:
         specifier: ^1.62.1
         version: 1.62.1
+      postcss:
+        specifier: ^8.5.18
+        version: 8.5.25
       rehype-autolink-headings:
         specifier: 7.1.0
         version: 7.1.0
