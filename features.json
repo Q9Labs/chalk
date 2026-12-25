@@ -1114,6 +1114,7 @@
         "sdks/typescript/client/tests",
         "sdks/typescript/client/tsconfig.check-types.json",
         "sdks/typescript/client/tsconfig.json",
+        "sdks/typescript/client/tsup.config.ts",
         "sdks/typescript/client/vitest.config.ts",
         "sdks/typescript/code-standards.md",
         "sdks/typescript/react-native/CHANGELOG.md",
