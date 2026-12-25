@@ -5,11 +5,11 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
   """
   use ExUnit.Case, async: false
 
+  import ChalkSync.ProviderAnswers
   import ExUnit.CaptureLog
 
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.ExternalOperationConsumer.Execution
-  alias ChalkSync.ProviderBridge.Client
   alias ChalkSync.ProviderBridge.MediaPlane
   alias ChalkSync.ProviderBridge.RecordingPlane
   alias ChalkSync.Stateholder
@@ -123,6 +123,38 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
     end
   end
 
+  test "a stopping Sync finishes the mute it has claimed", context do
+    test = self()
+    lane = start_lane(fn -> wait_for_answer(test) end)
+    assert_receive {:calling, call}, 5_000
+
+    :ok = ExternalOperationConsumer.rest([lane])
+
+    rested =
+      Task.async(fn -> ExternalOperationConsumer.await_rested([lane], now_ms() + 10_000) end)
+
+    send(call, {:answer, {:operation, %{"outcome" => "confirmed"}}})
+
+    assert :ok = Task.await(rested, 10_000)
+    assert {:ok, %{status: :applied}} = Postgres.read_operation(context.episode, context.id)
+  end
+
+  test "a stopping Sync gives a mute back when its call does not end in time", context do
+    test = self()
+    lane = start_lane(fn -> wait_for_answer(test) end)
+    assert_receive {:calling, call}, 5_000
+    ended = Process.monitor(call)
+
+    :ok = ExternalOperationConsumer.rest([lane])
+
+    assert_next_attempt(context, 1, fn ->
+      assert :ok = ExternalOperationConsumer.await_rested([lane], now_ms())
+    end)
+
+    assert_receive {:DOWN, ^ended, :process, ^call, _reason}, 1_000
+    assert {:ok, %{status: :pending}} = Postgres.read_operation(context.episode, context.id)
+  end
+
   test "a late failure leaves the lease of the node that claimed the mute after it", context do
     make_due(context)
     stale = claim(context)
@@ -173,6 +205,23 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
     end)
   end
 
+  defp start_lane(respond) do
+    start_supervised!(
+      {ExternalOperationConsumer,
+       lane: :provider,
+       name: :resting_test_lane,
+       poll_interval_ms: 100,
+       media_plane: {MediaPlane, MediaPlane.new!(client(respond))}}
+    )
+  end
+
+  defp wait_for_answer(test) do
+    send(test, {:calling, self()})
+    receive do: ({:answer, response} -> response)
+  end
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
+
   defp lane_state(respond) do
     %{
       lane: self(),
@@ -181,28 +230,6 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
       recording_plane: nil,
       adapter_timeout_ms: 1_000
     }
-  end
-
-  defp client(respond) do
-    Client.new!(
-      base_url: "http://localhost:4000",
-      transport: fn :post, url, _headers, body, _options ->
-        case respond.() do
-          {:operation, fields} -> {:ok, 200, [], operation_body(fields, url, body)}
-          response -> response
-        end
-      end
-    )
-  end
-
-  defp operation_response(outcome, reason),
-    do: {:operation, %{"outcome" => outcome, "reason" => reason}}
-
-  defp operation_body(fields, url, body) do
-    fields
-    |> Map.put("operation_id", url |> URI.parse() |> Map.fetch!(:path) |> Path.basename())
-    |> Map.put("effect", JSON.decode!(body)["effect"])
-    |> JSON.encode!()
   end
 
   defp claim(%{id: id}) do
