@@ -1,6 +1,7 @@
 """deploy --worker-only, and how every deploy starts the capture worker beside the SFU."""
 import hashlib
 import os
+import re
 import unittest
 
 from deploy_harness import DeployHarness
@@ -28,6 +29,25 @@ class WorkerOnlyDeployTest(DeployHarness):
         self.assertIn('restart chalk-recorder-capture', calls)
         identity = hashlib.sha256(b'release identity crt\n').hexdigest()
         self.assertEqual(installed['.config/chalk-sfu/capture-worker.sha256'].strip(), identity)
+
+    def test_a_node_with_its_own_number_of_recording_places_keeps_it_in_a_release(self):
+        places = lambda: re.search('CAPTURE_SLOTS=(.*)', self.installed()['.config/chalk-sfu/capture.env'])[1]
+        self.release(0, '--worker-only')
+        self.assertEqual(places(), '3', 'a line without a number takes SLOTS')
+        (self.private / 'production/nodes').write_text('192.0.2.9 sfu-9 5\n192.0.2.1 sfu-1 12  # Singapore\n')
+        result = self.run_deploy('production', '--worker-only', SFU_FROM_CI='1', MOCK_WORKER_EXIT='0')
+        self.assertEqual((result.returncode, places()), (0, '12'), result.stderr)
+
+    def test_a_wrong_number_of_recording_places_stops_every_deploy_before_it_reaches_the_node(self):
+        self.operator_files('production', capture=True)
+        for places in ('0', '13', '-1', '08', '1.5', 'twelve', '1 2'):
+            for mode in ([], ['--force'], ['--worker-only']):
+                with self.subTest(places=places, mode=mode):
+                    (self.private / 'production/nodes').write_text(f'192.0.2.1 sfu-1 {places}\n')
+                    result = self.run_deploy('production', *mode)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(f'"{places}" recording places', result.stderr)
+                    self.assertEqual((self.builds(), (self.root / 'ssh-calls').exists()), ([], False))
 
     def test_worker_only_leaves_the_host_firewall_and_network_settings_to_the_running_sfu(self):
         result = self.release(0, '--worker-only')

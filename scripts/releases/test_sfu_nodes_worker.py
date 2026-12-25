@@ -160,7 +160,7 @@ class WorkerCertificateTest(unittest.TestCase):
             self.issue(directory, 'operator.crt', 30)
             self.issue(directory, 'server.crt', 90)
             (directory / 'capture.conf').write_text('')
-            (directory / 'nodes').write_text('10.0.0.1 sfu-1\n# retired\n10.0.0.2 sfu-2  # standby\n')
+            (directory / 'nodes').write_text('10.0.0.1 sfu-1 12\n# retired\n10.0.0.2 sfu-2  # standby\n')
             self.issue(directory, 'capture-worker-sfu-1.crt', 90)
             with self.assertRaisesRegex(NodeError, r'missing .*capture-worker-sfu-2\.crt'):
                 sfu_nodes.check_certificates(directory)
@@ -187,7 +187,7 @@ class WorkerBundleTest(unittest.TestCase):
             operator.mkdir(parents=True)
             for file in ('server.crt', 'server.key', 'known_hosts', 'capture.conf', 'bridge-ca.crt'):
                 (operator / file).write_text(file)
-            (operator / 'nodes').write_text('10.0.0.1 sgp1-a\n10.0.0.2 fra1-a  # second\n')
+            (operator / 'nodes').write_text('10.0.0.1 sgp1-a 12\n10.0.0.2 fra1-a  # second\n')
             keys = root / 'keys'
             keys.mkdir()
             for ca in ('ca', 'capture-ca'):
@@ -222,6 +222,12 @@ esac
                 self.assertEqual(subprocess.run(['openssl', 'x509', '-in', certificate, '-noout', '-checkend', str(89 * 86400)], capture_output=True).returncode, 0)
                 self.assertTrue((bundle / f'capture-worker-{node}.key').is_file())
             self.assertFalse(list(operator.glob('capture-worker-*')), 'the operator directory keeps its own identities')
+            self.assertEqual((bundle / 'nodes').read_text(), (operator / 'nodes').read_text())
+            (root / 'secret').unlink()
+            (operator / 'nodes').write_text('10.0.0.1 sgp1-a 12\n10.0.0.2 fra1-a 13\n')
+            refused = subprocess.run([str(self.CI_SECRET), 'publish', 'production'], env=env, capture_output=True, text=True, timeout=120)
+            self.assertIn('10.0.0.2 "13" recording places', refused.stderr)
+            self.assertEqual((refused.returncode, (root / 'secret').exists()), (1, False), 'a wrong number of recording places never reaches a release')
 
 
 if __name__ == '__main__':

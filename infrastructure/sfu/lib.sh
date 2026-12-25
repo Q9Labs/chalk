@@ -111,3 +111,13 @@ sfu_check_otlp_tokens() {
     esac
   done
 }
+
+# sfu_recording_places prints how many recordings the capture worker beside a node takes at once, when the node's line in
+# `nodes` says so after its ID: "<address> <node ID> [places]". It prints nothing when the line has no number; SLOTS in
+# capture.conf counts then. 12 is the most that a 2-vCPU node was measured with (docs/plans/sfu-capacity-calibration.md).
+sfu_recording_places() {
+  local nodes="$1" address="$2" places
+  places="$(awk -v address="$address" '{ sub(/#.*/, "") } $1 == address { $1 = $2 = ""; gsub(/^ +| +$/, ""); print; exit }' "$nodes")" || return 1
+  [[ "$places" =~ ^([1-9]|1[0-2])?$ ]] || { echo "${nodes} gives ${address} \"${places}\" recording places; it must be a whole number from 1 to 12, or nothing" >&2; return 1; }
+  printf '%s' "$places"
+}

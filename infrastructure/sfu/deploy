@@ -19,7 +19,8 @@
 # which the node gets as a Podman secret. SFU_OTLP_ENDPOINT overrides the default endpoint.
 # The capture worker beside the SFU is installed when the directory also holds capture.conf
 # (CONTROL_PLANE_URL, SERVER_NAME), capture-ca.crt (certs capture-ca), bridge-ca.crt and `nodes`, whose
-# line for this address names the node's ID after it. An operator run issues the node's worker identity
+# line for this address names the node's ID after it, and after that the node's own number of recording
+# places when it is not SLOTS from capture.conf. An operator run issues the node's worker identity
 # (certs capture-worker); a release installs the one ci-secret publish put in the bundle. Both check it
 # before use. Without capture.conf the deploy removes the worker, except in a release run, which leaves it
 # as it is. It starts after the SFU is ready. --worker-only installs and restarts only the worker and
@@ -59,6 +60,9 @@ identity="spiffe://chalkmeet.com/environment/${spiffe_environment}/api"
 for file in ca.crt server.crt server.key; do
   [[ -f "${dir}/${file}" ]] || { echo "missing ${dir}/${file}; see certs" >&2; exit 1; }
 done
+# Read before the run reaches the node, so a wrong number changes nothing there.
+own_slots=""
+if [[ -f "${dir}/capture.conf" && -f "${dir}/nodes" ]]; then own_slots="$(sfu_recording_places "${dir}/nodes" "$host")"; fi
 
 # An unusable key makes BatchMode ssh fail quietly, and the bootstrap wait below would retry for ten minutes.
 [[ -f "$SFU_SSH_KEY" && -r "$SFU_SSH_KEY" ]] || { echo "no readable SSH key at ${SFU_SSH_KEY}; set SFU_SSH_KEY to the operator key" >&2; exit 1; }
@@ -322,7 +326,7 @@ if $capture_on; then
   done
   control_plane_url="$(sed -n 's/^CONTROL_PLANE_URL=//p' "${dir}/capture.conf")"
   server_name="$(sed -n 's/^SERVER_NAME=//p' "${dir}/capture.conf")"
-  slots="$(sed -n 's/^SLOTS=//p' "${dir}/capture.conf")"
+  slots="${own_slots:-$(sed -n 's/^SLOTS=//p' "${dir}/capture.conf")}"
   [[ -n "$control_plane_url" && -n "$server_name" ]] || { echo "${dir}/capture.conf needs CONTROL_PLANE_URL= and SERVER_NAME=" >&2; exit 1; }
   # The worker's CPU cap and memory come from the size table. The SFU comes first when both want the CPU
   # (CPUWeight in the unit). The worker's cgroup starts reclaiming at nine tenths of the ceiling
