@@ -25,6 +25,7 @@ import { decodeWhiteboardV1WireFrame, elementFromFrame, elementToFrame, encodeWh
 import { BARE_HELLO, FIRST_HELLO, helloFrame, nextHelloLevel, type HelloLevel } from "./v1-hello";
 import { WhiteboardV1UpdateAssembler, whiteboardV1OperationFrames, type WhiteboardV1LogicalOperationFrame } from "./v1-multipart";
 import { WhiteboardV1Watchdog, type WhiteboardV1WatchdogReplacement } from "./v1-watchdog";
+import { WhiteboardV1Scene, type WhiteboardV1SceneChange } from "./v1-scene";
 import { compareChalkWhiteboardV1PendingOperations, InMemoryChalkWhiteboardV1PendingOperationStore } from "./v1-persistence";
 import { type ClientPhase, type CloseStep, closeStepFor, isSeatEndedClose } from "./v1-close-steps";
 
@@ -122,7 +123,9 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
   #pendingLeadingView: { readonly sceneId: string | null; readonly view: ChalkWhiteboardView; readonly frame: ClientFrame<"view"> } | null = null;
   #summaryStatus: ChalkWhiteboardSummary["status"] = "unsubscribed";
   #summaryError: ChalkWhiteboardV1Failure | null = null;
-  #latestSnapshot: Extract<ChalkWhiteboardV1Event, { readonly type: "snapshot" }> | null = null;
+  readonly #scene = new WhiteboardV1Scene();
+  #snapshotRetryTimer: unknown;
+  #snapshotRetries = 0;
   #initialSnapshot: Deferred<void> | null = null;
   #startPromise: Promise<void> | null = null;
   #stopPromise: Promise<void> | null = null;
@@ -233,6 +236,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#watchdog.stop();
     this.#clearOperationRetryTimers();
     this.#clearUpdateAssemblies();
+    this.#dropScene();
     this.#awaitingOperationIds.clear();
     this.#waitingForOperations = false;
     this.#socket?.close(1000, "whiteboard subscription stopped");
@@ -256,18 +260,11 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
   subscribe(listener: (event: ChalkWhiteboardV1Event) => void): () => void {
     this.#listeners.add(listener);
     if (this.#phase !== "live") return () => this.#listeners.delete(listener);
-    const currentSnapshot = this.#currentSnapshot();
-    if (currentSnapshot) listener(currentSnapshot);
+    // A listener starts from the scene already held here. Without one a snapshot is on its way and reaches every listener.
+    const scene = this.#scene.snapshot();
+    if (scene) listener(scene);
     for (const view of this.#latestViews.values()) listener({ ...view, bring: false });
-    if (!currentSnapshot && this.#snapshots.size === 0 && !this.#waitingForOperations) void this.#requestSnapshot().catch(() => undefined);
     return () => this.#listeners.delete(listener);
-  }
-
-  #currentSnapshot() {
-    const snapshot = this.#latestSnapshot;
-    if (snapshot?.sceneId !== this.#sceneId) return null;
-    if (snapshot?.revision !== this.#revision) return null;
-    return snapshot;
   }
 
   subscribeSummary(listener: (summary: ChalkWhiteboardSummary) => void): () => void {
@@ -556,10 +553,12 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#presenting = frame.presenting;
     this.#presenterId = frame.presenter_id ?? null;
     this.#publishSummary("ready", null);
+    this.#applyChange({ sceneId: frame.scene_id, revision: frame.revision, elements: [] });
   }
 
   #resetRequired(frame: ServerFrame<"reset_required">): void {
     this.#moveToScene(frame.scene_id, null);
+    this.#dropScene();
     this.#publishSummary("recovering", failure("request_snapshot", "cursor_reset_required", true, "Whiteboard snapshot recovery is required."));
     if (this.#presentationSupported) this.#socket?.close(CLIENT_RESTART_CLOSE_CODE, "whiteboard presentation recovery required");
     else this.#emit({ type: "reset_required", sceneId: frame.scene_id, reason: frame.reason });
@@ -569,12 +568,30 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#sceneId = frame.scene_id;
     this.#revision = frame.revision;
     this.#publishSummary("ready", null);
-    this.#emit({
-      type: "update",
-      sceneId: frame.scene_id,
-      revision: frame.revision,
-      elements: frame.elements.map(elementFromFrame),
-    });
+    this.#applyChange({ sceneId: frame.scene_id, revision: frame.revision, elements: frame.elements.map(elementFromFrame) });
+  }
+
+  /** Sync already repairs the gaps it can see. A gap that still reaches this client is repaired with a fresh snapshot. */
+  #applyChange(change: WhiteboardV1SceneChange): void {
+    // Without presentation_v1 Sync leaves the presentation revisions out of the stream on purpose.
+    const changes = this.#scene.advance(change, !this.#presentationSupported);
+    this.#emitUpdates(changes ?? [change]);
+    if (!changes) this.#recoverScene();
+  }
+
+  #emitUpdates(changes: readonly WhiteboardV1SceneChange[]): void {
+    for (const change of changes) if (change.elements.length > 0) this.#emit({ type: "update", ...change });
+  }
+
+  #recoverScene(): void {
+    this.#dropScene();
+    this.#publishSummary("recovering", failure("request_snapshot", "cursor_reset_required", true, "Whiteboard snapshot recovery is required."));
+    void this.#requestSnapshot().catch(() => undefined);
+  }
+
+  #dropScene(): void {
+    this.#scene.discard();
+    this.#clearSnapshotRetry();
   }
 
   #updatePart(frame: ServerFrame<"update_part">): void {
@@ -595,9 +612,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#updateAssemblyTimers.delete(key);
     this.#updateAssembler.discard(key);
     if (this.#phase !== "live") return;
-    const incomplete = failure("request_snapshot", "cursor_reset_required", true, "Whiteboard multipart update recovery is required.");
-    this.#publishSummary("recovering", incomplete);
-    void this.#requestSnapshot().catch(() => undefined);
+    this.#recoverScene();
   }
 
   #welcome(frame: ServerFrame<"welcome">): void {
@@ -703,6 +718,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
 
   #completeSnapshot(frame: SnapshotPageFrame, assembly: SnapshotAssembly, elements: readonly ChalkWhiteboardV1Element[]): void {
     this.#snapshots.delete(frame.request_id);
+    this.#clearSnapshotRetry();
     this.#moveToScene(frame.scene_id, frame.revision);
     this.#publishSummary("ready", null);
     // Operations persisted while snapshot pages were in flight are sent only
@@ -819,6 +835,8 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#moveToScene(frame.scene_id, frame.revision);
     this.#awaitingOperationIds.delete(frame.operation_id);
     this.#publishSummary("ready", null);
+    const operation = entry.pending.frame;
+    if (operation.type === "submit_update") this.#emitUpdates(this.#scene.commit({ sceneId: frame.scene_id, revision: frame.revision, elements: operation.elements.map(elementFromFrame) }));
     entry.deferred &&
       resolveDeferred(entry.deferred, {
         operationId: frame.operation_id,
@@ -866,8 +884,29 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
       rejectDeferred(this.#initialSnapshot, snapshotError);
       this.#initialSnapshot = null;
     }
-    if (frame.recoverable) this.#flushQueuedOperations();
-    else this.#sendNextAccessChange();
+    if (frame.recoverable) {
+      this.#scheduleSnapshotRetry();
+      this.#flushQueuedOperations();
+    } else this.#sendNextAccessChange();
+  }
+
+  /** Nothing else asks again when a snapshot fails, so the client does. */
+  #scheduleSnapshotRetry(): void {
+    if (this.#snapshotRetryTimer !== undefined) return;
+    this.#snapshotRetryTimer = this.#clock().setTimeout(
+      () => {
+        this.#snapshotRetryTimer = undefined;
+        if (this.#phase === "live") void this.#requestSnapshot().catch(() => undefined);
+      },
+      reconnectDelay(this.#options.retryDelayMs, this.#snapshotRetries++, this.#options.random ?? Math.random),
+    );
+  }
+
+  #clearSnapshotRetry(): void {
+    this.#snapshotRetries = 0;
+    if (this.#snapshotRetryTimer === undefined) return;
+    this.#clock().clearTimeout(this.#snapshotRetryTimer);
+    this.#snapshotRetryTimer = undefined;
   }
 
   #flushQueuedOperations(): void {
@@ -1003,6 +1042,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#clearDial();
     this.#watchdog.stop();
     this.#clearUpdateAssemblies();
+    this.#dropScene();
     this.#phase = "connecting";
     this.#waitingForOperations = false;
     this.#participantId = null;
@@ -1091,7 +1131,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
   }
 
   #emit(event: ChalkWhiteboardV1Event): void {
-    if (event.type === "snapshot") this.#latestSnapshot = event;
+    if (event.type === "snapshot") this.#scene.replace(event);
     if (event.type === "view") {
       this.#latestViews.delete(event.participantId);
       this.#latestViews.set(event.participantId, event);

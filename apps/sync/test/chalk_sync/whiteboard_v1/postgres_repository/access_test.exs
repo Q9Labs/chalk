@@ -83,6 +83,20 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepositoryAccessTest do
     assert participants[{String.downcase(host.participant_id), 1}] == "active"
     assert participants[{String.downcase(participant.participant_id), 1}] == "active"
 
+    # The same read carries the board's head, so a socket that missed a notification can catch up.
+    {:ok, %{scene_id: scene_id}} = PostgresRepository.connect(host)
+
+    update = %{
+      operation_id: "whiteboard-update-head-0001",
+      scene_id: scene_id,
+      elements: [element("shape-1", 1, 19)]
+    }
+
+    assert {:ok, %{revision: revision}} = PostgresRepository.commit_update(host, update)
+
+    assert {:ok, %{head: {^scene_id, ^revision}}} =
+             PostgresRepository.episode_access(host.episode)
+
     # Rows of Participants who left are history, so the read stays within the Episode's capacity.
     Postgrex.query!(
       connection,

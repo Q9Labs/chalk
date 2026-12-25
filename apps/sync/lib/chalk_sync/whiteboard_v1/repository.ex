@@ -15,7 +15,11 @@ defmodule ChalkSync.WhiteboardV1.Repository do
   @callback connect(Identity.t()) :: {:ok, map()} | {:error, atom()} | {:retryable, atom()}
   @callback episode_access(EpisodeKey.t()) ::
               {:ok,
-               %{status: String.t(), participants: %{{String.t(), pos_integer()} => String.t()}}}
+               %{
+                 required(:status) => String.t(),
+                 required(:participants) => %{{String.t(), pos_integer()} => String.t()},
+                 optional(:head) => {String.t(), non_neg_integer()} | nil
+               }}
               | {:error, :not_found}
               | {:retryable, {:storage_unavailable, String.t()}}
   @callback commit_update(Identity.t(), map()) ::

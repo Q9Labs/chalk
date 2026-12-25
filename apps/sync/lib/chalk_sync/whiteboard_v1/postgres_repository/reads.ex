@@ -28,13 +28,14 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Reads do
       {:ok, %Postgrex.Result{rows: []}} ->
         {:error, :not_found}
 
-      {:ok, %Postgrex.Result{rows: [[episode_status | _participant] | _rest] = rows}} ->
+      {:ok, %Postgrex.Result{rows: [[episode_status, _, _, _, scene_id, revision] | _] = rows}} ->
         participants =
-          for [_episode_status, id, generation, status] <- rows, id != nil, into: %{} do
+          for [_episode_status, id, generation, status | _scene] <- rows, id != nil, into: %{} do
             {{UUID.load!(id), generation}, status}
           end
 
-        {:ok, %{status: episode_status, participants: participants}}
+        head = if scene_id, do: {UUID.load!(scene_id), revision}
+        {:ok, %{status: episode_status, participants: participants, head: head}}
 
       {:error, error} ->
         {:retryable, {:storage_unavailable, Store.storage_failure(error)}}

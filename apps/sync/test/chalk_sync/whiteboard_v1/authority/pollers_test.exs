@@ -2,6 +2,7 @@ defmodule ChalkSync.WhiteboardV1.AuthorityPollersTest do
   use ChalkSync.WhiteboardV1.AuthorityCase, async: false
 
   alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.UUID
   alias ChalkSync.WhiteboardV1.Authority
 
   test "an Episode stops being read and leaves memory when its last socket closes" do
@@ -132,6 +133,23 @@ defmodule ChalkSync.WhiteboardV1.AuthorityPollersTest do
     # Until the next poller stores its first failed read, the check finds no read at all.
     assert {:retryable, {:storage_unavailable, _failure}} = until_not_ok(identity, connected_at)
     assert System.monotonic_time(:millisecond) - killed_at <= 100
+  end
+
+  # The Postgres listener gets nothing while it reconnects, so the notice for the last stroke on another node can be lost.
+  test "a socket hears about a change whose notification was lost, once" do
+    identity = identity()
+    scene_id = UUID.generate()
+    board = fn revision ->
+      {:ok, %{status: "active", participants: %{}, head: {scene_id, revision}}}
+    end
+
+    Application.put_env(:chalk_sync, :authority_test_access, board.(4))
+    assert :ok = Authority.watch(identity.episode)
+    assert_receive {:whiteboard_v1_head, ^scene_id, 4}, 1_000
+
+    Application.put_env(:chalk_sync, :authority_test_access, board.(5))
+    assert_receive {:whiteboard_v1_head, ^scene_id, 5}, 1_000
+    refute_receive {:whiteboard_v1_head, _scene_id, _revision}, 200
   end
 
   defp stored_by(episode) do

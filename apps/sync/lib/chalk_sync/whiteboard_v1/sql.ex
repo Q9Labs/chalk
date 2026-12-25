@@ -5,13 +5,19 @@ defmodule ChalkSync.WhiteboardV1.SQL do
 
   def episode_access do
     """
-    select episode.status, participant.id, participant.generation, participant.status
+    select episode.status, participant.id, participant.generation, participant.status,
+      scene.scene_id, scene.revision
     from episodes episode
     left join participants participant
       on participant.tenant_id = episode.tenant_id
       and participant.space_id = episode.space_id
       and participant.episode_id = episode.id
       and participant.status in ('joining', 'active', 'leaving')
+    left join sync_whiteboard_scenes scene
+      on scene.tenant_id = episode.tenant_id
+      and scene.space_id = episode.space_id
+      and scene.episode_id = episode.id
+      and scene.is_current
     where episode.tenant_id = $1
       and episode.space_id = $2
       and episode.id = $3

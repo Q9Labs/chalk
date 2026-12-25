@@ -143,7 +143,10 @@ export class ExcalidrawCollabEngine {
   }
 
   setCanDraw(next: boolean): void {
+    const granted = next && !this.canDraw;
     this.canDraw = next;
+    // Work that was still waiting when drawing was taken away goes out once it is given back.
+    if (granted && this.sceneId) this.flushNow();
   }
 
   setCanManage(next: boolean | undefined): void {

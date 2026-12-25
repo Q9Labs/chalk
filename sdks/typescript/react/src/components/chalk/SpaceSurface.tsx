@@ -12,6 +12,8 @@ import { SpaceView } from "../space-view/SpaceView";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
 import type { ChalkProps } from "./Chalk";
 
+type BoardSubscribe = NonNullable<WhiteboardViewProps["collab"]>["subscribe"];
+
 export function SpaceSurface(
   props: ChalkProps & {
     readonly resolvedColorScheme: ChalkColorScheme;
@@ -82,6 +84,9 @@ export function SpaceSurface(
   const [liveSeat, setLiveSeat] = useState<string | null>(null);
   if (connection.status === "live" && self.participantId !== null && self.participantId !== liveSeat) setLiveSeat(self.participantId);
   const whiteboardSubscription = useWhiteboardSceneSubscription(whiteboardTransport, whiteboardAvailable, liveSeat);
+  const readyTransport = whiteboardSubscription.status === "ready" ? whiteboardSubscription.transport : undefined;
+  // The Board subscribes again when this changes, so it changes only with the transport.
+  const subscribeToBoard = useCallback<BoardSubscribe>((listener) => readyTransport?.subscribe((event) => listener(toWhiteboardCollaborationEvent(event))) ?? (() => {}), [readyTransport]);
   const setWhiteboardPresentation = whiteboardSubscription.status === "ready" ? bindWhiteboardPresentation(whiteboardSubscription.transport) : undefined;
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Reconcile whiteboard loading/failure into command-error state without overriding a later command error on unrelated renders.
   useEffect(() => {
@@ -97,7 +102,7 @@ export function SpaceSurface(
             canDraw: canDrawWhiteboard,
             collab: {
               canDraw: canDrawWhiteboard,
-              subscribe: (listener: NonNullable<WhiteboardViewProps["collab"]>["subscribe"] extends (listener: infer T) => unknown ? T : never) => whiteboardSubscription.transport.subscribe((event) => listener(toWhiteboardCollaborationEvent(event))),
+              subscribe: subscribeToBoard,
               submitUpdate: async (input: NonNullable<WhiteboardViewProps["collab"]>["submitUpdate"] extends (input: infer T) => unknown ? T : never) =>
                 whiteboardSubscription.transport.submitUpdate({ sceneId: input.sceneId, syncAll: input.syncAll, elements: input.elements.map(fromWhiteboardWireElement) }),
               sendCursor: (input: NonNullable<WhiteboardViewProps["collab"]>["sendCursor"] extends (input: infer T) => unknown ? T : never) => whiteboardSubscription.transport.sendCursor(input),

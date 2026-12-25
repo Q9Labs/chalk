@@ -368,7 +368,7 @@ export class ChalkWhiteboardController {
       if (this.#sceneId !== payload.sceneId || this.#sceneGeneration !== payload.sceneGeneration || commit.sceneId !== payload.sceneId) {
         throw new Error("whiteboard update committed after its scene generation changed");
       }
-      this.#sceneRevision = commit.revision;
+      // The receipt can overtake older updates from other people, so only the updates themselves move the revision on.
       return commit;
     });
   }

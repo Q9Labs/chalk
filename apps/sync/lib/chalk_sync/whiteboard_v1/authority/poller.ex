@@ -45,7 +45,7 @@ defmodule ChalkSync.WhiteboardV1.Authority.Poller do
   @impl true
   def init(episode) do
     # No read has succeeded yet, so read_at stays nil and a failed read cannot make access fresh.
-    {:ok, %{episode: episode, sockets: MapSet.new(), access: nil, read_at: nil},
+    {:ok, %{episode: episode, sockets: MapSet.new(), access: nil, read_at: nil, head: nil, announced: nil},
      {:continue, :read}}
   end
 
@@ -81,11 +81,22 @@ defmodule ChalkSync.WhiteboardV1.Authority.Poller do
     Process.send_after(self(), :read, started_at + Reads.poll_ms(), abs: true)
 
     case read_access(state.episode) do
-      {:ok, access} -> store(%{state | access: access, read_at: started_at}, nil)
+      {:ok, access} -> store(announce_head(%{state | access: access, read_at: started_at}), nil)
       {:error, :not_found} -> store(%{state | access: :not_found, read_at: started_at}, nil)
       {:retryable, {_reason, failure}} -> store(state, failure)
     end
   end
+
+  # Postgres notifications are hints: a listener that was reconnecting never gets the ones it missed. A head that two
+  # reads in a row agree on has had time to arrive by itself, so a socket still behind it catches up here, even when
+  # nobody draws again. While people draw the head keeps moving and the next change repairs the gap instead.
+  defp announce_head(%{access: %{head: {scene_id, revision} = head}, head: head} = state)
+       when head != state.announced do
+    Enum.each(state.sockets, &send(&1, {:whiteboard_v1_head, scene_id, revision}))
+    %{state | announced: head}
+  end
+
+  defp announce_head(state), do: %{state | head: state.access[:head]}
 
   @doc false
   # The deadline covers the whole read, with pool checkout, preparation and retries, because a
