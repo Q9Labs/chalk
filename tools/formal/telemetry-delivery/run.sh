@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Model-checks client telemetry delivery (TelemetryDelivery.tla), and replays traces of the
 # real outbox against the model.
-# Usage: tools/formal/telemetry-delivery/run.sh [--anchors | --tlc | --trace DIR]
+# Usage: tools/formal/telemetry-delivery/run.sh [--anchors | --tlc | --join | --rest | --trace DIR]
 #   --anchors    only check that the code fragments in `anchors` still exist.
 #   --tlc        only run TLC (real code for safety and for liveness, then each broken variant).
+#   --join       only the two-join safety check, which takes longer than all the others together.
+#   --rest       everything but --join, so CI can run the two on separate machines.
 #   --trace DIR  replay every *.ndjson trace in DIR (written by the outbox.delivery tests when
 #                TELEMETRY_TRACE_DIR is set) and fail on the first line the model can't take.
 # Needs Java 11 or later, Node and curl. The TLA+ tools pin is in ../tla2tools.sh.
@@ -19,7 +21,7 @@ failures=0
 fail() { echo "FAIL $*"; failures=$((failures + 1)); }
 squash() { tr -s '[:space:]' ' '; }
 
-if [[ "$mode" == all || "$mode" == --anchors ]]; then
+if [[ "$mode" == all || "$mode" == --anchors || "$mode" == --rest ]]; then
   echo "== Code anchors"
   while IFS=$'\t' read -r action path fragment; do
     [[ -z "$action" || "$action" == \#* ]] && continue
@@ -32,7 +34,7 @@ if [[ "$mode" == all || "$mode" == --anchors ]]; then
   ((failures == 0)) && echo "ok   every fragment in anchors is present"
 fi
 
-if [[ "$mode" == all || "$mode" == --tlc || "$mode" == --trace ]]; then
+if [[ "$mode" != --anchors ]]; then
   # shellcheck source=../tla2tools.sh
   source "$here/../tla2tools.sh"
   jar="$(tla2tools_jar)"
@@ -50,7 +52,7 @@ run_tlc() {
     -config "$2.cfg" "$2.tla" >"$1/tlc.out" 2>&1) || true
 }
 
-if [[ "$mode" == all || "$mode" == --tlc ]]; then
+if [[ "$mode" == all || "$mode" == --tlc || "$mode" == --join || "$mode" == --rest ]]; then
   temporal=" DurableDelivered EndsReported "
 
   # tlc NAME CFG BREAK [RULE] prints TLC's verdict line and keeps the full log. With RULE,
@@ -72,6 +74,7 @@ if [[ "$mode" == all || "$mode" == --tlc ]]; then
 
   for real in "safety TelemetryDelivery.cfg" "join-safety TelemetryDeliveryJoin.cfg" "liveness TelemetryDeliveryLive.cfg" "join-liveness TelemetryDeliveryLiveJoin.cfg"; do
     read -r name cfg <<<"$real"
+    if [[ "$mode" == --join && "$name" != join-safety || "$mode" == --rest && "$name" == join-safety ]]; then continue; fi
     echo "== Real code: every $name rule holds"
     result="$(tlc "real-$name" "$cfg" none)"
     if [[ "$result" == *"No error has been found"* ]]; then
@@ -81,19 +84,35 @@ if [[ "$mode" == all || "$mode" == --tlc ]]; then
     fi
   done
 
-  echo "== Broken variants: each must break its rule"
-  while IFS=$'\t' read -r break rule bounds edit; do
-    [[ -z "$break" || "$break" == \#* ]] && continue
-    expected="Invariant $rule is violated"
-    [[ "$temporal" == *" $rule "* ]] && expected="Temporal properties were violated"
-    cfg="TelemetryDelivery${bounds#main}.cfg"
-    result="$(tlc "break-$break" "$cfg" "$break" "$rule")"
+  # break_variant BREAK RULE BOUNDS EDIT checks one broken variant and prints its result.
+  break_variant() {
+    local expected="Invariant $2 is violated" result
+    [[ "$temporal" == *" $2 "* ]] && expected="Temporal properties were violated"
+    result="$(tlc "break-$1" "TelemetryDelivery${3#main}.cfg" "$1" "$2")"
     if [[ "$result" == *"$expected"* ]]; then
-      echo "ok   $break breaks $rule"
+      echo "ok   $1 breaks $2"
     else
-      fail "$break should break $rule ($edit), TLC said: ${result:-nothing} (see $out/break-$break/tlc.out)"
+      echo "FAIL $1 should break $2 ($4), TLC said: ${result:-nothing} (see $out/break-$1/tlc.out)"
     fi
-  done <"$model/breaks"
+  }
+
+  if [[ "$mode" != --join ]]; then
+    echo "== Broken variants: each must break its rule"
+    # A variant uses one worker, so four run at a time.
+    variants=()
+    while IFS=$'\t' read -r break rule bounds edit; do
+      [[ -z "$break" || "$break" == \#* ]] && continue
+      break_variant "$break" "$rule" "$bounds" "$edit" >"$out/variant-$break" &
+      variants+=("$break")
+      if ((${#variants[@]} % 4 == 0)); then wait; fi
+    done <"$model/breaks"
+    wait
+    for break in "${variants[@]}"; do
+      cat "$out/variant-$break"
+      # An empty file means the check itself died, which is a failure too.
+      grep -q '^ok ' "$out/variant-$break" || failures=$((failures + 1))
+    done
+  fi
 
   echo "TLC logs: $out"
 fi

@@ -170,6 +170,7 @@
       "id": "telemetry-delivery",
       "title": "Telemetry delivery model",
       "run": "tools/formal/telemetry-delivery/run.sh",
+      "parts": { "two joins": "--join", "the rest": "--rest" },
       "timeoutMinutes": 30,
       "ci": "matrix",
       "paths": [
