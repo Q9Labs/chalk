@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 6.7.0
 
-- A media connection that is replaced while the browser is still working on it no longer holds up the new one. Before, one unanswered browser call could leave a participant without sound and picture for up to 36 seconds after a rejoin or a media server restart. Closing a connection now ends its unfinished work at once, and the microphone, camera and everyone else's tracks go over to the new connection.
-- Muting within a moment of unmuting always parks the microphone again. If the answer to the unmute got lost, the media server kept forwarding the (silent) microphone and the sender kept its track.
-- A call whose media connection the browser closed by itself, as Chromium does when the computer sleeps, reconnects at once. Before, it stayed "live" without sound and picture until the person rejoined.
-- `@q9labsai/chalk-client/effect` exports `bindConnectionMediaClient`, so the React Native SDK joins its media client to a call exactly as the browser does.
+- `episodes.create` on the server client takes an optional `country`, such as `"SA"` or `"GB"`, and Chalk starts the call on the media node nearest those people instead of near your server. Alpha-3 codes, English names, and `"KSA"`, `"UAE"`, `"UK"` and `"USA"` work too, and a value Chalk does not recognize never fails the call. An API from before this release refuses a request that carries `country`, so deploy the API first (#2095).
+- A join no longer waits for the browser's microphone and camera prompt. The call goes live with nothing to send, and what the person allows later goes out as a later unmute does. Devices that open without a prompt still get up to 2 seconds, so a join with permission already given arrives with the microphone on (#2126).
+- When Sync turns a call's sockets away twice in a row, the client asks `getAccess` for fresh access, so a seat that is gone is replaced in about a second. While Sync keeps turning the call away, the waits between those requests grow from 3 to 9 to 27 seconds, each spread by up to half. A join whose media session is gone asks for new access once before it fails (#2129, #2142).
+- A microphone that opens while the tab is hidden is heard. A camera that opens then waits until the tab is shown (#2124).
+- Blocked sound counts as back only after the tap that unlocked it is over, so a notice that closes on it no longer lets the click through to what lies underneath. A silenced chime no longer counts as blocked sound (#2189).
+- A media connection that is replaced while the browser is still working on it no longer holds up the new one. Before, one unanswered browser call could leave a participant without sound and picture for up to 36 seconds after a rejoin or a media server restart. Closing a connection now ends its unfinished work at once, and the microphone, camera and everyone else's tracks go over to the new connection (#2183).
+- Muting within a moment of unmuting always parks the microphone again. If the answer to the unmute got lost, the media server kept forwarding the (silent) microphone and the sender kept its track (#2183).
+- A call whose media connection the browser closed by itself, as Chromium does when the computer sleeps, reconnects at once. Before, it stayed "live" without sound and picture until the person rejoined (#2194).
+- `@q9labsai/chalk-client/effect` exports `bindConnectionMediaClient`, so the React Native SDK joins its media client to a call exactly as the browser does (#2187).
 
 ## 6.6.9
 

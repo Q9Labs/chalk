@@ -1,5 +1,40 @@
 # Changelog
 
+## 6.7.0
+
+This minor release lets your server say which country a call's people are in, lets people into a call while the browser still asks for the microphone, and brings sound and picture back on its own in more cases.
+
+Deploy the API before you send `country`. An API from before this release refuses a request that carries it, and nothing else here needs a newer API.
+
+### Server SDK
+
+- `episodes.create` takes an optional `country`, such as `"SA"` or `"GB"`, and Chalk starts the call on the media node nearest those people instead of near your server. Alpha-3 codes, English names, and `"KSA"`, `"UAE"`, `"UK"` and `"USA"` work too. A value Chalk does not recognize never fails the call; it is placed as if you sent none (#2095).
+
+### Connection
+
+- Someone who leaves the browser's microphone and camera prompt open is in the call at once and hears it. What they allow later goes out as a later unmute does, and a blocked microphone leaves them in the call. A join with permission already given still arrives with the microphone on, and waits up to 2 seconds for that. Before, they stayed on "Joining" and heard nothing until they answered (#2126).
+- When Sync turns a call's sockets away twice in a row, the SDK asks `getAccess` for fresh access, so someone whose seat is gone gets a new one in about a second instead of dialling for close to a minute. While Sync keeps turning the call away, the waits between those requests grow from 3 to 9 to 27 seconds. A join whose media session is gone also asks for new access once before it fails (#2129, #2142).
+- A media connection that is replaced while the browser is still working on it no longer holds up the new one. Before, one unanswered browser call could leave a person without sound and picture for up to 36 seconds after a rejoin or a media server restart (#2183).
+- A call whose media connection the browser closed by itself, as Chromium does when the computer sleeps, reconnects at once. Before, it stayed "live" without sound and picture until the person rejoined (#2194).
+- Muting within a moment of unmuting always parks the microphone again, also when the answer to the unmute got lost (#2183).
+- A person listening from a hidden tab hears a microphone that opens while the tab is hidden. A camera that opens then waits until the tab is shown (#2124).
+
+### UI
+
+- A device without a network says "You're offline" while it joins, instead of "Joining…" (#2197).
+- When the Board, a shared file or the drawing layer cannot load, the call stays up and a notice offers **Refresh**. Before, a missing file view or drawing layer took the whole call view down, and the Board's notice asked people to rejoin, which could not help (#2198, #2211).
+- On a phone, tapping **Turn sound on** no longer opens the Pin sheet of the tile underneath. "Sound is off" shows only when a person's audio is blocked, not for a silenced chime. The name field before joining is 16 px, below which iOS Safari zooms the page and stays zoomed (#2189).
+
+### Recording
+
+- The Record control says "Starting recording…" until the recording really runs, and only then does everyone get the "Recording started" message. An automatic recording that waits for the first microphone, camera or screen says so (#2147).
+- The recordings panel says "Nothing recorded" for a call in which nobody turned on a microphone, camera or screen, and for one that ended before its recording could start. Before, it said the recording had failed (#2120, #2147).
+
+### React Native
+
+- The phone's media client hears Sync's notices, as the browser's does. When somebody leaves, or turns a microphone or camera on or off, the phone follows at once instead of up to 15 seconds later (#2187).
+- Android 14 and newer share only the entire screen. The prompt no longer offers a single app, a share that sent no video while another app or the call was in front (#2192).
+
 ## 6.6.9
 
 This patch release lets a device whose clock is wrong draw, present and join, and keeps calls steady while a shared screen sits still.
