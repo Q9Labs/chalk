@@ -1,5 +1,6 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useOffline, useSpaceClient } from "../../bindings/hooks";
+import { useOnline } from "../../internal/useOnline";
 import { ConnectionStatus } from "./ConnectionStatus";
 import type { ConnectionPhase } from "./use-connection-phase";
 
@@ -14,7 +15,7 @@ export interface LiveConnectionStatusProps {
 export function LiveConnectionStatus({ phase, onRejoin, onLeave, onReportProblem }: LiveConnectionStatusProps) {
   const client = useSpaceClient();
   const offline = useOffline();
-  const online = useSyncExternalStore(subscribeToOnline, readOnline, () => true);
+  const online = useOnline();
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Set the client offline policy to send after mounting; changing durable queue policy during render is unsafe.
   useEffect(() => {
@@ -28,17 +29,4 @@ export function LiveConnectionStatus({ phase, onRejoin, onLeave, onReportProblem
   if (phase.kind === "failed") return <ConnectionStatus phase="failed" since={null} onRejoin={onRejoin} onLeave={onLeave} onReportProblem={onReportProblem} />;
   if (phase.kind === "reconnected") return <ConnectionStatus phase="reconnected" since={null} />;
   return <ConnectionStatus phase={online ? "reconnecting" : "offline"} since={phase.since} pending={pending} />;
-}
-
-function subscribeToOnline(onChange: () => void): () => void {
-  globalThis.addEventListener?.("online", onChange);
-  globalThis.addEventListener?.("offline", onChange);
-  return () => {
-    globalThis.removeEventListener?.("online", onChange);
-    globalThis.removeEventListener?.("offline", onChange);
-  };
-}
-
-function readOnline(): boolean {
-  return globalThis.navigator?.onLine ?? true;
 }

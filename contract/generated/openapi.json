@@ -17879,6 +17879,10 @@
       "CreateEpisodeRequest": {
         "additionalProperties": false,
         "properties": {
+          "country": {
+            "description": "Where the Episode's people are, as an ISO 3166-1 alpha-2 code such as SA or GB, so it starts on the media node nearest them. Alpha-3 codes, English names and KSA, UAE, UK and USA are accepted too. Only a Tenant API key or service principal can set it; a browser session's is ignored. An empty value, XX and T1 mean no country, and an unrecognized value is logged and ignored, never rejected.",
+            "type": "string"
+          },
           "metadata": {
             "additionalProperties": true,
             "items": {},

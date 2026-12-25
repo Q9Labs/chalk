@@ -23,7 +23,9 @@ defmodule ChalkSync.ScreenAnnotation.Fanout do
   end
 
   def start_link(options) do
-    {:ok, opts} = Database.connection_options(Keyword.fetch!(options, :url))
+    url = Keyword.fetch!(options, :url)
+    {:ok, opts} = Database.connection_options(url)
+    {:ok, listener_opts} = Database.listener_options(url)
 
     channels = %{
       source: Keyword.fetch!(options, :source_id),
@@ -35,8 +37,7 @@ defmodule ChalkSync.ScreenAnnotation.Fanout do
     SimpleConnection.start_link(
       __MODULE__,
       {opts, channels},
-      opts ++
-        [name: Keyword.get(options, :name, __MODULE__), auto_reconnect: true, sync_connect: false]
+      listener_opts ++ [name: Keyword.get(options, :name, __MODULE__), sync_connect: false]
     )
   end
 

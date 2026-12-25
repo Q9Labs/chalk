@@ -7,6 +7,14 @@ import "math"
 // cameras coming back after a pause.
 const admitShare = 0.9
 
+// growthShare is how far past the budget the charges may go as classes the node already carries grow.
+// A charge is the most mandatory media a class could send, and real classes send a fraction of it, so
+// a node can be charged its whole budget while it forwards a sixth of it. A running class never moves,
+// so past the budget its next person or recorder is judged by the measured line. The multiple bounds
+// what the charged classes can send if they all switch everything on at once. A 2 vCPU node then
+// pauses every camera and keeps audio and screens going (docs/plans/sfu-capacity-calibration.md).
+const growthShare = 1.5
+
 // episodeCharge is what an Episode of that many Participants charges against the node budget: the
 // mandatory media of at least two Participants with one screen share running, never more than its
 // packet ceiling.
@@ -28,12 +36,14 @@ func (n *Node) actualPackets() int {
 	return 0
 }
 
-// fits reports whether the node takes a change that brings its charges to total and adds growth to
-// them: the charges stay within the budget, and growth, when there is any, still fits under
-// AdmitPackets on top of what the node forwards now. A change that adds no charge, such as a join a
-// hold already promised, needs only the first. The caller holds n.mu.
+// fits reports whether a class placed on the node may take a change that brings the node's charges to
+// total and adds growth to them: the charges stay within growthShare of the budget, and growth, when
+// there is any, still fits under AdmitPackets on top of what the node forwards now. A change that adds
+// no charge, such as a join a hold already promised, needs only the first. The budget itself bounds
+// placement: the API places a class only where PacketBudget has room, and a hold is refused past it
+// unless it recovers a class the fleet already carried (see holdFits). The caller holds n.mu.
 func (n *Node) fits(total, growth int) bool {
-	return total <= n.cfg.PacketBudget && (growth <= 0 || n.actualPackets()+growth <= n.AdmitPackets())
+	return float64(total) <= growthShare*float64(n.cfg.PacketBudget) && (growth <= 0 || n.actualPackets()+growth <= n.AdmitPackets())
 }
 
 // price adds to the Episode's base what its microphones and screen share send each subscriber, and

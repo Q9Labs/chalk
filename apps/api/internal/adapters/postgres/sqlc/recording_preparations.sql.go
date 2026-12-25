@@ -139,8 +139,8 @@ with eligible as (
 ), capacity as (
     -- Sync reserves ten participants for each new Recording.
     select greatest(0, least(
-        coalesce(nullif($5::integer, 0), 10) - reserved_episodes,
-        (coalesce(nullif($6::integer, 0), 100) - reserved_participants) / 10
+        $5::integer - reserved_episodes,
+        ($6::integer - reserved_participants) / 10
     ))::integer as available, reserved_episodes as occupied
     from recording_capacity where id = 1
 ), ready as (

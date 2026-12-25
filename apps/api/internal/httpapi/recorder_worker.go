@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -40,10 +41,11 @@ type RecorderWorkerService interface {
 	RelinquishCapture(context.Context, recordingpipeline.LeaseInput) (recordingpipeline.Job, error)
 	Fail(context.Context, recordingpipeline.FailureInput) (recordingpipeline.Job, error)
 	UpsertPoolHealth(context.Context, recordingpipeline.PoolHealth) (recordingpipeline.PoolHealth, error)
+	recorderProcessService
 }
 
 type RecorderCapturePlanService interface {
-	Wait(context.Context, captureplan.WaitInput) (captureplan.Plan, error)
+	Wait(context.Context, captureplan.WaitInput) (captureplan.Change, error)
 }
 
 // Claims return one immutable recorder_job.v1 authority. Every job mutation
@@ -60,10 +62,6 @@ type RecorderWorkerControlServices struct {
 	RecordingLifecycle RecorderRecordingLifecycleService
 	RenderAuthority    RecorderRenderAuthorityService
 	FleetAuthority     RecorderFleetWorkerService
-}
-
-type RecorderFleetWorkerService interface {
-	RecordWorkerObservation(context.Context, recorderfleetauthority.WorkerObservation) (recorderfleet.NodeObservation, error)
 }
 
 func NewRecorderWorkerRouterWithControls(service RecorderWorkerService, verifier RecorderWorkerVerifier, controls RecorderWorkerControlServices) http.Handler {
@@ -85,6 +83,7 @@ func mountRecorderWorkerRoutesWithControls(r chi.Router, service RecorderWorkerS
 		r.Post(string(recorderprotocol.RouteJobsRelinquish), recorderWorkerRelinquishCaptureHandler(service))
 		r.Post(string(recorderprotocol.RouteJobsComplete), recorderWorkerCompleteHandler(service, controls.Logger))
 		r.Post(string(recorderprotocol.RoutePoolHealth), recorderWorkerPoolHealthHandler(service, controls.FleetAuthority, controls.Logger))
+		r.Post(string(recorderprotocol.RouteProcess), recorderWorkerProcessHandler(service))
 		if controls.CapturePlans != nil {
 			r.Post(string(recorderprotocol.RoutePlansWait), recorderWorkerCapturePlanWaitHandler(controls.CapturePlans, controls.Logger))
 		}
@@ -126,6 +125,7 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 			Kind:                   recorderWorkerJobKind(identity.Role),
 			SupportsCompletionOnly: body.SupportsCompletionOnly, SupportsAudioLevels: body.SupportsAudioLevels,
 			Owner:      recorderWorkerLeaseOwner(identity),
+			ProcessID:  identity.ProcessID,
 			LeaseToken: leaseToken.String(),
 			LeaseFor:   leaseFor,
 		})
@@ -155,10 +155,9 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 }
 
 func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, logger *slog.Logger) http.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger = cmp.Or(logger, slog.Default())
 	return func(w http.ResponseWriter, request *http.Request) {
+		w.Header().Set(recorderprotocol.HeaderTrackEnds, "1")
 		identity, ok := recorderWorkerRequestIdentity(w, request)
 		if !ok {
 			return
@@ -176,7 +175,7 @@ func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, lo
 			writeError(w, http.StatusBadRequest, "request.invalid", "Invalid capture plan wait")
 			return
 		}
-		plan, err := service.Wait(request.Context(), input)
+		change, err := service.Wait(request.Context(), input)
 		if errors.Is(err, captureplan.ErrWaitTimeout) {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -203,7 +202,7 @@ func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, lo
 			writeAPIError(w, apiErr)
 			return
 		}
-		response, err := recorderprotocol.NewCapturePlanResponse(plan)
+		response, err := recorderprotocol.NewCapturePlanResponse(change)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal.error", "Capture plan could not be encoded")
 			return

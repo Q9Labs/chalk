@@ -3,6 +3,7 @@ package recorderprotocol
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
@@ -122,9 +123,17 @@ type ClaimResponse struct {
 	TraceID   string `json:"trace_id,omitempty"`
 }
 
+// HeaderTrackEnds is on every answer about a capture plan, "no change" included, of an API that says when a track ended.
+// Without it the worker takes the API for an earlier release and asks more often, so it must stay.
+const HeaderTrackEnds = "X-Chalk-Capture-Track-Ends"
+
 type CapturePlanResponse struct {
 	Plan        json.RawMessage `json:"plan"`
 	Fingerprint string          `json:"fingerprint"`
+	// ReadMicroseconds and EndedMicroseconds, by publication, are the times of a captureplan.Change. An earlier API sends
+	// neither, and an earlier worker ignores them.
+	ReadMicroseconds  int64            `json:"read_us,omitempty"`
+	EndedMicroseconds map[string]int64 `json:"ended_us,omitempty"`
 }
 
 type ProgressResponse struct {
@@ -159,10 +168,33 @@ type PoolHealthResponse struct {
 }
 
 // NewCapturePlanResponse wraps a plan with the fingerprint the worker verifies after decoding it.
-func NewCapturePlanResponse(plan captureplan.Plan) (CapturePlanResponse, error) {
-	raw, err := json.Marshal(plan)
+func NewCapturePlanResponse(change captureplan.Change) (CapturePlanResponse, error) {
+	raw, err := json.Marshal(change.Plan)
 	if err != nil {
 		return CapturePlanResponse{}, fmt.Errorf("encode capture plan: %w", err)
 	}
-	return CapturePlanResponse{Plan: raw, Fingerprint: plan.FingerprintHex()}, nil
+	response := CapturePlanResponse{
+		Plan: raw, Fingerprint: change.Plan.FingerprintHex(),
+		ReadMicroseconds: change.Read.Microseconds(), EndedMicroseconds: make(map[string]int64, len(change.Ended)),
+	}
+	for publication, ended := range change.Ended {
+		response.EndedMicroseconds[string(publication)] = ended.Microseconds()
+	}
+	return response, nil
+}
+
+// Change decodes the response, checking the plan against its fingerprint.
+func (r CapturePlanResponse) Change() (captureplan.Change, error) {
+	plan, err := captureplan.DecodePlan(r.Plan, r.Fingerprint)
+	if err != nil {
+		return captureplan.Change{}, err
+	}
+	change := captureplan.Change{
+		Plan: plan, Read: time.Duration(r.ReadMicroseconds) * time.Microsecond,
+		Ended: make(map[captureplan.PublicationReference]time.Duration, len(r.EndedMicroseconds)),
+	}
+	for publication, ended := range r.EndedMicroseconds {
+		change.Ended[captureplan.PublicationReference(publication)] = time.Duration(ended) * time.Microsecond
+	}
+	return change, nil
 }

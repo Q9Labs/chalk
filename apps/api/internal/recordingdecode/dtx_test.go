@@ -132,8 +132,8 @@ func dtxRequest(t *testing.T, durationMS int64, packets []recordingbundle.RTPPac
 		Version: recordingbundle.Version, Manifest: recordingbundle.Manifest{
 			Version: recordingbundle.Version, RecordingID: timeline.RecordingID, CaptureEpoch: 1, Sequence: 1,
 			RecorderEnvelopeDigest: digest, AllocationVersion: 1, CloseReason: recordingbundle.CloseReasonFinalStop,
-			MonotonicRange: recordingbundle.TimeRange{StartMilliseconds: 0, EndMilliseconds: durationMS},
-			MediaRange:     recordingbundle.TimeRange{StartMilliseconds: 0, EndMilliseconds: durationMS},
+			MonotonicRange: recordingbundle.TimeRange{StartMilliseconds: max(0, durationMS-10_000), EndMilliseconds: durationMS},
+			MediaRange:     recordingbundle.TimeRange{StartMilliseconds: max(0, durationMS-10_000), EndMilliseconds: durationMS},
 			Encryption: recordingbundle.EncryptionContext{Environment: "test", TenantID: tenant,
 				EpisodeID: timeline.EpisodeID, RecordingID: timeline.RecordingID, JobID: job, BundleSchema: recordingbundle.Version, KeyHandle: keyHandle},
 		},

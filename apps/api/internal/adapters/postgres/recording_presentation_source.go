@@ -41,3 +41,13 @@ func validateRecordingPresentationSourceReplay(ctx context.Context, queries reco
 	}
 	return nil
 }
+
+// commitReadyAfterEpisodeEnd keeps the start of a Recording whose Episode ended before its first media was confirmed: the
+// worker still holds that media. Sync has closed the Recording by then and takes no operation for it.
+func commitReadyAfterEpisodeEnd(ctx context.Context, transaction pgx.Tx, webhookMetric webhookCommitMetric) error {
+	if err := transaction.Commit(ctx); err != nil {
+		return recordingLifecycleRepositoryError("commit ready after episode end", err)
+	}
+	webhookMetric.Record(ctx)
+	return nil
+}

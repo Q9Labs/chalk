@@ -18,3 +18,5 @@ pending_never_gives_up	rem	n1	TRUE	OperationsSettle	external_operation_consumer.
 grant_settles_stop	rt	n1	TRUE	DemotedPublishesOnlyWhileCleanupRuns	publication_grants.ex complete_transaction settles the pending source stop as applied when a grant fails and cleanup is required
 rt_gives_up	rt	n1	TRUE	GivingUpLeavesNothingLive	external_operation_consumer.ex fails a source stop with retry_exhausted after @max_attempts
 resend_expired	rt	n1	TRUE	DemotedPublishesOnlyWhileCleanupRuns	sql/publication_grants.ex select_publication_grant_reservation returns an expired open reservation, so a resent request reaches the SFU with no live reservation behind it
+retry_ignores_claim	rem	n1,n2	TRUE	RetryKeepsOthersLease	sql/external_operation_claims.ex retry_operation_soon drops `attempt_count = $5`, so a late failure ends the lease of the node that claimed the operation after it
+retry_past_count	rem	n1,n2	TRUE	RetryKeepsOthersLease	external_operation_consumer/execution.ex drops `attempt_count < @max_attempts`, so two claims share the count 100 and one ends the lease of the other

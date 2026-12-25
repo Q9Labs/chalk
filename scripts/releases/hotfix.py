@@ -60,7 +60,8 @@ def verdict(github, args):
     smoke_passed = os.environ.get('SMOKE_RESULT') == 'success' and os.environ.get('SMOKE_OUTCOME') == 'passed'
     shipped = os.environ.get('RELEASE_RESULT') == 'success' and smoke_passed
     pages_id = os.environ.get('PAGES_ID', '')
-    recovered = (os.environ.get('ROLLBACK_RESULT') == 'success'
+    left = rollback.get('recorders_left') or ''  # set only when the rollback failed on this alone, after the API was back
+    recovered = ((os.environ.get('ROLLBACK_RESULT') == 'success' or bool(left))
                  and rollback.get('restored_source_release_id') == baseline['release_id']
                  and bool(rollback.get('release_id')) and rollback.get('applied_release_id') == rollback['release_id']
                  and bool(pages_id) and rollback.get('pages_deployment_id') == pages_id)
@@ -72,6 +73,8 @@ def verdict(github, args):
                           'Check service health, then fix the cause and run the hotfix again.\n\n')
         elif recovered:
             summary.write(f"ROLLBACK VERIFIED: the hotfix did not pass; {baseline['release_id']} is live again, Pages {pages_id}.\n\n")
+            if left:
+                summary.write(f'API is back, recorder on {left} not confirmed off: docs/managed-release.md says what to do.\n\n')
         else:
             manual = dict(target_sha=baseline['target_sha'], release_managed=False, deploy_managed=True,
                           managed_environment=env('HOTFIX_ENVIRONMENT'), deploy_web=True, manifest_run_id=baseline['run_id'],

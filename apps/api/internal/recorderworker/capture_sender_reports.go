@@ -8,6 +8,8 @@ import (
 	"github.com/pion/rtcp"
 )
 
+// captureSenderReportTrack reads the pairs of wall and RTP time that show when
+// a sender's RTP clock stopped or was rewritten.
 type captureSenderReportTrack interface {
 	ReadRTCP() ([]rtcp.Packet, interceptor.Attributes, error)
 	SetRTCPReadDeadline(time.Time) error
@@ -17,10 +19,6 @@ type captureSenderReportTrack interface {
 // refinement for that track; an error event here would end the Capture
 // attempt, and the RTP reader already reports a dead track.
 func startCaptureSenderReports(ctx context.Context, mid string, track CaptureMediaTrack, deadline time.Duration, events chan<- captureRuntimeEvent) func() {
-	reader, ok := track.(captureSenderReportTrack)
-	if !ok {
-		return func() {}
-	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -30,10 +28,10 @@ func startCaptureSenderReports(ctx context.Context, mid string, track CaptureMed
 			}
 		}()
 		for ctx.Err() == nil {
-			if err := reader.SetRTCPReadDeadline(time.Now().Add(deadline)); err != nil {
+			if err := track.SetRTCPReadDeadline(time.Now().Add(deadline)); err != nil {
 				return
 			}
-			packets, _, err := reader.ReadRTCP()
+			packets, _, err := track.ReadRTCP()
 			if isCaptureReadTimeout(err) {
 				continue
 			}

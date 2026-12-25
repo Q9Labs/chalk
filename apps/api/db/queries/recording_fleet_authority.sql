@@ -1,5 +1,7 @@
 -- name: GetRecordingFleetDemand :one
-with reservation_demand as (
+with held as materialized (
+    select recording_id from recording_captures_held_colocated(sqlc.arg(colocated_grace_seconds)::integer) as captures(recording_id)
+), reservation_demand as (
     select
         count(*) filter (where starts_at is not null and starts_at > sqlc.arg(observed_at)::timestamptz)::integer as scheduled_prewarms,
         count(*) filter (where starts_at is null or starts_at <= sqlc.arg(observed_at)::timestamptz)::integer as held_starts,
@@ -11,7 +13,7 @@ with reservation_demand as (
     where state = 'reserved'
       and ends_at > sqlc.arg(observed_at)::timestamptz
       and coalesce(starts_at, created_at) <= sqlc.arg(observed_at)::timestamptz + interval '5 minutes'
-      and not (sqlc.arg(role)::text = 'capture' and recording_capture_held_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+      and not (sqlc.arg(role)::text = 'capture' and recording_id in (select held.recording_id from held))
 ),
 job_demand as (
     select
@@ -27,7 +29,13 @@ job_demand as (
           or state = 'leased'
           or available_at <= sqlc.arg(observed_at)::timestamptz
       )
-      and not (kind = 'capture' and recording_capture_held_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+      -- Past its reservation a capture that waits for a retry can only be finished, so it asks for no node before the stop.
+      and (kind <> 'capture' or state = 'leased' or exists (
+          select 1 from recording_pipelines pipeline
+          join recording_reservations reservation on reservation.id = pipeline.reservation_id
+          where pipeline.recording_id = recording_jobs.recording_id
+            and (pipeline.stop_requested_at is not null or reservation.ends_at > sqlc.arg(observed_at)::timestamptz)))
+      and not (kind = 'capture' and recording_id in (select held.recording_id from held))
 ),
 preparation_demand as (
     select count(*)::integer as count, max(preparation.updated_at) as revision
@@ -68,7 +76,7 @@ facts as (
         greatest(reservation_demand.reservation_revision, job_demand.job_revision) as revised_at
     from reservation_demand, job_demand
 ), target as (
-    select facts.*, least(preparation_demand.count, greatest(0, coalesce(nullif(sqlc.arg(recording_cap)::integer, 0), 10) - base_nodes))::integer as prepared_nodes,
+    select facts.*, least(preparation_demand.count, greatest(0, sqlc.arg(recording_cap)::integer - base_nodes))::integer as prepared_nodes,
         greatest(facts.revised_at, preparation_demand.revision) as target_revision
     from facts cross join preparation_demand
 )
@@ -263,7 +271,8 @@ returning provider_id, worker_id, role, boot_generation, ready, admission_open,
 
 -- name: AuthorizeRecordingFleetWorker :one
 -- The colocated switch gates new claims only (the claim queries below). A worker that is not
--- revoked keeps heartbeating and committing the leases it already holds.
+-- revoked keeps heartbeating and committing the leases it already holds. A process that names itself must be the one
+-- that is registered; one of an earlier release names none.
 select (exists (
     select 1 from recording_fleet_nodes node
     where node.environment = sqlc.arg(environment)
@@ -276,6 +285,7 @@ select (exists (
       and sqlc.arg(role)::text = 'capture'
       and colocated.worker_id = sqlc.arg(worker_id)
       and colocated.state = 'active'
+      and (sqlc.narg(process_id)::uuid is null or colocated.process_id = sqlc.narg(process_id))
 ))::boolean as authorized;
 
 -- name: AuthorizeRecordingFleetWorkerClaim :one
@@ -295,6 +305,7 @@ with worker as (
       and sqlc.arg(role)::text = 'capture'
       and colocated.worker_id = sqlc.arg(worker_id)
       and colocated.state = 'active'
+      and (sqlc.narg(process_id)::uuid is null or colocated.process_id = sqlc.narg(process_id))
 )
 select exists (
     select 1 from worker
@@ -340,7 +351,8 @@ with fleet as (
 ), colocated as (
     select (sqlc.arg(role)::text = 'capture' and sqlc.arg(colocated_enabled)::boolean and state = 'active' and ready and admission_open
         and ready_capacity > 0 and observed_at > clock_timestamp() - interval '2 minutes'
-        and observed_at <= clock_timestamp()) as authorized
+        and observed_at <= clock_timestamp()
+        and (sqlc.narg(process_id)::uuid is null or process_id = sqlc.narg(process_id))) as authorized
     from recording_colocated_capture_workers
     where worker_id::text = sqlc.arg(lease_owner)::text
     for share
@@ -384,6 +396,7 @@ where environment = sqlc.arg(environment)
   and sqlc.arg(role)::text = 'capture'
   and worker_id = sqlc.arg(worker_id)
   and state = 'active'
+  and (sqlc.narg(process_id)::uuid is null or process_id = sqlc.narg(process_id))
 returning ('sfu:' || sfu_node)::text as provider_id, worker_id, 'capture'::text as role, 1::bigint as boot_generation,
     ready, admission_open, ready_capacity, observed_at, sfu_node as node_name,
     (select id from recording_jobs where lease_owner = recording_colocated_capture_workers.worker_id::text and state = 'leased' and lease_expires_at > now() limit 1) as current_job_id;

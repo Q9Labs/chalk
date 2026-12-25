@@ -12,9 +12,8 @@ import (
 // is only ever evicted for a Participant that has no live session.
 const defaultFenceLimit = 1 << 14
 
-// defaultClosedCreateLimit bounds the create records kept after their session closed. A delayed
-// retry of a create then still returns the closed connection ID instead of a second session.
-const defaultClosedCreateLimit = 1 << 12
+// defaultReplayLimit bounds the create records kept only for a delayed retry (see keepForReplay).
+const defaultReplayLimit = 1 << 12
 
 type createRecord struct {
 	digest [sha256.Size]byte
@@ -32,27 +31,28 @@ func scopeDigest(scope protocol.Scope, kind *SessionKind) [sha256.Size]byte {
 // Create makes the session of the given kind, or returns the session the same operation ID
 // already created. A newer generation fences the older session. allocation is the generation the
 // caller was issued under, or nil: one below the Episode's retirement floor (see RetireEpisode) is
-// stale.
+// stale. reuseUnused lets a create return the Participant's live session at the same generation when
+// no browser has used it yet, instead of replacing it.
 //
 // A ParticipantSession is a Participant's connection. A CaptureSession is a receive-only
 // connection for a recording or transcription: Scope.ParticipantID names the capture,
 // Scope.Generation is its capture epoch, a newer epoch replaces the older session, an older epoch
 // is refused, and it holds no Participant slot.
-func (n *Node) Create(operationID string, scope protocol.Scope, kind *SessionKind, allocation *int64) (protocol.CreateSessionResponse, error) {
+func (n *Node) Create(operationID string, scope protocol.Scope, kind *SessionKind, allocation *int64, reuseUnused bool) (protocol.CreateSessionResponse, error) {
 	if err := checkIdentifier("operationId", operationID); err != nil {
 		return protocol.CreateSessionResponse{}, err
 	}
 	if err := ValidateScope(scope); err != nil {
 		return protocol.CreateSessionResponse{}, err
 	}
-	response, fenced, err := n.register(operationID, scope, kind, allocation)
+	response, fenced, err := n.register(operationID, scope, kind, allocation, reuseUnused)
 	if fenced != nil {
 		fenced.CloseFor(CloseReplaced)
 	}
 	return response, err
 }
 
-func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionKind, allocation *int64) (protocol.CreateSessionResponse, *Session, error) {
+func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionKind, allocation *int64, reuseUnused bool) (protocol.CreateSessionResponse, *Session, error) {
 	digest := scopeDigest(scope, kind)
 	key := kind.key(scope)
 	n.mu.Lock()
@@ -77,15 +77,13 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 		}
 		return n.responseFor(record.id), nil, nil
 	}
-	// The fence outlives the session, so a delayed create from an older generation stays refused
-	// after the newer session closes.
-	if known, _ := n.fences.Get(key); scope.Generation < known {
+	if n.staleCreate(key, scope, kind) {
 		return protocol.CreateSessionResponse{}, nil, ErrStaleGeneration
 	}
-	// The per-Participant fence cannot know a Participant that never ran on this node, so the
-	// Episode's hold fences the first rejoin: an older generation than the reserve's is stale.
-	if held := n.holdOf(episodeOf(scope)); kind.participant && held != nil && scope.Generation < held.generation {
-		return protocol.CreateSessionResponse{}, nil, ErrStaleGeneration
+	if live := n.participants[key]; reuseUnused && live.handAgain(scope, allocation) {
+		n.creates[operationID] = createRecord{digest: digest, id: live.id}
+		n.keepForReplay(operationID)
+		return n.responseFor(live.id), nil, nil
 	}
 	evict, err := n.fenceVictim(key)
 	if err != nil {
@@ -93,7 +91,7 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 	}
 	// A create with a new operation ID replaces the Participant's live session, also at the
 	// same generation: the API replaces a media connection that way, and its database has
-	// already superseded the old connection ID.
+	// already superseded the old connection ID. An unused session was offered above.
 	fenced := n.participants[key]
 	if n.sessionSlots(scope, kind, fenced) > n.cfg.MaxSessions {
 		return protocol.CreateSessionResponse{}, nil, n.refuseFor(scope, RefusedSessions, ErrCapacityExceeded)
@@ -119,6 +117,29 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 	n.creates[operationID] = createRecord{digest: digest, id: session.id}
 	n.settleHold(episodeOf(scope), fenced)
 	return n.responseFor(session.id), fenced, nil
+}
+
+// keepForReplay keeps the record of a create whose session closed, or that was given a session
+// another create made, and forgets the oldest such record past the limit. A delayed retry of the
+// create then returns the same connection ID instead of making a second session. The caller holds n.mu.
+func (n *Node) keepForReplay(operationID string) {
+	if forgotten, _, forgot := n.replayCreates.Remember(operationID, struct{}{}); forgot {
+		delete(n.creates, forgotten)
+	}
+}
+
+// staleCreate reports whether the create comes from an older generation than the node knows for the
+// Participant. The caller holds n.mu.
+func (n *Node) staleCreate(key participantKey, scope protocol.Scope, kind *SessionKind) bool {
+	// The fence outlives the session, so a delayed create from an older generation stays refused
+	// after the newer session closes.
+	if known, _ := n.fences.Get(key); scope.Generation < known {
+		return true
+	}
+	// The per-Participant fence cannot know a Participant that never ran on this node, so the
+	// Episode's hold fences the first rejoin: an older generation than the reserve's is stale.
+	held := n.holdOf(episodeOf(scope))
+	return kind.participant && held != nil && scope.Generation < held.generation
 }
 
 // hostsEpisode reports whether a live Participant session belongs to the Episode. A capture does
@@ -151,7 +172,7 @@ func (n *Node) raiseFence(key participantKey, generation int64) {
 }
 
 func (n *Node) responseFor(id string) protocol.CreateSessionResponse {
-	return protocol.CreateSessionResponse{ConnectionID: id, NodeIncarnation: n.incarnation}
+	return protocol.CreateSessionResponse{ConnectionID: id, NodeIncarnation: n.incarnation, HandsOutUnused: true}
 }
 
 // claimScreen reserves the Episode's one screen share for the session. It returns a track error

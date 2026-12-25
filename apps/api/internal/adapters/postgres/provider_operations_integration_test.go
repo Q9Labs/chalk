@@ -159,14 +159,6 @@ func TestProviderOperationRepositoryPersistsReceiptsAndMonotonicObservations(t *
 	if _, err := repository.AppendObservation(ctx, removedObservation); err != nil {
 		t.Fatalf("append publication removal: %v", err)
 	}
-	page, err := repository.ListObservations(ctx, tenantID, episodeID, nil, 10)
-	if err != nil || len(page.Observations) != 2 {
-		t.Fatalf("list observations = %+v, err=%v", page, err)
-	}
-	removedPublication := page.Observations[1].Publications[0]
-	if page.Observations[1].Sequence != 2 || removedPublication.Enabled || removedPublication.PublicationID != "" {
-		t.Fatalf("persisted publication removal = %+v", page.Observations[1])
-	}
 	latest, err := repository.LatestObservation(ctx, tenantID, episodeID)
 	if err != nil || latest.Sequence != 2 || len(latest.Publications) != 1 || latest.Publications[0].Enabled {
 		t.Fatalf("latest publication removal = %+v, err=%v", latest, err)

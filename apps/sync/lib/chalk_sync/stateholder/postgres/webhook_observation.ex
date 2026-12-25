@@ -35,6 +35,10 @@ defmodule ChalkSync.Stateholder.Postgres.WebhookObservation do
     }
   end
 
+  # These reads only write a log line, while the person who asked for the work waits. DBConnection would run a timed-out
+  # read up to 3 more times and hold that person for 4 s.
+  @one_try [timeout: 1_000, checkout_retries: 0]
+
   def external_operation(
         episode,
         external_operation_id,
@@ -123,7 +127,7 @@ defmodule ChalkSync.Stateholder.Postgres.WebhookObservation do
                  Scope.uuid(episode.episode_id),
                  Scope.uuid(external_operation_id)
                ],
-               timeout: 1_000
+               @one_try
              ) do
           {:ok, %{rows: [[end_reason, journey_id, trace_id, span_id]]}}
           when is_binary(end_reason) ->
@@ -156,7 +160,7 @@ defmodule ChalkSync.Stateholder.Postgres.WebhookObservation do
                Database.alternate_connection(episode),
                WebhookSQL.production_summary(),
                [Scope.uuid(episode.tenant_id), transition_key, departure_prefix],
-               timeout: 1_000
+               @one_try
              ) do
           {:ok, %{rows: rows}} ->
             Enum.each(rows, &emit_webhook_observation(&1, transition))

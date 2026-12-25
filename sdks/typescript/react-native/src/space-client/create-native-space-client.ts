@@ -18,7 +18,7 @@ import {
   type ReactNativeWebSocketConstructor,
   type ReactNativeAsyncStorage,
 } from "@q9labsai/chalk-client";
-import { apiUrls, createSpaceClientForPlatform, DEFAULT_API_BASE_URL, defaultSyncUrl, type SpaceClientPlatform } from "@q9labsai/chalk-client/effect";
+import { apiUrls, bindConnectionMediaClient, createSpaceClientForPlatform, DEFAULT_API_BASE_URL, defaultSyncUrl, type SpaceClientPlatform } from "@q9labsai/chalk-client/effect";
 import type { SpaceClient } from "@q9labsai/chalk-client";
 import { RTCPeerConnection, mediaDevices } from "@cloudflare/react-native-webrtc";
 import { AppState, Platform } from "react-native";
@@ -178,25 +178,9 @@ function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: 
   });
   return createSFUConnectionMediaClient(client);
 }
-/** The mute path needs `setLocalSourceIntent` and `closeForcedLocalPublication`: without them every mute takes the forced-close path and fails on the bundled transport. */
+/** Bound as in the browser, so a call the web client makes on its media client, or a notice from Sync, reaches the phone's too. */
 export function createSFUConnectionMediaClient(client: SFUClient): NativeMediaClient {
-  return {
-    prepareLocalPublicationTarget: client.prepareLocalPublicationTarget.bind(client),
-    setLocalPublicationTarget: client.setLocalPublicationTarget.bind(client),
-    cancelPreparedLocalPublicationTarget: client.cancelPreparedLocalPublicationTarget.bind(client),
-    pauseLocalCapture: client.pauseLocalCapture.bind(client),
-    setLocalSourceIntent: client.setLocalSourceIntent.bind(client),
-    closeForcedLocalPublication: client.closeForcedLocalPublication.bind(client),
-    observeLocalPublications: client.observeLocalPublications.bind(client),
-    observeRemotePublications: client.observeRemotePublications.bind(client),
-    start: client.start.bind(client),
-    stop: client.stop.bind(client),
-    restart: (input) => client.restart("provider" in input ? mediaBootstrap(input) : input),
-    prepareLocalTrack: client.prepareLocalTrack.bind(client),
-    clearPreparedLocalTrack: client.clearPreparedLocalTrack.bind(client),
-    getSnapshot: client.getSnapshot.bind(client),
-    subscribe: client.subscribe.bind(client),
-  };
+  return bindConnectionMediaClient(client, (input) => client.restart("provider" in input ? mediaBootstrap(input) : input));
 }
 function createSyncClient(syncURL: string, input: SyncFactoryInput, lifecycle: ReturnType<typeof createReactNativeSyncLifecycle>, webSocket: ReturnType<typeof createReactNativeWebSocketFactory>, storage: ReactNativeAsyncStorage | undefined, dialTimeoutMs: number) {
   const subject = input.access.subject;

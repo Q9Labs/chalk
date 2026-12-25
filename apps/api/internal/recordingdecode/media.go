@@ -15,7 +15,13 @@ import (
 )
 
 func decodeSource(ctx context.Context, runner CommandRunner, ffmpegPath, workspace, mediaDirectory string, state *sourceState, durationMS int64, videoPassthrough bool) (Source, []Discontinuity, error) {
-	switch strings.ToLower(state.track.Codec) {
+	codec := strings.ToLower(state.track.Codec)
+	if codec != "opus" {
+		if err := keepPictureOrder(ctx, state, codec == "vp8", durationMS); err != nil {
+			return Source{}, nil, err
+		}
+	}
+	switch codec {
 	case "opus":
 		return decodeOpusSource(ctx, runner, ffmpegPath, workspace, mediaDirectory, state, durationMS)
 	case "vp8":

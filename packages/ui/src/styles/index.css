@@ -1054,6 +1054,27 @@
   cursor: not-allowed;
   transform: none;
 }
+.chalk-icon-button[aria-disabled="true"] {
+  cursor: default;
+  transform: none;
+}
+/* A dock button that also says what it is doing. The words need room beside Chat; in a narrower call its tooltip says them. */
+.chalk-icon-button > .chalk-icon-button-words {
+  display: none;
+}
+@container chalk-call (min-width: 800px) {
+  .chalk-icon-button:has(> .chalk-icon-button-words) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: auto;
+    padding-inline: var(--space-3) var(--space-4);
+    border-radius: var(--corner-pill);
+  }
+  .chalk-icon-button > .chalk-icon-button-words {
+    display: inline;
+  }
+}
 .chalk-icon-button svg {
   width: 20px;
   height: 20px;

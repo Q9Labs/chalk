@@ -10,13 +10,13 @@ import (
 // ready always answers with the node's state. A draining node answers 503 with the same body, so a
 // caller that only checks the status, such as the previous API release, still stops placing on it.
 func (s *Server) ready(w http.ResponseWriter, _ *http.Request) error {
-	load := s.node.PacketLoad()
+	load, sessions := s.node.PacketLoad(), s.node.SessionLoad()
 	state := s.node.DrainState()
 	status := http.StatusOK
 	if state.Draining {
 		status = http.StatusServiceUnavailable
 	}
-	writeJSON(w, status, protocol.ReadyResponse{Protocol: protocol.WireProtocol, Revision: s.cfg.Telemetry.Version, NodeIncarnation: s.node.Incarnation(), Sessions: s.node.SessionCount(), PacketBudget: load.Budget, ReservedPackets: load.Reserved, AdmitPackets: load.Admit, ActualPackets: load.Actual, NewEpisodePackets: s.node.NewEpisodePackets(), EpisodePackets: s.node.EpisodePackets(), Host: s.node.Host(), SessionKinds: s.node.SessionKinds(), DrainIfMatch: true, LogsExport: s.logsExport.Load(), DrainState: state})
+	writeJSON(w, status, protocol.ReadyResponse{Protocol: protocol.WireProtocol, Revision: s.cfg.Telemetry.Version, NodeIncarnation: s.node.Incarnation(), Sessions: sessions.Live, HeldSessions: sessions.Held, MaxSessions: sessions.Max, PacketBudget: load.Budget, ReservedPackets: load.Reserved, AdmitPackets: load.Admit, ActualPackets: load.Actual, NewEpisodePackets: s.node.NewEpisodePackets(), EpisodePackets: s.node.EpisodePackets(), Host: s.node.Host(), SessionKinds: s.node.SessionKinds(), DrainIfMatch: true, LogsExport: s.logsExport.Load(), DrainState: state})
 	return nil
 }
 

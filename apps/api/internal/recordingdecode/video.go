@@ -59,7 +59,6 @@ func decodeH264Source(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	quality := vp8Quality{}
 	var previousSequence uint64
 	var previousSSRC uint32
-	var previousTimestamp uint32
 	var started bool
 	var waitingForKeyFrame = true
 	var lossStart uint64
@@ -86,9 +85,6 @@ func decodeH264Source(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		if err := validateMediaTimestamp(packet.Timestamp, videoClockRate, durationMS); err != nil {
 			return err
 		}
-		if started && packet.Timestamp < previousTimestamp {
-			return fmt.Errorf("%w: H264 timestamp regressed", ErrDecode)
-		}
 		lost := started && (packet.ExtendedSequenceNumber != previousSequence+1 || packet.SSRC != previousSSRC)
 		if lost {
 			if err := closeSegment(); err != nil {
@@ -106,7 +102,7 @@ func decodeH264Source(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 				if started && packet.Marker {
 					quality.drop(packet.Timestamp)
 				}
-				previousSequence, previousSSRC, previousTimestamp = packet.ExtendedSequenceNumber, packet.SSRC, packet.Timestamp
+				previousSequence, previousSSRC = packet.ExtendedSequenceNumber, packet.SSRC
 				started = true
 				return nil
 			}
@@ -140,7 +136,7 @@ func decodeH264Source(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 			frameInputBytes = 0
 			frameTimestamps = append(frameTimestamps, uint64(packet.Timestamp))
 		}
-		previousSequence, previousSSRC, previousTimestamp = packet.ExtendedSequenceNumber, packet.SSRC, packet.Timestamp
+		previousSequence, previousSSRC = packet.ExtendedSequenceNumber, packet.SSRC
 		started = true
 		return nil
 	})
@@ -184,7 +180,8 @@ func decodeH264Source(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	}
 	startMS, endMS := ticksToMillisecondsFloor(startTicks, videoClockRate), ticksToMillisecondsCeil(endTicks, videoClockRate)
 	if endMS <= startMS {
-		return Source{}, nil, fmt.Errorf("%w: H264 interval is empty", ErrDecode)
+		quality.result(state, nil, durationMS, nil)
+		return Source{}, nil, nil
 	}
 	relativePath := filepath.Join("media", state.presentation.SourceID+".mp4")
 	outputPath := filepath.Join(mediaDirectory, state.presentation.SourceID+".mp4")
@@ -237,7 +234,7 @@ func nominalFrameTicks(timestamps []uint64) uint64 {
 	selectedCount := 0
 	for index := 1; index < len(timestamps); index++ {
 		delta := timestamps[index] - timestamps[index-1]
-		if delta == 0 || delta > videoClockRate {
+		if delta <= heldPictureTicks || delta > videoClockRate {
 			continue
 		}
 		counts[delta]++

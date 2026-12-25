@@ -3,6 +3,7 @@ defmodule ChalkSync.Transport.Socket.Presenting do
 
   alias ChalkSync.Observability
   alias ChalkSync.Presenting.{Availability, Fanout, Protocol, Repository}
+  alias ChalkSync.Transport.Socket.Agents
   alias ChalkSync.Transport.Socket.Frames
 
   # Changes arrive by NOTIFY (Fanout), which also re-reads every socket whenever LISTEN reconnects, and
@@ -49,6 +50,15 @@ defmodule ChalkSync.Transport.Socket.Presenting do
 
   def changed(%{phase: :live, presenting: true} = state), do: refresh(state, false)
   def changed(state), do: {:ok, state}
+
+  @doc "Reads again what an earlier read failed to show; the slow poll would leave the Stage behind for 30 seconds."
+  def retry(state) do
+    {forced?, state} = Map.pop(state, :presenting_retry, false)
+
+    if match?(%{phase: :live, presenting: true}, state),
+      do: refresh(state, forced?),
+      else: {:ok, state}
+  end
 
   def leave(%{identity: identity}) when is_map(identity), do: Fanout.leave(identity.episode)
   def leave(_state), do: :ok
@@ -106,9 +116,22 @@ defmodule ChalkSync.Transport.Socket.Presenting do
 
   defp refresh_enabled(state, forced?) do
     case Repository.read(state.identity) do
-      {:ok, current} -> push_refresh(state, wire_state(current), forced?)
-      _failure -> {:ok, state}
+      {:ok, current} ->
+        push_refresh(Map.delete(state, :presenting_failures), wire_state(current), forced?)
+
+      _failure ->
+        {:ok, read_again(state, forced?)}
     end
+  end
+
+  # One try waits at a time, and it still owes the full state when any failed read did.
+  defp read_again(%{presenting_retry: owed?} = state, forced?),
+    do: %{state | presenting_retry: owed? or forced?}
+
+  defp read_again(state, forced?) do
+    failures = Map.get(state, :presenting_failures, 0) + 1
+    Process.send_after(self(), :presenting_retry, Agents.retry_delay(failures))
+    Map.merge(state, %{presenting_retry: forced?, presenting_failures: failures})
   end
 
   defp push_refresh(state, wire, forced?) do

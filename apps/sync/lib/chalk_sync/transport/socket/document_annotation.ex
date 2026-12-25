@@ -13,6 +13,7 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
   alias ChalkSync.DocumentAnnotation.Repository
   alias ChalkSync.ScreenAnnotation.{Layer, Presence}
   alias ChalkSync.Transport.Socket.AnnotationProjection
+  alias ChalkSync.Transport.Socket.Evidence
   alias ChalkSync.Transport.Socket.Frames
 
   @limits Schema.limits()
@@ -92,6 +93,8 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
     :telemetry.execute([:chalk, :sync, :document_annotation, :command], %{count: 1}, %{
       outcome: response["kind"]
     })
+
+    state = Evidence.annotation_receipt(state, "document", frame, response)
 
     AnnotationProjection.push(state, [receipt_frame(frame["operation_id"], response)])
   end
@@ -176,14 +179,14 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
         }
 
         case Presence.confirm(epoch, witness, presence()) do
-          :ok ->
-            frames = frames(previous, witness, layer, actor, now, forced?)
-            AnnotationProjection.push(%{state | document_annotation_witness: witness}, frames)
-
           # An invalidation raced this read; its wake-up refreshes again. The expired
           # witness stops presence but keeps what this socket last sent to compare against.
           :stale ->
             {:ok, %{state | document_annotation_witness: previous && %{previous | until: 0}}}
+
+          _confirmed ->
+            frames = frames(previous, witness, layer, actor, now, forced?)
+            AnnotationProjection.push(%{state | document_annotation_witness: witness}, frames)
         end
 
       _absent_or_failed ->
@@ -247,8 +250,10 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
 
   defp disabled(state, frame \\ nil)
 
-  defp disabled(%{document_annotation_withdrawn: true} = state, frame),
-    do: AnnotationProjection.push(state, disabled_receipt(frame))
+  defp disabled(%{document_annotation_withdrawn: true} = state, frame) do
+    {state, receipt} = disabled_receipt(state, frame)
+    AnnotationProjection.push(state, receipt)
+  end
 
   defp disabled(state, frame) do
     Presence.leave(presence())
@@ -262,13 +267,20 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
       |> Map.put(:document_annotation_withdrawn, true)
       |> Map.put(:document_annotation_witness, nil)
 
-    AnnotationProjection.push(next, [withdrawal | disabled_receipt(frame)])
+    {next, receipt} = disabled_receipt(next, frame)
+    AnnotationProjection.push(next, [withdrawal | receipt])
   end
 
-  defp disabled_receipt(%{"type" => "document_annotation_command", "operation_id" => id}),
-    do: [receipt_frame(id, receipt({:error, "not_active"}))]
+  defp disabled_receipt(
+         state,
+         %{"type" => "document_annotation_command", "operation_id" => id} = frame
+       ) do
+    response = receipt({:error, "not_active"})
+    state = Evidence.annotation_receipt(state, "document", frame, response)
+    {state, [receipt_frame(id, response)]}
+  end
 
-  defp disabled_receipt(_frame), do: []
+  defp disabled_receipt(state, _frame), do: {state, []}
 
   defp matching?(
          %{layer: layer, fence: fence, until: until},

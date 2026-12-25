@@ -52,12 +52,17 @@ defmodule ChalkSync.WhiteboardV1.SocketCase.Repository do
   def snapshot(_identity) do
     Process.get(:whiteboard_snapshot_failure) ||
       {:ok,
-       %{
-         scene_id: "10000000-0000-4000-8000-000000000001",
-         revision: 4,
-         elements: Process.get(:whiteboard_snapshot_elements, []),
-         app_state: nil
-       }}
+       Map.merge(
+         %{
+           scene_id: "10000000-0000-4000-8000-000000000001",
+           revision: 4,
+           elements: Process.get(:whiteboard_snapshot_elements, []),
+           app_state: nil,
+           is_presenting: false,
+           presenter_id: nil
+         },
+         Process.get(:whiteboard_snapshot_scene, %{})
+       )}
   end
 
   def draw_access(_identity) do

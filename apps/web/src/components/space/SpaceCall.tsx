@@ -14,6 +14,7 @@ import type { EndedCall, ExitPhase } from "./entrance-machine";
 
 // The call UI and media stack, which SpacePage loads only once the participant asks to join.
 export { ReportProblemDialog, reportDiagnostics, StatusSurface, statusFailure } from "@q9labsai/chalk-react";
+export { HomeCountdown } from "./HomeCountdown";
 
 export function LocalSpace({
   admission,
@@ -57,6 +58,7 @@ export function LocalSpace({
   const pendingRelease = useRef<ReturnType<typeof globalThis.setTimeout> | undefined>(undefined);
   const intentionallyLeft = useRef(false);
   const endObserved = useRef(false);
+  const entered = useRef(false);
   const releaseFromLifecycle = useCallback(
     (phase: ExitPhase, failure?: ClientFailure | null) => {
       if (endObserved.current) return;
@@ -75,6 +77,7 @@ export function LocalSpace({
         offerSignUp,
         tenantId,
         callName: spaceName,
+        entered: entered.current,
         endReason: client.getSnapshot().connection.episodeEndReason,
         reportProblem: problemReporter({ baseURL: credential.apiBaseURL, tenantId, mediaProof: () => terminalProof, connection: () => ({ status: phase, lastError: failure ?? null }), telemetry: client.telemetry }),
         reportExpiresAt: session.mediaExpiresAt(),
@@ -95,10 +98,11 @@ export function LocalSpace({
     return () => {
       pendingRelease.current = globalThis.setTimeout(() => {
         pendingRelease.current = undefined;
-        void release().catch(() => undefined);
+        // Once the call ended, its arrival is the page's to give back, or to keep for a visitor who only lost the network.
+        void (endObserved.current ? client.close() : release()).catch(() => undefined);
       }, 0);
     };
-  }, [release]);
+  }, [client, release]);
   useEffect(() => {
     const releaseOnPageHide = (event: PageTransitionEvent) => {
       if (event.persisted || intentionallyLeft.current) return;
@@ -153,6 +157,7 @@ export function LocalSpace({
             releaseFromLifecycle(sessionExit(client.getSnapshot().connection) ?? "left");
           }}
           onJoined={() => {
+            entered.current = true;
             intentionallyLeft.current = false;
           }}
           onHome={() => {

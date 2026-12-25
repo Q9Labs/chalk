@@ -50,6 +50,7 @@ type Session struct {
 	retired      map[string]bool          // MIDs of closed publications, never published again
 	pending      *pendingOffer
 	connectTimer *time.Timer
+	handed       handOut
 
 	// transport paces and estimates everything this session receives.
 	transport *transport

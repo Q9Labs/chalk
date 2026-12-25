@@ -120,3 +120,14 @@ it.each([
   expect(h.transport.closeInputs.at(-1)).toMatchObject({ connectionId, force: true, sessionDescription: undefined });
   expect(h.client.getSnapshot().localTracks.find((track) => track.source === other)).toMatchObject({ enabled: true });
 });
+
+it("reports a stop whose answer the browser refuses on a connection that is still open", async () => {
+  const errors: unknown[] = [];
+  const h = createHarness({ onError: (error) => errors.push(error) });
+  await h.client.start(fakeStream(new FakeTrack("microphone", "audio")));
+  await startScreen(h);
+  const refused = new DOMException("The answer does not fit", "InvalidAccessError");
+  vi.spyOn(h.peers[0]!, "setRemoteDescription").mockRejectedValue(refused);
+  await expect(h.client.setLocalPublicationTarget({ operationId: "screen-stop", participantId: "participant-1", source: "screen", enabled: false })).resolves.toMatchObject({ outcome: "retryable_failure" });
+  expect(errors).toContain(refused);
+});

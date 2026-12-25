@@ -24,7 +24,26 @@ hint, so changing it never moves a live Episode.
 The API reads the caller's country from Cloudflare's `CF-IPCountry` header on the
 routes a guest's own device calls (public Space create, arrival, arrival status
 and access refresh). A Tenant's server calls `createEpisode` from wherever it is
-hosted, so those Episodes carry no country.
+hosted, so the edge's country is never used there. Instead the server can pass an
+optional `country` in the request body (`country` on `episodes.create` in the
+TypeScript server SDK) naming where the class's people are, so a booked class for
+students in Saudi Arabia starts in `fra1` straight away. Only a Tenant API key or
+service principal can set it; a browser session's `country` is ignored, so a
+person cannot pick their own node.
+
+The hint takes an ISO 3166-1 alpha-2 code (`SA`, `GB`, `AE`, `PK`), an alpha-3
+code (`SAU`, `GBR`), an English name (`Saudi Arabia`, `United Kingdom`), or the
+short forms `KSA`, `UAE`, `UK` and `USA`, in any case and spacing. An empty value,
+`XX` and `T1` mean no country. Any other value never fails the call: the Episode
+is placed as if no country were given, and the API logs
+`chalk_sfu.country_hint_unrecognized` with `tenant_id`, `space_id` and the first 32
+ASCII characters of the hint, so a Tenant sending bad values shows up in Axiom:
+
+```apl
+['chalk-api-prod']
+| where ['attributes.event'] == 'chalk_sfu.country_hint_unrecognized'
+| summarize count() by tenant=tostring(['attributes.tenant_id']), hint=tostring(['attributes.country_hint'])
+```
 
 `nearestRegions` in
 [`apps/api/internal/adapters/chalksfu/region_preference.go`](../../apps/api/internal/adapters/chalksfu/region_preference.go)

@@ -1,5 +1,6 @@
 import type { ScreenShareCapture, ScreenShareOptions } from "@q9labsai/chalk-client";
-import React, { lazy, Suspense } from "react";
+import React, { Suspense } from "react";
+import { lazyOrNotice, RefreshPage } from "../../internal/lazy-or-notice";
 import { cn } from "../../utils/cn";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import type { SpaceViewWhiteboard } from "../space-view/SpaceView";
@@ -17,23 +18,18 @@ function BoardOpening() {
   );
 }
 
-/** Shown when the board chunk cannot be fetched, so a bad connection does not take the call view down with it. */
-function BoardUnavailable() {
-  return (
-    <div role="alert" className="grid h-full place-content-center rounded-[inherit] bg-[var(--chalk-surface)] px-6 text-center text-sm text-[var(--chalk-muted-text)]">
-      The board could not load. Check your connection and rejoin to try again.
-    </div>
-  );
-}
-
-const Board = lazy(() =>
-  import("../board/Board").then(
-    (module) => ({ default: module.Board }),
-    () => ({ default: BoardUnavailable }),
-  ),
+const contentUnavailable = (content: string) => () => (
+  <div role="alert" className="grid h-full place-content-center justify-items-center gap-3 rounded-[inherit] bg-[var(--chalk-surface)] px-6 text-center text-sm text-[var(--chalk-muted-text)]">
+    The {content} could not load. Check your connection, then refresh the page.
+    <RefreshPage />
+  </div>
 );
 
-const DocumentView = lazy(() => import("./DocumentView").then((module) => ({ default: module.DocumentView })));
+export const lazyBoard = (load: () => Promise<Pick<typeof import("../board/Board"), "Board">>) => lazyOrNotice(() => load().then((module) => module.Board), contentUnavailable("board"));
+export const lazyDocumentView = (load: () => Promise<Pick<typeof import("./DocumentView"), "DocumentView">>) => lazyOrNotice(() => load().then((module) => module.DocumentView), contentUnavailable("file"));
+
+const Board = lazyBoard(() => import("../board/Board"));
+const DocumentView = lazyDocumentView(() => import("./DocumentView"));
 
 type DocumentContentItem = Extract<ContentItem, { readonly kind: "document" }>;
 type ScreenShareContentItem = Extract<ContentItem, { readonly kind: "screen-share" }>;

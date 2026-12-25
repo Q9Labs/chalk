@@ -186,10 +186,11 @@ func (s *captureTapStream) forward(pub *publication, layer *ingressLayer, packet
 	media := &protocol.CaptureTapMedia{
 		TapID: registration.tapID, StreamID: s.streamID,
 		ExtendedSequence: packet.extSeq, Timestamp: packet.timestamp, SSRC: layer.ssrc,
-		ArrivalUnixNano: epoch.Add(time.Duration(packet.arrival)).UnixNano(),
+		// Against the wall now, not at the node's start: the recorder compares it with its own clock.
+		ArrivalUnixNano: time.Now().Add(time.Duration(packet.arrival - monotonic())).UnixNano(),
 		PayloadType:     header.PayloadType, Payload: packet.payload,
 	}
-	if s.follow != nil && !s.follow.route(pub, layer, packet, media) {
+	if !s.follow.route(pub, layer, packet, media) {
 		return
 	}
 	if packet.red {
@@ -235,10 +236,7 @@ func (s *captureTapStream) begin(pub *publication) bool {
 	}
 	s.dropped.Store(0)
 	s.live = pub
-	s.follow = nil
-	if pub.video() && s.selector.Layer == protocol.CaptureTapLayerAuto {
-		s.follow = &captureTapFollow{ssrc: ssrc}
-	}
+	s.follow = &captureTapFollow{auto: pub.video() && s.selector.Layer == protocol.CaptureTapLayerAuto, resumes: pub.resumes.Load(), ssrc: ssrc}
 	return true
 }
 

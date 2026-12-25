@@ -1,4 +1,5 @@
 export type AudioPlaybackSlice = {
+  /** The browser refuses to play somebody's audio. A silenced chime alone never counts. */
   readonly blocked: boolean;
 };
 
@@ -33,18 +34,27 @@ type AudioPlaybackOptions = {
 
 const UNBLOCKED: AudioPlaybackSlice = Object.freeze({ blocked: false });
 /** Events that count as the person's activation for autoplay. A touch activates on its pointerup, not its pointerdown. */
-const GESTURES = ["pointerdown", "pointerup", "keydown"] as const;
+const GESTURES = ["pointerdown", "pointerup", "click", "keydown"] as const;
+/** How long a tap's click may take to follow its pointer event. A press that ends without a click waits this long. */
+const CLICK_WAIT_MS = 500;
 
 /**
  * Browser output evidence for the call's audio elements and AudioContexts.
  * While the browser blocks playback, the person's next tap, click or key anywhere on the page resumes it, as the toast button does.
+ *
+ * Sound can come back between a tap's pointer events and its click. A host that takes its "sound is off" button away at that moment
+ * lets the click land on whatever lies underneath, so `blocked` stays true until the click is over.
  */
 export class AudioPlayback {
   readonly #options: AudioPlaybackOptions;
   readonly #elements = new Map<PlaybackElement, ElementEntry>();
   readonly #contexts = new Set<ContextEntry>();
   #snapshot: AudioPlaybackSlice = UNBLOCKED;
-  readonly #onGesture = () => void this.resume();
+  #tap: ReturnType<typeof setTimeout> | undefined;
+  readonly #onGesture = (event: Event) => {
+    if (event.type !== "keydown") this.#holdForTap(event.type === "click" ? 0 : CLICK_WAIT_MS);
+    void this.resume();
+  };
 
   constructor(options: AudioPlaybackOptions) {
     this.#options = options;
@@ -134,7 +144,7 @@ export class AudioPlayback {
     for (const entry of this.#contexts) entry.context.removeEventListener("statechange", entry.onStateChange);
     this.#elements.clear();
     this.#contexts.clear();
-    this.#publish();
+    this.#endTap();
   }
 
   #reportElementResult(element: PlaybackElement, entry: ElementEntry, result: unknown): void {
@@ -146,11 +156,23 @@ export class AudioPlayback {
     this.#publish();
   }
 
+  #holdForTap(ms: number): void {
+    clearTimeout(this.#tap);
+    this.#tap = setTimeout(() => this.#endTap(), ms);
+  }
+
+  #endTap(): void {
+    clearTimeout(this.#tap);
+    this.#tap = undefined;
+    this.#publish();
+  }
+
   #publish(): void {
-    const blocked = [...this.#elements.values()].some((entry) => entry.blocked) || [...this.#contexts].some((entry) => entry.blocked);
+    const voices = [...this.#elements.values()].some((entry) => entry.blocked);
+    this.#watchGestures(voices || this.#tap !== undefined || [...this.#contexts].some((entry) => entry.blocked));
+    const blocked = voices || (this.#snapshot.blocked && this.#tap !== undefined);
     if (blocked === this.#snapshot.blocked) return;
     this.#snapshot = Object.freeze({ blocked });
-    this.#watchGestures(blocked);
     this.#options.changed();
   }
 

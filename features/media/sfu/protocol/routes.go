@@ -33,6 +33,16 @@ const (
 	ActionRemove      = "remove"
 )
 
+const (
+	// HeaderReuseUnused is "true" on a create that may return the Participant's session at the same
+	// generation when no browser has used it, instead of replacing it. It is a header and not a body
+	// field because a node refuses a body field it does not know, and the API is deployed first.
+	HeaderReuseUnused = "Chalk-Reuse-Unused"
+	// HeaderHandOut names the credential a browser's request came with. When a session was given to
+	// two requests for one seat, the first of them to use it keeps it and the other reads it as gone.
+	HeaderHandOut = "Chalk-Hand-Out"
+)
+
 // SessionConnectionWildcard names the connection ID in a server's route pattern.
 const SessionConnectionWildcard = "connectionId"
 

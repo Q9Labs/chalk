@@ -52,7 +52,7 @@ func TestLocalTapAudioLevelSurvivesIntoV3BundleAndOpusChunker(t *testing.T) {
 		t.Fatal(err)
 	}
 	writer.EnqueueFrame(begin, true)
-	track, err := peer.WaitForTrack(t.Context(), pulled.MID)
+	track, err := waitLocalTapAnnounced(t, peer, pulled.MID)
 	if err != nil {
 		t.Fatal(err)
 	}

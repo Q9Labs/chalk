@@ -20,7 +20,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
 )
 
-const spoolRecordHeaderBytes = 22
+const (
+	spoolRecordHeaderBytes = 22
+	spoolTimestampOffset   = 8 // within the header
+)
 
 type sourceIdentity struct {
 	trackID string
@@ -34,6 +37,7 @@ type sourceState struct {
 	spanEndMS    int64
 	hasSpan      bool
 	degradation  recordingpipeline.VideoDegradation
+	regressions  timeRegressions
 	presentation recordingpresentation.MediaSource
 	track        recordingbundle.TrackIdentity
 	spoolPath    string
@@ -137,7 +141,7 @@ func Write(ctx context.Context, request Request) (result Result, resultErr error
 		if state.degradation.SourceID != "" {
 			degradation = append(degradation, state.degradation)
 		}
-		discontinuities = append(discontinuities, sourceDiscontinuities...)
+		discontinuities = append(append(discontinuities, sourceDiscontinuities...), state.regressions.report(ctx, request.RecordingID, state)...)
 	}
 	knownQuality := make(map[string]struct{}, len(degradation))
 	for _, source := range degradation {

@@ -3,6 +3,18 @@ import { describe, expect, it } from "vitest";
 import { episodePath, exampleServer, spacePath, tenantPath } from "./server-test-helpers.js";
 
 describe("Episodes", () => {
+  it("creates an Episode with a country hint for placement", async () => {
+    const { client, expectRequest } = exampleServer(201, { id: "episode-1", status: "active" });
+    expect((await client.episodes.create("space/1", { metadata: { lesson: 1 }, country: "SA" }, { idempotencyKey: "create-1" })).id).toBe("episode-1");
+    await expectRequest("POST", `${spacePath}/episodes`, { metadata: { lesson: 1 }, country: "SA" }, { "Idempotency-Key": "create-1" });
+  });
+
+  it("leaves country off the wire when the caller gives none", async () => {
+    const { client, expectRequest } = exampleServer(201, { id: "episode-1", status: "active" });
+    expect((await client.episodes.create("space/1", { metadata: { lesson: 1 } }, { idempotencyKey: "create-1" })).id).toBe("episode-1");
+    await expectRequest("POST", `${spacePath}/episodes`, { metadata: { lesson: 1 } }, { "Idempotency-Key": "create-1" });
+  });
+
   it("lists Episodes with pagination", async () => {
     const { client, expectRequest } = exampleServer(200, { episodes: [] });
     expect((await client.episodes.list("space/1", { cursor: "cursor+1", pageSize: 5 })).episodes).toEqual([]);

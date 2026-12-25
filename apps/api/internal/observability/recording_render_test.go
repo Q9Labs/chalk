@@ -45,8 +45,8 @@ func TestRenderFailureDetailKeepsDirectOpusChains(t *testing.T) {
 			"prepare recording transcription speech: invalid decoded media bundle: microphone RTP packet arrived after its reorder window",
 		},
 		{
-			"prepare recording transcription speech: invalid Opus transcription input: overlapping packet media time",
-			"prepare recording transcription speech: invalid Opus transcription input: overlapping packet media time",
+			"prepare recording transcription speech: invalid Opus transcription input: interior audio gap is not representable in Opus frames",
+			"prepare recording transcription speech: invalid Opus transcription input: interior audio gap is not representable in Opus frames",
 		},
 		{
 			"prepare recording transcription speech: load encrypted bundle sequence 17: download recording capture: GET https://bucket.example/tenant/obj?X-Amz-Signature=abc: 403",

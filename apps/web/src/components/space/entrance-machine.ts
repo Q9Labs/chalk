@@ -22,6 +22,8 @@ export type ExitPhase = "left" | SessionExit;
 export type EndedCall = {
   readonly phase: ExitPhase;
   readonly endReason?: CallEndReason;
+  /** Whether the visitor got into the call at all. */
+  readonly entered: boolean;
   /** Whether the call limit screen offers sign-up, because an account would allow a longer call. */
   readonly offerSignUp: boolean;
   readonly tenantId: string | undefined;
@@ -74,6 +76,17 @@ export function initialEntrance(options: { readonly resuming: boolean; readonly 
 export function pendingRelease(entrance: Entrance): Release | undefined {
   if (entrance.phase === "ended") return entrance.call.release;
   return entrance.phase === "failed" ? entrance.held : undefined;
+}
+
+/** Whether the visitor is on their way into the call, before its UI takes over. */
+export function isEntering(entrance: Entrance): boolean {
+  return entrance.phase === "arriving" || entrance.phase === "waiting" || (entrance.phase === "admitted" && entrance.callUi === "loading") || (entrance.phase === "ended" && entrance.rejoining);
+}
+
+/** Whether the entrance failed in a way a lost network explains, so a new arrival is worth starting once it is back. */
+export function stoppedByNetwork(entrance: Entrance): boolean {
+  if (entrance.phase === "failed") return entrance.failure.unreachable === true;
+  return entrance.phase === "ended" && entrance.call.phase === "failed" && !entrance.call.entered && entrance.call.failure?.recoverable === true;
 }
 
 /** Whether Join, Ask again or Rejoin can start now. */

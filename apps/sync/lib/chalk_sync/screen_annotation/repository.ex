@@ -7,8 +7,15 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
   alias ChalkSync.UUID
   alias ChalkSync.WhiteboardV1.PostgresRepository.Store
 
+  @doc """
+  What this participant may see and draw on the shared screen. It is `:empty` when nobody
+  shares a screen and no layer is stored, even one its share no longer matches.
+  """
   def read(identity) do
     case Authority.read(Database.connection(identity.episode), identity) do
+      {:ok, _actor, nil, nil, now} ->
+        {:empty, now}
+
       {:ok, actor, share, layer, now} ->
         {:ok, actor, Authority.valid_layer(layer, share, now), now, share}
 
@@ -20,7 +27,9 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
   def closed_reason(identity) do
     connection = Database.connection(identity.episode)
 
-    case Postgrex.query(connection, SQL.episode_status(), Store.context(identity), log: nil) do
+    params = Store.context(identity)
+
+    case Postgrex.query(connection, SQL.episode_status(), params, Database.projection_read()) do
       {:ok, %{rows: [["ended"]]}} -> "episode_ended"
       _ -> "share_ended"
     end

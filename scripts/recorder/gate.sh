@@ -6,8 +6,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 -m unittest discover -s "$repo_root/scripts/recorder" -p 'test_boot_check_host.py'
 pnpm --dir "$repo_root/infrastructure" check-types
 pnpm --dir "$repo_root/infrastructure" test:digitalocean
-python3 -m unittest discover -s "$repo_root/infrastructure/sfu" -p test_templates.py
-python3 -m unittest discover -s "$repo_root/infrastructure/sfu" -p test_otlp_token_check.py
+python3 -m unittest discover -s "$repo_root/infrastructure/sfu" -p 'test_*.py'
 
 # A local validation gate must remain closed by default. This proves the
 # operational script cannot accidentally pass without staging evidence and

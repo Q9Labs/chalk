@@ -83,7 +83,8 @@ public final class ChalkScreenCaptureModule extends ReactContextBaseJavaModule {
       pending = result;
       try {
         MediaProjectionManager manager = activity.getSystemService(MediaProjectionManager.class);
-        activity.startActivityForResult(manager.createScreenCaptureIntent(), PERMISSION_REQUEST);
+        activity.startActivityForResult(
+            ChalkScreenCaptureRequest.entireScreen(manager, Build.VERSION.SDK_INT), PERMISSION_REQUEST);
       } catch (RuntimeException failure) {
         finish(result, null, "CaptureFailed", "Unable to request Android screen sharing");
       }

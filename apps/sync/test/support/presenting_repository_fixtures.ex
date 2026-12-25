@@ -36,6 +36,24 @@ defmodule ChalkSync.Presenting.RepositoryFixtures do
     document
   end
 
+  def pages(ctx, document, pages) do
+    for page <- pages do
+      Postgrex.query!(
+        ctx.connection,
+        """
+        insert into presenting_document_pages (tenant_id, space_id, document_id, page, width, height, status)
+        values ($1, $2, $3, $4, 1275, 1650, 'pending')
+        """,
+        [
+          UUID.dump!(ctx.host.episode.tenant_id),
+          UUID.dump!(ctx.host.episode.space_id),
+          UUID.dump!(document),
+          page
+        ]
+      )
+    end
+  end
+
   def frame(kind, document_id) do
     command(%{"kind" => kind, "document_id" => document_id})
   end

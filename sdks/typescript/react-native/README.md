@@ -76,7 +76,7 @@ Clear the stored call once you read it, so a later launch doesn't rejoin.
 
 More offers Share screen to anyone allowed to publish a screen, on Android and on a physical iPhone or iPad.
 
-Android needs nothing extra: the SDK's manifest declares the MediaProjection service.
+Android needs nothing extra: the SDK's manifest declares the MediaProjection service. The share is always the entire screen; Android's prompt does not let a person pick a single app.
 
 iOS can only share the screen through a ReplayKit broadcast upload extension, which the app ships as a second target. The extension must do three things:
 

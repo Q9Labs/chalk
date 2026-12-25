@@ -54,6 +54,9 @@ type Subject struct {
 	// access token. Both SFU providers use ConnectionID instead.
 	ProviderSubject string
 	ConnectionID    string
+	// CredentialID names the hand-out a verified credential came from. A credential issued for the same
+	// subject keeps it, so a page is still the same page after it renews.
+	CredentialID string
 }
 
 type RouteSubject struct {
