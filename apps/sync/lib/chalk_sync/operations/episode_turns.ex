@@ -5,8 +5,10 @@ defmodule ChalkSync.Operations.EpisodeTurns do
   Everybody who loses the socket dials the Sync that takes over at once, and each return costs it real work. When all
   Episodes leave in the same instant, everybody waits for everybody else. In turns, each finds a free Sync.
 
-  An Episode works as usual until its turn. Then its sockets close together. A command whose answer finds no socket any
-  more still runs, and the client sends it again to the next Sync, which knows it by its ID.
+  An Episode works as usual until its turn. Then its sockets close together, those of its board too. A command whose answer
+  finds no socket any more still runs, and the client sends it again to the next Sync, which knows it by its ID.
+
+  This happens only when Sync is asked to stop. One that is killed takes everybody with it at once.
   """
 
   alias ChalkSync.Episodes.Coordinator
