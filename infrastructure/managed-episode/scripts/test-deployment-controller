@@ -455,6 +455,10 @@ if [[ "$*" == 'show -p InvocationID --value chalk-sfu-window-controller.service'
 ' "$invocation"
   exit
 fi
+if [[ "$*" == 'show -p ActiveState --value chalk-runtime-restore.service' ]]; then
+  printf '%s\n' "${FAKE_RESTORE_STATE:-inactive}"
+  exit
+fi
 if [[ "$*" == 'is-active --quiet chalk-sfu-window-controller.service' ]]; then
   [[ "${FAKE_SFU_WINDOW_INACTIVE:-false}" != true && -e "$sfu_active_state" ]]
   exit
@@ -1685,6 +1689,20 @@ done
 printf '0' >"${fixture_root}/health-index"
 run_restore "$cutover_state" ok >/dev/null || fail "the boot restore did not start the release before once the database was back"
 [[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "Chalk does not run after the database came back"
+# A deploy refused while the boot restore holds the lock names the command that ends it. A second deploy does not.
+if command -v flock >/dev/null 2>&1; then
+  for holder in activating:'sudo systemctl stop chalk-runtime-restore.service' active:'another deployment is in progress'; do
+    : >"${fixture_root}/lock-held"
+    flock "${cutover_state}/lock" bash -c 'while [[ -e "$1" ]]; do sleep 0.1; done' _ "${fixture_root}/lock-held" &
+    lock_holder=$!
+    while flock -n "${cutover_state}/lock" true; do sleep 0.1; done
+    status=0
+    FAKE_RESTORE_STATE="${holder%%:*}" run_controller "$cutover_state" "${fixture_root}/unreachable-request.json" "${fixture_root}/unreachable-manifest.json" ok >"${fixture_root}/locked.log" 2>&1 || status=$?
+    rm "${fixture_root}/lock-held"
+    wait "$lock_holder"
+    [[ "$status" == 1 ]] && grep -Fq "${holder#*:}" "${fixture_root}/locked.log" || fail "a deploy refused by the lock (restore ${holder%%:*}) said: $(tail -n 1 "${fixture_root}/locked.log")"
+  done
+fi
 noflag_state="${fixture_root}/noflag-state"
 mkdir -p "$noflag_state"
 run_controller "$noflag_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "the base release did not deploy"

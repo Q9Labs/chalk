@@ -2438,19 +2438,27 @@ restore() {
   emit_result restored passed false
 }
 
+# While the boot restore retries, it holds the lock most of the time, so a repair would be refused again and again.
+refuse_locked() {
+  if [[ "$1" == deploy && "$("$systemctl_bin" show -p ActiveState --value chalk-runtime-restore.service 2>/dev/null)" == activating ]]; then
+    fail "the boot restore is retrying the active release and holds the deployment lock; to deploy now, run this on the host first: sudo systemctl stop chalk-runtime-restore.service"
+  fi
+  fail "another deployment is in progress"
+}
+
 with_lock() {
   reject_symlink_components "$lock_file"
   mkdir -p "$(dirname "$lock_file")"
   chmod 700 "$(dirname "$lock_file")"
   if command -v flock >/dev/null 2>&1; then
     exec 9>"$lock_file"
-    flock -n 9 || fail "another deployment is in progress"
+    flock -n 9 || refuse_locked "$1"
     "$@"
     return
   fi
   local lock_directory="${lock_file}.d"
   [[ ! -e "$lock_directory" || ! -L "$lock_directory" ]] || fail "deployment lock path is unsafe"
-  mkdir "$lock_directory" 2>/dev/null || fail "another deployment is in progress"
+  mkdir "$lock_directory" 2>/dev/null || refuse_locked "$1"
   fallback_lock_directory="$lock_directory"
   trap cleanup_stage EXIT
   # A plain call, as with flock: running the command as an `if` condition would switch set -e off for all of it. A
