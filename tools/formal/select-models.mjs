@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadManifest, selectModels } from "./manifest.mjs";
+import { loadManifest, modelJobs, selectModels } from "./manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const manifest = loadManifest(root);
@@ -41,5 +41,5 @@ if (flag === "--all") {
   process.exit(2);
 }
 
-const selected = (files === null ? manifest.models.filter((model) => model.ci === "matrix") : selectModels(manifest, files)).map(({ id, title, run, timeoutMinutes }) => ({ id, title, run, timeoutMinutes }));
+const selected = (files === null ? manifest.models.filter((model) => model.ci === "matrix") : selectModels(manifest, files)).flatMap(modelJobs);
 console.log(JSON.stringify({ include: selected }));

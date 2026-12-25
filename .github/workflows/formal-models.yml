@@ -145,16 +145,16 @@ jobs:
       - name: Model-check ${{ matrix.id }}
         run: ${{ matrix.run }}
 
-      # The telemetry model also replays what the real outbox did, which needs the SDK's dependencies.
+      # The telemetry model's second part also replays what the real outbox did, which needs the SDK's dependencies.
       - uses: ./.github/actions/setup-js
-        if: ${{ matrix.id == 'telemetry-delivery' }}
+        if: ${{ matrix.id == 'telemetry-delivery' && matrix.part == '--rest' }}
 
       - name: Record delivery traces of the real outbox
-        if: ${{ matrix.id == 'telemetry-delivery' }}
+        if: ${{ matrix.id == 'telemetry-delivery' && matrix.part == '--rest' }}
         env:
           TELEMETRY_TRACE_DIR: ${{ runner.temp }}/telemetry-traces
         run: pnpm --dir sdks/typescript/client exec vitest run src/telemetry/outbox.delivery
 
       - name: Replay the traces against the model
-        if: ${{ matrix.id == 'telemetry-delivery' }}
+        if: ${{ matrix.id == 'telemetry-delivery' && matrix.part == '--rest' }}
         run: tools/formal/telemetry-delivery/run.sh --trace "$RUNNER_TEMP/telemetry-traces"

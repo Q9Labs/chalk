@@ -36,6 +36,9 @@ function modelProblems(model, ids) {
   }
   if (!Number.isInteger(model.timeoutMinutes) || model.timeoutMinutes < 1) problems.push(`${where}: timeoutMinutes must be a positive integer`);
   if (model.ci !== "matrix" && model.ci !== "gate") problems.push(`${where}: ci must be "matrix" (.github/workflows/formal-models.yml) or "gate" (the formal-sync Gate lane)`);
+  if (model.parts !== undefined && (typeof model.parts !== "object" || Object.values(model.parts).length < 2 || Object.values(model.parts).some((argument) => !/^--[a-z]+$/u.test(argument)))) {
+    problems.push(`${where}: parts must name at least two parts and the --flag that runs each`);
+  }
   if (!Array.isArray(model.paths) || model.paths.length === 0 || model.paths.some((entry) => typeof entry !== "string" || !entry)) {
     problems.push(`${where}: paths must be a non-empty list of repository paths`);
   }
@@ -48,6 +51,12 @@ function idProblems(model, ids, where) {
   if (ids.has(model.id)) problems.push(`${where}: listed twice`);
   ids.add(model.id);
   return problems;
+}
+
+// The jobs that check a model: one, or one per part when the manifest splits a long model over machines.
+export function modelJobs({ id, title, run, parts, timeoutMinutes }) {
+  if (parts === undefined) return [{ id, title, run, timeoutMinutes }];
+  return Object.entries(parts).map(([part, argument]) => ({ id, title: `${title} (${part})`, part: argument, run: `${run} ${argument}`, timeoutMinutes }));
 }
 
 // A changed file matches a manifest path entry when it is the exact file or sits
