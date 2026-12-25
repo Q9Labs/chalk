@@ -164,20 +164,46 @@ jobs:
 
       - uses: ./.github/actions/setup-js
 
+      # The simulator takes about three minutes to start, so it starts now and is ready by the time the build is.
+      - name: Start the iOS simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.deviceTypeIdentifier | contains("iPhone"))][0].udid')
+          echo "SIMULATOR_UDID=${udid}" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+
       - name: Install CocoaPods dependencies
         working-directory: apps/mobile
         run: pod install --project-directory=ios
+
+      # Xcode looks up every compile by the content of its inputs, so a stale entry is never used: a file that changed is
+      # compiled, and one that did not is copied. Like the other caches, only runs outside pull requests save.
+      - name: Restore compiled files
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/chalk-xcode-cas
+          key: xcode-cas-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/ios/Podfile.lock', 'apps/mobile/ios/**/*.swift', 'sdks/typescript/react-native/ios/**') }}
+          restore-keys: xcode-cas-${{ runner.os }}-
 
       # One build for a concrete simulator compiles the app and its test bundle, then runs the native annotation
       # Picture in Picture tests against that same product.
       - name: Build for the iOS simulator and run the annotation PiP tests
         run: |
-          udid=$(xcrun simctl list devices available --json | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.deviceTypeIdentifier | contains("iPhone"))][0].udid')
           xcodebuild \
             -workspace apps/mobile/ios/Chalk.xcworkspace \
             -scheme Chalk \
             -configuration Debug \
-            -destination "platform=iOS Simulator,id=$udid" \
+            -destination "platform=iOS Simulator,id=${SIMULATOR_UDID}" \
             -only-testing:ChalkTests/AnnotationPiPTests \
             CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
+            "COMPILATION_CACHE_CAS_PATH=${HOME}/Library/Caches/chalk-xcode-cas" \
             test
+          du -sh "${HOME}/Library/Caches/chalk-xcode-cas"
+
+      - name: Save compiled files
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/chalk-xcode-cas
+          key: xcode-cas-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/ios/Podfile.lock', 'apps/mobile/ios/**/*.swift', 'sdks/typescript/react-native/ios/**') }}
