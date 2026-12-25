@@ -7,7 +7,7 @@ import { callLimitMessage, type ChalkWhiteboardView, type ChatUploadFile, type C
 import React, { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useCan, useCanDrawWhiteboard, useConnection, useMedia, useOffline, useParticipants, usePresenting, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { callDiagnostics } from "../space-header/call-diagnostics";
-import { useEpisodeDuration } from "../../internal/useEpisodeDuration";
+import { LiveCallTimer } from "../space-header/CallTimer";
 import { useIsMobile, usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { useSoundsSetting } from "../../internal/useSoundsSetting";
 import { useSoundCues } from "../../internal/useSoundCues";
@@ -31,7 +31,7 @@ import { useSeenConnected } from "../../internal/useSeenConnected";
 import { useMediaNotice } from "./useMediaNotice";
 import { useMicrophoneNotice } from "./useMicrophoneNotice";
 import { useBoardNotices } from "./useBoardNotices";
-import { useCallCountdown } from "./useCallCountdown";
+import { useCallLimitWarning } from "./useCallCountdown";
 import { useAnnotationHelperInstall } from "../screen-annotation/use-annotation-helper-install";
 import { useHostControls } from "./useHostControls";
 import { FocusNotice, FocusOwnStatus } from "../focus/FocusOwnStatus";
@@ -178,8 +178,7 @@ export function SpaceView({
   const { canManageAdmission, hostHeader } = useHostControls(participantsSlice, self.participantId);
   const callLink = useCallLink(participantsSlice.roster.length <= 1, live, canManageAdmission);
   const canManageRecording = useCan("manageRecording");
-  const episodeDuration = useEpisodeDuration();
-  const { countdown, limitWarning, dismissLimitWarning } = useCallCountdown(connection.episode?.deadline);
+  const { limitWarning, dismissLimitWarning } = useCallLimitWarning(connection.episode?.deadline);
   const [uncontrolledLayout, setUncontrolledLayout] = useState<"grid" | "focus">(controlledLayout ?? "focus");
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [activePanel, setActivePanel] = useState<SpacePanel | null>(initialPanel);
@@ -375,8 +374,7 @@ export function SpaceView({
                       void runCommand(() => client.media.setMicrophoneEnabled(enabled), "microphone", enabled ? "start" : "stop");
                     },
                   },
-                  duration: episodeDuration,
-                  timeLeft: countdown.seconds,
+                  timer: <LiveCallTimer />,
                   isRecording: recording.current?.status === "recording",
                   layout: headerLayout,
                   onLayoutChange: updateLayout,

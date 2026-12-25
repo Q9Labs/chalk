@@ -9,7 +9,8 @@ import { Avatar } from "../atomic/Avatar";
 import { LayoutMenu, PopOutButton } from "./LayoutMenu";
 import { CallDialog } from "./CallDialog";
 import { useCallShortcuts } from "./useCallShortcuts";
-import { detailsTitle, formatDuration, type SpaceHeaderProps } from "./space-header-contract";
+import { CallTimer } from "./CallTimer";
+import { detailsTitle, type SpaceHeaderProps } from "./space-header-contract";
 import { shownNotice, type NoticeTier } from "../connection-notice/shown-notice";
 import { ShellStyles } from "../control-bar/ShellStyles";
 export { formatDuration, type SpaceHeaderProps } from "./space-header-contract";
@@ -21,10 +22,8 @@ const warmDetails = () => void preloadDetails().catch(() => undefined);
 const ConnectionNotice = lazy(() => import("../connection-notice/ConnectionNotice").then((module) => ({ default: module.ConnectionNotice })));
 
 export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
-  const { spaceName, duration = 0, isRecording = false, layout = "focus", onLayoutChange, className } = props;
-  const remaining = props.timeLeft != null && props.timeLeft <= 600 ? props.timeLeft : null;
-  const timer = remaining === null ? formatDuration(duration) : `${formatDuration(remaining)} left`;
-  const timerStyle = remaining === null ? undefined : { color: remaining <= 60 ? "var(--chalk-danger-text)" : "var(--chalk-warning)" };
+  const { spaceName, isRecording = false, layout = "focus", onLayoutChange, className } = props;
+  const timer = props.timer ?? <CallTimer duration={props.duration} timeLeft={props.timeLeft} />;
   const [sounds, setSounds] = useSoundsSetting();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focusScope = useRef<HTMLElement>(null);
@@ -60,9 +59,7 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
   const trigger = (
     <button ref={triggerRef} type="button" data-part="call-name" title={spaceName} aria-label="Call details" className="chalk-call-name" onPointerEnter={() => warmDetails()} onFocus={() => warmDetails()}>
       <span dir="auto">{spaceName}</span>
-      <span data-part="call-timer" className="chalk-call-timer" style={timerStyle}>
-        {timer}
-      </span>
+      {timer}
       {chevron}
     </button>
   );
@@ -121,9 +118,7 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
               onClick={() => changeOpen(true)}
             >
               <span dir="auto">{spaceName}</span>
-              <span data-part="call-timer" className="chalk-call-timer" style={timerStyle}>
-                {timer}
-              </span>
+              {timer}
               {chevron}
             </button>
             <ChalkSheet variant="details" open={open} onOpenChange={changeOpen} title={detailsTitle(spaceName, inviteOpen)} accessibleLabel="Call details">
