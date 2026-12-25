@@ -476,9 +476,9 @@ if [[ "${FAKE_ANOTHER_HOST:-false}" == true && "$*" == '--user start chalk-runti
   : >"${running_units}/chalk-redis.service"
   exit 1
 fi
-# This release cannot reach its database, so its lease never becomes active. The start of the target waits for it until
-# the lease is stopped.
-if [[ -n "${FAKE_RELEASE_WITHOUT_DATABASE:-}" && "$*" == '--user start chalk-runtime.target' ]] && jq -e --arg id "$FAKE_RELEASE_WITHOUT_DATABASE" '.release_id == $id' "${CHALK_CONTROLLER_RUN_ROOT:?}/release/release-manifest.json" >/dev/null; then
+# This release ("any" for all of them) cannot reach its database, so its lease never becomes active. The start of the
+# target waits for it until the lease is stopped.
+if [[ -n "${FAKE_RELEASE_WITHOUT_DATABASE:-}" && "$*" == '--user start chalk-runtime.target' ]] && jq -e --arg id "$FAKE_RELEASE_WITHOUT_DATABASE" '$id == "any" or .release_id == $id' "${CHALK_CONTROLLER_RUN_ROOT:?}/release/release-manifest.json" >/dev/null; then
   lease_stops() { grep -c 'stop chalk-host-lease.service' "$FAKE_COMMAND_LOG" || true; }
   : >"${running_units}/chalk-redis.service"
   stops_before="$(lease_stops)"
@@ -1667,6 +1667,24 @@ grep -Fq 'FAIL the host lease did not start within 1 seconds' "${fixture_root}/u
 grep -Fq '"status":"rolled_back"' "${fixture_root}/unreachable.log" || fail "the release before one whose host lease cannot start did not return: $(tail -n 1 "${fixture_root}/unreachable.log")"
 [[ "$(sha256sum <"${cutover_state}/active-release.json")" == "$active_before" ]] || fail "a release whose host lease could not start moved the active release"
 [[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "the release before one whose host lease cannot start is not running"
+# The database is away for the whole deploy, so the release before cannot start either. The boot restore takes over, and
+# starts it once the database is back. Not on a host fenced by hand, whose boot restore is disabled.
+for host in serving fenced; do
+  printf '0' >"${fixture_root}/health-index"
+  : >"${fixture_root}/commands.log"
+  : >"${fixture_root}/restore-unit-enabled"
+  [[ "$host" == serving ]] || rm "${fixture_root}/restore-unit-enabled"
+  if CHALK_HOST_LEASE_START_SECONDS=1 FAKE_RELEASE_WITHOUT_DATABASE=any run_controller "$cutover_state" "${fixture_root}/unreachable-request.json" "${fixture_root}/unreachable-manifest.json" ok >"${fixture_root}/outage-${host}.log" 2>&1; then
+    fail "a deploy without a database went live"
+  fi
+  [[ -z "$(ls "${fixture_root}/commands.log.running-units")" ]] || fail "a deploy without a database left units running"
+  retries="$(grep -c '^systemctl restart --no-block chalk-runtime-restore.service' "${fixture_root}/commands.log" || true)"
+  [[ "$host:$retries" == serving:1 || "$host:$retries" == fenced:0 ]] || fail "after a deploy without a database, a ${host} host started its boot restore ${retries} times"
+done
+: >"${fixture_root}/restore-unit-enabled"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$cutover_state" ok >/dev/null || fail "the boot restore did not start the release before once the database was back"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "Chalk does not run after the database came back"
 noflag_state="${fixture_root}/noflag-state"
 mkdir -p "$noflag_state"
 run_controller "$noflag_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "the base release did not deploy"

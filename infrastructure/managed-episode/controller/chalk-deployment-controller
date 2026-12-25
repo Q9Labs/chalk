@@ -2375,8 +2375,23 @@ deploy() {
   if ! fence_runtime; then
     rollback_failure="${rollback_failure}; runtime fencing reported errors"
   fi
+  if retry_active_release; then
+    rollback_failure="${rollback_failure}; the boot restore now retries the previous release"
+  fi
   emit_result failed failed false "${candidate_failure}; ${rollback_failure}; candidate fenced"
   exit 1
+}
+
+# Neither release started, for example because the database is away. Nothing else would start Chalk before the next
+# reboot, so the boot restore takes over now and retries until the previous release is healthy. It leaves a host alone
+# that would stay down at a reboot too: one that is fenced by hand, or refused because another host serves. A plain start
+# would do nothing after a boot whose restore succeeded. The first try fails while this deploy still holds the lock.
+retry_active_release() {
+  [[ ! -e "${stage_root}/another-host-serves" ]] || return 1
+  "$systemctl_bin" is-enabled chalk-runtime-restore.service >/dev/null 2>&1 || return 1
+  "$systemctl_bin" restart --no-block chalk-runtime-restore.service >/dev/null 2>"${stage_root}/restore-retry.log" && return 0
+  printf 'WARN the boot restore could not be started; the runtime stays down until someone starts it\n' >&2
+  return 1
 }
 
 restore() {
