@@ -61,7 +61,8 @@ jobs:
           mkdir -p "$(go env GOCACHE)"
           find "$(go env GOCACHE)" -type f -exec touch -d '2 days ago' {} +
 
-      # Compiles every package and test binary without running any test. No Gate job uses the race detector.
+      # Compiles every package and test binary without running any test. In CI only the SFU's tests run with the race detector
+      # (the API's race tests run only with CHALK_API_RACE=1), so only the SFU gets a race build here.
       - name: Compile Go packages and tests
         if: steps.saved.outputs.cache-hit != 'true'
         working-directory: apps/api
@@ -70,6 +71,13 @@ jobs:
         run: |
           go build ./...
           go test -vet=off -run '^$' ./...
+
+      - name: Compile the SFU's race tests
+        if: steps.saved.outputs.cache-hit != 'true'
+        working-directory: features/media/sfu
+        env:
+          GOFLAGS: -buildvcs=false
+        run: go test -race -run '^$' ./...
 
       - name: Drop Go build files this commit did not use
         if: steps.saved.outputs.cache-hit != 'true'
