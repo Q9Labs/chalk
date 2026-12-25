@@ -14,7 +14,8 @@ defmodule ChalkSync.Operations.EpisodeTurns do
 
   alias ChalkSync.Episodes.Coordinator
 
-  @longest_gap_ms 250
+  # Long enough that one Episode of three people is back before the next one leaves, on a machine with two CPUs.
+  @longest_gap_ms 500
   @spread_ms 5_000
 
   @doc "Returns when all Episodes have left, at the latest one gap after the last turn."

@@ -12,7 +12,7 @@ defmodule ChalkSync.Operations.EpisodeTurnsTest do
     # A turn never comes early, also on a machine that is busy with other things.
     for {name, turn} <- [first: 0, second: 1, third: 2] do
       assert_received {^name, at}
-      assert at - started >= turn * 250
+      assert at - started >= turn * 500
     end
   end
 
@@ -26,7 +26,7 @@ defmodule ChalkSync.Operations.EpisodeTurnsTest do
   end
 
   test "with many Episodes the turns move closer together, so all have left within five seconds" do
-    assert EpisodeTurns.gap_ms(10) == 250
+    assert EpisodeTurns.gap_ms(10) == 500
     assert EpisodeTurns.gap_ms(40) == 125
     assert EpisodeTurns.gap_ms(100) == 50
     for count <- 0..2_000, do: assert(count * EpisodeTurns.gap_ms(count) <= 5_000)
