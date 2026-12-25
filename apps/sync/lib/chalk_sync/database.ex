@@ -167,16 +167,7 @@ defmodule ChalkSync.Database do
   @spec listener_options(String.t()) :: {:ok, keyword()} | {:error, atom()}
   def listener_options(url) do
     with {:ok, options} <- connection_options(url),
-         do: {:ok, options ++ [auto_reconnect: true, configure: &start_idle_timer/1]}
-  end
-
-  # Postgrex 0.22.4 drops the idle timer it should start on connect, so a listener that hears nothing
-  # is never pinged. Any message starts that timer. Postgrex calls this in the connection's own process
-  # before every connect, and handles the message after it. Postgrex.Notifications logs messages it
-  # does not know, but quietly skips the end of a process that was not listening, so this is one.
-  defp start_idle_timer(options) do
-    send(self(), {:DOWN, make_ref(), :process, self(), :normal})
-    options
+         do: {:ok, options ++ [auto_reconnect: true]}
   end
 
   @impl Supervisor
