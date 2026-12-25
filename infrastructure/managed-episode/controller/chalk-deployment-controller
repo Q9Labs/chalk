@@ -1620,7 +1620,21 @@ stop_runtime() {
 }
 
 start_runtime() {
-  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log"
+  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log" || return
+  keep_gateway_address
+}
+
+# Every container leaves the host through the bridge of the runtime network. The bridge borrows its hardware address
+# from the containers on it, so one that starts or stops can change it. The others keep sending to the old address
+# until they ask again: the API and Sync lose Postgres and the tunnel loses Cloudflare, 5 to 41 s when measured. Setting
+# the address that the bridge has now makes the kernel keep it for as long as the bridge exists. Netavark does this
+# itself from 1.9.0; Ubuntu 24.04 has 1.4.0.
+keep_gateway_address() {
+  local bridge
+  if ! bridge="$(run_user_podman network inspect chalk-runtime --format '{{.NetworkInterface}}' 2>"${stage_root}/gateway-address.log")" ||
+    ! run_user_podman unshare --rootless-netns bash -c 'set -euo pipefail; address="$(ip -o link show dev "$0" | grep -oP "link/ether \K\S+")"; ip link set dev "$0" address "$address"' "$bridge" 2>>"${stage_root}/gateway-address.log"; then
+    printf 'WARN the runtime network may change its gateway address when a container starts or stops: %s\n' "$(tail -n 1 "${stage_root}/gateway-address.log")" >&2
+  fi
 }
 
 run_migrations() {
@@ -2213,6 +2227,8 @@ deploy() {
     cp "$active_pointer" "$stable_pointer_copy"
     chmod 600 "$stable_pointer_copy"
   fi
+  # A host that already runs a release keeps its address before the first container of this one comes or goes.
+  [[ "$stable_exists" != true ]] || keep_gateway_address
   check_cutover "$rendered_root"
   if sfu_window_controller_enabled; then
     require_regular_file "${rendered_root}/systemd/${SFU_WINDOW_UNIT}"

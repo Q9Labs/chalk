@@ -328,6 +328,13 @@ case "${1:-} ${2:-}" in
       exit 1
     fi
     ;;
+  "network inspect") printf 'podman1\n' ;;
+  "unshare --rootless-netns")
+    if [[ "${FAKE_GATEWAY_FAILURE:-false}" == true ]]; then
+      printf 'test-only device is missing\n' >&2
+      exit 1
+    fi
+    ;;
   "network exists") [[ "${FAKE_NO_NETWORK:-false}" != true ]] ;;
   "secret inspect") grep -Fxq -- "${3:?}" "$state" ;;
   "secret rm")
@@ -1574,6 +1581,12 @@ stop_line="$(grep -n '^systemctl .*stop chalk-api.service' "${fixture_root}/comm
 [[ -n "$check_line" && -n "$stop_line" && "$check_line" -lt "$stop_line" ]] || fail "the cutover check did not run before the runtime stopped"
 [[ "$(grep -c -- '--check-cutover' "${fixture_root}/commands.log")" == 2 ]] || fail "the cutover check did not run again before the migration"
 [[ "$recheck_line" -lt "$migration_line" && "$migration_line" -lt "$stop_line" ]] || fail "the recheck, migration and API stop did not run in that order"
+# The other containers lose their way out when the network's bridge changes its address, so it is kept before the
+# release's first container comes or goes, and again on the bridge that a start may have made.
+gateway_lines="$(grep -n '^podman unshare --rootless-netns .*podman1$' "${fixture_root}/commands.log" | cut -d: -f1 || true)"
+start_line="$(grep -n '^systemctl .*start chalk-runtime.target' "${fixture_root}/commands.log" | head -n 1 | cut -d: -f1)"
+[[ -n "$gateway_lines" && "$(head -n 1 <<<"$gateway_lines")" -lt "$check_line" ]] || fail "the gateway address was not kept before the release's first container"
+[[ "$(tail -n 1 <<<"$gateway_lines")" -gt "$start_line" ]] || fail "the gateway address was not kept after the runtime started"
 jq -e '.release_id == "cutover"' "${cutover_state}/active-release.json" >/dev/null || fail "a ready cutover did not become active"
 grep -Eq '^systemctl .*stop chalk-api\.service' "${fixture_root}/commands.log" || fail "a changed API was not restarted"
 ! grep -Eq '^systemctl .*stop chalk-(redis|cloudflared|recorder-[a-z]+)\.service|stop chalk-runtime\.target' "${fixture_root}/commands.log" || fail "a release that changed only API and Sync restarted Redis, the tunnel or the recorders"
@@ -1584,8 +1597,10 @@ run_controller "$noflag_state" "${fixture_root}/base-request.json" "${fixture_ro
 : >"${fixture_root}/commands.log"
 printf '0' >"${fixture_root}/health-index"
 rm -f "${fixture_root}/systemctl-failed"
-FAKE_CUTOVER_NO_FLAG=true run_controller "$noflag_state" "${fixture_root}/cutover-request.json" "${fixture_root}/cutover-manifest.json" ok >"${fixture_root}/cutover-no-flag.log" 2>&1 || fail "an API image without --check-cutover blocked the deploy"
+FAKE_CUTOVER_NO_FLAG=true FAKE_GATEWAY_FAILURE=true run_controller "$noflag_state" "${fixture_root}/cutover-request.json" "${fixture_root}/cutover-manifest.json" ok >"${fixture_root}/cutover-no-flag.log" 2>&1 || fail "an API image without --check-cutover blocked the deploy"
 grep -Fq 'predates --check-cutover' "${fixture_root}/cutover-no-flag.log" || fail "the skipped cutover check was not reported"
+# A host that cannot keep the address still gets its release, and the log says so.
+grep -Fq 'WARN the runtime network may change its gateway address when a container starts or stops: test-only device is missing' "${fixture_root}/cutover-no-flag.log" || fail "a gateway address that could not be kept was not reported"
 # A job re-run repeats a deploy this host already promoted: it passes on health alone and changes nothing.
 retry_state="${fixture_root}/retry-state"
 mkdir -p "$retry_state"
