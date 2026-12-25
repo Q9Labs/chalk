@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useHandOrder } from "../../internal/useHandOrder";
 import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
@@ -6,6 +6,7 @@ import { cn } from "../../utils/cn";
 import type { ParticipantGradientPreference } from "../../utils/colorGenerator";
 import { ChalkSheet } from "../chalk-ui";
 import { useStageDimensions } from "./useStageDimensions";
+import { useTileHandlers } from "./useTileHandlers";
 import { ParticipantTile } from "../participant-tile/ParticipantTile";
 import { DEFAULT_GRID_OPTIONS, DEFAULT_SPOTLIGHT_OPTIONS, EMPTY_GEOMETRY, fitGrid, fitSpotlight, floatClearanceBelow, frameStyle, primaryClearance, type StageBox, type StageFrame, type StageGeometry, MORE_TILE_ID } from "./stage-layout";
 import { buildStageItems, choosePrimary, floatingSpeakerId, gridOrder, speakingParticipantId, isBoardItem, isContentItem, stabilizeOrder, type ContentItem, type StageItem, type StageLayout } from "./stage-items";
@@ -289,29 +290,19 @@ export function Stage({
       .map((frame) => `${frame.x},${frame.y},${frame.width},${frame.height}`)
       .join(";");
 
-  const togglePin = useCallback(
-    (item: StageItem) => {
-      const next = activePinnedId === item.id && !(layout === "grid" && isContentItem(item)) ? null : item.id;
-      if (pinnedId === undefined) setUncontrolledPinnedId(next);
-      onPinnedChange?.(next);
+  const togglePin = (item: StageItem) => {
+    const next = activePinnedId === item.id && !(layout === "grid" && isContentItem(item)) ? null : item.id;
+    if (pinnedId === undefined) setUncontrolledPinnedId(next);
+    onPinnedChange?.(next);
+  };
+  const handlersFor = useTileHandlers(ordered, {
+    click: (item) => {
+      togglePin(item);
+      onItemClick?.(item);
     },
-    [activePinnedId, layout, onPinnedChange, pinnedId],
-  );
-
-  const handlersById = useMemo(() => {
-    const map = new Map<string, { onClick: () => void; onDoubleClick?: () => void }>();
-    if (!interactive) return map;
-    for (const item of ordered) {
-      map.set(item.id, {
-        onClick: () => {
-          togglePin(item);
-          onItemClick?.(item);
-        },
-        onDoubleClick: onItemDoubleClick ? () => onItemDoubleClick(item) : undefined,
-      });
-    }
-    return map;
-  }, [interactive, onItemDoubleClick, onItemClick, ordered, togglePin]);
+    doubleClick: onItemDoubleClick,
+    follow: onFollowChange,
+  });
 
   if (ordered.length === 0) {
     return (
@@ -331,9 +322,9 @@ export function Stage({
             const onPage = Boolean(frame) && !leaving;
             const style = TILE_FILL;
             const pinned = activePinnedId === item.id;
-            const handlers = handlersById.get(item.id);
+            const handlers = interactive && !leaving ? handlersFor(item.id) : undefined;
             const click = handlers?.onClick;
-            const doubleClick = handlers?.onDoubleClick;
+            const doubleClick = onItemDoubleClick && handlers?.onDoubleClick;
             const renderContext: StageTileRenderContext = { active: onPage, primary: frame?.role === "primary", pinned, hidden: !frame, style, onClick: click, onDoubleClick: doubleClick, ...primaryClearance(frame, floatClearance) };
             let content: ReactNode;
             if (item.kind === "participant") {
@@ -341,12 +332,13 @@ export function Stage({
                 renderParticipant(item, renderContext)
               ) : (
                 <ParticipantTile
-                  participant={item.participant.isHandRaised ? { ...item.participant, handRaiseOrder: handOrders.size > 1 ? (item.participant.handRaiseOrder ?? handOrders.get(item.id)) : undefined } : item.participant}
+                  participant={item.participant}
+                  handRaiseOrder={item.participant.isHandRaised && handOrders.size > 1 ? (item.participant.handRaiseOrder ?? handOrders.get(item.id)) : undefined}
                   videoTrack={frame ? item.participant.videoTrack : null}
                   aspectRatio="fill"
                   primary={frame?.role === "primary"}
                   pinned={pinned}
-                  onFollow={onFollowChange && !item.participant.isLocal ? () => onFollowChange(item.id) : undefined}
+                  onFollow={onFollowChange && !item.participant.isLocal ? handlers?.onFollow : undefined}
                   following={followingId === item.id}
                   onClick={click}
                   onDoubleClick={doubleClick}
@@ -406,7 +398,7 @@ export function Stage({
               type="button"
               className="min-h-11 w-full rounded-xl px-4 text-left hover:bg-[var(--chalk-hover)]"
               onClick={() => {
-                handlersById.get(item.id)?.onClick();
+                if (interactive) handlersFor(item.id).onClick();
                 setOverflowOpen(false);
               }}
             >

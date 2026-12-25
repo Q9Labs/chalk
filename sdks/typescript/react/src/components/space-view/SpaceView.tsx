@@ -28,6 +28,7 @@ import { CallLimboContext } from "../../internal/call-limbo-context";
 import { useTrueFor } from "../../internal/useTrueFor";
 import { useHeldWhile } from "../../internal/useHeldWhile";
 import { useSeenConnected } from "../../internal/useSeenConnected";
+import { useStableParticipants } from "../../internal/useStableParticipants";
 import { useMediaNotice } from "./useMediaNotice";
 import { useMicrophoneNotice } from "./useMicrophoneNotice";
 import { useBoardNotices } from "./useBoardNotices";
@@ -198,12 +199,15 @@ export function SpaceView({
   const [commandSource, setCommandSource] = useState<MediaCommandSource>();
   const [commandAction, setCommandAction] = useState<MediaCommandAction>();
   const [retryCommand, setRetryCommand] = useState<() => Promise<unknown>>();
-  const onCommandError = (failure: ClientFailure | string | null, source?: MediaCommandSource, mediaSource?: MediaCommandSource, action?: MediaCommandAction, command?: () => Promise<unknown>) => {
-    if (!failure && commandError && typeof commandError === "object") callToasts.dismissFailure(commandError.code);
+  const showCommandError = useCallback((failure: ClientFailure | string | null, source?: MediaCommandSource, action?: MediaCommandAction, command?: () => Promise<unknown>) => {
     setCommandError(failure);
-    setCommandSource(mediaSource ?? source);
+    setCommandSource(source);
     setCommandAction(action);
     setRetryCommand(() => command);
+  }, []);
+  const onCommandError = (failure: ClientFailure | string | null, source?: MediaCommandSource, mediaSource?: MediaCommandSource, action?: MediaCommandAction, command?: () => Promise<unknown>) => {
+    if (!failure && commandError && typeof commandError === "object") callToasts.dismissFailure(commandError.code);
+    showCommandError(failure, mediaSource ?? source, action, command);
     if (failure && typeof failure !== "string") playSound("error", failure);
   };
   const layout = onLayoutChange ? (controlledLayout ?? uncontrolledLayout) : uncontrolledLayout;
@@ -224,20 +228,22 @@ export function SpaceView({
   });
   const seenConnected = useSeenConnected(participantsSlice.roster);
   const selfFocus = participantsSlice.roster.find((person) => person.participantId === self.participantId)?.focus;
-  const focusFailure = (cause: unknown) => onCommandError(cause instanceof Error ? cause.message : "The Focus action couldn't be completed.");
-  const stepAwayActions = selfFocus?.steppedAway
-    ? [{ label: FOCUS_COPY.imBack, run: () => void client.focus.return().catch(focusFailure) }]
-    : (
-        [
-          ["reading", FOCUS_COPY.reasons.reading],
-          ["notes", FOCUS_COPY.reasons.notes],
-          ["break", FOCUS_COPY.reasons.break],
-        ] as const
-      ).map(([reason, label]) => ({
-        label: `${FOCUS_COPY.stepAway} · ${label}`,
-        run: () => void client.focus.stepAway(reason).catch(focusFailure),
-      }));
-  const tiles = useMemo(
+  const steppedAway = selfFocus?.steppedAway !== undefined;
+  const stepAwayActions = useMemo(() => {
+    const focusFailure = (cause: unknown) => showCommandError(cause instanceof Error ? cause.message : "The Focus action couldn't be completed.");
+    if (steppedAway) return [{ label: FOCUS_COPY.imBack, run: () => void client.focus.return().catch(focusFailure) }];
+    return (
+      [
+        ["reading", FOCUS_COPY.reasons.reading],
+        ["notes", FOCUS_COPY.reasons.notes],
+        ["break", FOCUS_COPY.reasons.break],
+      ] as const
+    ).map(([reason, label]) => ({
+      label: `${FOCUS_COPY.stepAway} · ${label}`,
+      run: () => void client.focus.stepAway(reason).catch(focusFailure),
+    }));
+  }, [client, showCommandError, steppedAway]);
+  const currentTiles = useMemo(
     () =>
       toVideoParticipants(participantsSlice.roster, media.remote, localId, self.displayName ?? "You", media.local).map(({ isReconnecting, ...tile }) => ({
         ...tile,
@@ -247,6 +253,7 @@ export function SpaceView({
       })),
     [localId, media.local, media.remote, media.screenShare.hasAudio, participantsSlice.roster, seenConnected, self.displayName, selfFocus, stepAwayActions],
   );
+  const tiles = useStableParticipants(currentTiles);
   const buttons = spaceViewControlBarButtons({ features, canPublishScreen, presentingAvailable: presenting.available, canManageRecording, canSendReaction, canDrawWhiteboard });
   const headerLayout = pinnedId ? "focus" : layout;
   const updateLayout = (nextLayout: "grid" | "focus") => {

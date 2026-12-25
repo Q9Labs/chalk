@@ -43,7 +43,6 @@ export interface ParticipantTileProps {
     isHandRaised?: boolean;
     focus?: import("../participant-grid/ParticipantGrid").TileFocus;
     focusActions?: readonly import("./TileOptions").TileAction[];
-    handRaiseOrder?: number;
     /** 0 means unknown; 1–2 show a poor-connection badge. */
     connectionQuality?: 0 | 1 | 2 | 3 | 4;
     avatarUrl?: string;
@@ -51,6 +50,8 @@ export interface ParticipantTileProps {
     videoPublicationId?: string;
   };
   videoTrack?: MediaStreamTrack | null;
+  /** This person's place in the queue when more than one hand is up. */
+  handRaiseOrder?: number;
   /** Mirror the video horizontally. Defaults to the persisted self-view preference for local cameras, false for remote cameras. */
   mirror?: boolean;
   showName?: boolean;
@@ -100,6 +101,7 @@ export const ParticipantTile = React.memo(function ParticipantTile({ videoTrack,
 
 export const ParticipantTileSurface = React.memo(function ParticipantTileSurface({
   participant,
+  handRaiseOrder,
   mirror,
   showName = true,
   showStatus = true,
@@ -210,9 +212,9 @@ export const ParticipantTileSurface = React.memo(function ParticipantTileSurface
             ) : null}
             {showStatus && participant.isMuted && <StageIcon name="mute" size={14} className="shrink-0 text-[var(--chalk-overlay-danger)]" aria-label="Muted" />}
             {showStatus && participant.isHandRaised && (
-              <span className="flex shrink-0 items-center text-[var(--chalk-overlay-warning)]" role="img" aria-label={`Hand raised${participant.handRaiseOrder ? `, number ${participant.handRaiseOrder}` : ""}`}>
+              <span className="flex shrink-0 items-center text-[var(--chalk-overlay-warning)]" role="img" aria-label={`Hand raised${handRaiseOrder ? `, number ${handRaiseOrder}` : ""}`}>
                 <StageIcon name="hand" size={14} />
-                {participant.handRaiseOrder ? <b className="ml-px text-(length:--type-caption) font-bold">{participant.handRaiseOrder}</b> : null}
+                {handRaiseOrder ? <b className="ml-px text-(length:--type-caption) font-bold">{handRaiseOrder}</b> : null}
               </span>
             )}
           </>

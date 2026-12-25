@@ -8,6 +8,7 @@ import type { ParticipantDevice } from "@q9labsai/chalk-client";
 import { toVideoParticipants } from "../../selectors/space-selectors";
 import { Stage } from "../stage/Stage";
 import { buildStageItems, type StageItem } from "../stage/stage-items";
+import { useStableParticipants } from "../../internal/useStableParticipants";
 
 export type TileFocus = { readonly appState?: "active" | "inactive" | "background"; readonly windowed?: boolean; readonly steppedAway?: "reading" | "notes" | "break"; readonly allowed?: boolean };
 export interface Participant {
@@ -80,10 +81,11 @@ export function ParticipantGrid(props: ParticipantGridProps): React.JSX.Element 
   const participantsSlice = useParticipants();
   const media = useMedia();
   const localId = self.participantId ?? "local";
-  const participants = useMemo(() => {
+  const current = useMemo(() => {
     const hasLocalPresence = Boolean(self.participantId || self.displayName || Object.values(media.local).some((track) => track.state !== "disabled"));
     return hasLocalPresence ? toVideoParticipants(participantsSlice.roster, media.remote, localId, self.displayName ?? "You", media.local) : [];
   }, [localId, media.local, media.remote, participantsSlice.roster, self.displayName, self.participantId]);
+  const participants = useStableParticipants(current);
 
   return <ParticipantGridSurface {...props} participants={participants} />;
 }
