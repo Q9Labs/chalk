@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -58,6 +59,7 @@ type recordingPipelineQuerier interface {
 	InsertRecordingPresentation(context.Context, sqlc.InsertRecordingPresentationParams) (sqlc.RecordingPresentation, error)
 	InsertRecordingPresentationAsset(context.Context, sqlc.InsertRecordingPresentationAssetParams) (sqlc.RecordingPresentationAsset, error)
 	ListRecordingDeadLetters(context.Context, sqlc.ListRecordingDeadLettersParams) ([]sqlc.RecordingJob, error)
+	ListRecordingJobsWithoutSource(context.Context) ([]sqlc.ListRecordingJobsWithoutSourceRow, error)
 	ListRecordingJobsForReconciliation(context.Context, sqlc.ListRecordingJobsForReconciliationParams) ([]sqlc.RecordingJob, error)
 	LockRecordingCapacity(context.Context) (int16, error)
 	ExpireRecordingReservations(context.Context, pgtype.Timestamptz) ([]sqlc.ExpireRecordingReservationsRow, error)
@@ -173,6 +175,8 @@ type RecordingPipelineRepository struct {
 	transcriptionEnabled     bool
 	recordingBundleV2Enabled bool
 	colocatedGrace           time.Duration
+	// reportedWithoutSource holds the jobs that maintenance already reported as passed over, so each is logged once.
+	reportedWithoutSource *sync.Map
 }
 
 func NewRecordingPipelineRepository(queries recordingPipelineQuerier) RecordingPipelineRepository {
@@ -180,11 +184,11 @@ func NewRecordingPipelineRepository(queries recordingPipelineQuerier) RecordingP
 }
 
 func NewRecordingPipelineRepositoryWithQueriesAndTransactor(queries recordingPipelineQuerier, transactor recordingPipelineTransactor, decorate func(sqlc.Querier) sqlc.Querier) RecordingPipelineRepository {
-	return RecordingPipelineRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now}
+	return RecordingPipelineRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now, reportedWithoutSource: &sync.Map{}}
 }
 
 func NewRecordingPipelineRepositoryWithPool(pool *pgxpool.Pool) RecordingPipelineRepository {
-	return RecordingPipelineRepository{queries: sqlc.New(pool), transactor: pool, now: time.Now}
+	return RecordingPipelineRepository{queries: sqlc.New(pool), transactor: pool, now: time.Now, reportedWithoutSource: &sync.Map{}}
 }
 
 func (r RecordingPipelineRepository) WithRecordingPresentationProfile(profile recordingpresentation.Profile) (RecordingPipelineRepository, error) {
@@ -846,46 +850,6 @@ func (r RecordingPipelineRepository) RelinquishCapture(ctx context.Context, inpu
 	job := mapRelinquishedCaptureJob(row)
 	job.CaptureEpoch = input.CaptureEpoch
 	return job, nil
-}
-
-func (r RecordingPipelineRepository) RecoverExpired(ctx context.Context) ([]recordingpipeline.Job, error) {
-	var rows []sqlc.RecoverExpiredRecordingJobsRow
-	var metrics []webhookCommitMetric
-	err := r.transaction(ctx, func(tx pgx.Tx, queries recordingPipelineQuerier) error {
-		var err error
-		rows, err = queries.RecoverExpiredRecordingJobs(ctx, int32(recordingpipeline.MaximumRenderDuration/time.Second))
-		if err != nil {
-			return err
-		}
-		if err := queries.DrainCaptureStopPublications(ctx, pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}); err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if row.State != "terminal_failure" || row.Kind == "transcription" {
-				continue
-			}
-			metric, err := produceRecordingWebhook(ctx, tx, id(row.TenantID), id(row.RecordingID), "failed", timestamp(row.UpdatedAt), row.ErrorCode.String)
-			if err != nil {
-				return err
-			}
-			metrics = append(metrics, metric)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("recover expired recording jobs: %w", err)
-	}
-	jobs := make([]recordingpipeline.Job, 0, len(rows))
-	for _, row := range rows {
-		job := mapRecoveredJob(row)
-		jobs = append(jobs, job)
-		logRecoveredRecordingJob(ctx, job)
-		logSlowCaptureRetry(ctx, job, row.RetriesSlowly)
-	}
-	for _, metric := range metrics {
-		metric.Record(ctx)
-	}
-	return jobs, nil
 }
 
 func (r RecordingPipelineRepository) ListDeadLetters(ctx context.Context, tenantID utilities.ID, limit int) ([]recordingpipeline.Job, error) {

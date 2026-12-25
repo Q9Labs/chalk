@@ -60,8 +60,9 @@ func (q *Queries) GetRecordingPresentationBaseline(ctx context.Context, arg GetR
 
 const getRecordingPresentationCompletionSource = `-- name: GetRecordingPresentationCompletionSource :one
 with authority as (
-    select jobs.tenant_id, reservations.space_id, jobs.episode_id,
-        jobs.recording_id, pipelines.capture_epoch
+    -- The epoch the completion settles on, which is older than the attempt's when the attempt stored nothing.
+    select jobs.tenant_id, reservations.space_id, jobs.episode_id, jobs.recording_id,
+        coalesce(recording_capture_finish_epoch(jobs.recording_id), pipelines.capture_epoch)::bigint as capture_epoch
     from recording_job_attempt_authorities attempts
     join recording_jobs jobs on jobs.id = attempts.job_id
     join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
