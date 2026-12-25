@@ -261,8 +261,8 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-root-checks-${{ runner.os }}-${{ hashFiles('apps/api/go.sum', 'apps/api/**/*.go') }}
-          restore-keys: go-root-checks-${{ runner.os }}-
+          key: go-api-${{ runner.os }}-${{ hashFiles('apps/api/go.sum', 'apps/api/**/*.go') }}
+          restore-keys: go-api-${{ runner.os }}-
 
       # The Sync model check (formal-sync) needs Java and the SFU promotion tests need gpg. The hosted image has both; the Instabox snapshot has neither.
       - name: Install Java and gpg for the checks lane
@@ -543,8 +543,8 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-sync-${{ runner.os }}-${{ hashFiles('apps/api/go.sum', 'apps/api/**/*.go') }}
-          restore-keys: go-sync-${{ runner.os }}-
+          key: go-api-${{ runner.os }}-${{ hashFiles('apps/api/go.sum', 'apps/api/**/*.go') }}
+          restore-keys: go-api-${{ runner.os }}-
 
       - name: Set up Erlang and Elixir
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
