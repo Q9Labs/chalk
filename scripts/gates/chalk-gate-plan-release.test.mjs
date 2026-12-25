@@ -33,7 +33,7 @@ test("a change to the release scripts, the managed-host controller or the scorec
   assert.ok(!selected(["apps/web/src/App.tsx"], "pull_request").includes("release-contracts"));
   assert.ok(!selected(["scripts/recorder/compare-frames.mjs"], "pull_request").includes("release-contracts"));
   assert.ok(!selected(["apps/api/internal/httpapi/router_test.go"], "pull_request").includes("release-contracts"));
-  assert.equal(laneGroup("release-contracts"), "checks");
+  assert.equal(laneGroup("release-contracts"), "release-contracts");
 });
 
 test("a file under a release-contract root is one the Gate already runs the plan checks for, and a workflow-only change is not", async () => {
