@@ -30,7 +30,7 @@ Checks:
   - gofmt check, non-mutating
   - go mod tidy -diff
   - go tool sqlc vet
-  - go test -vet=off ./... and lifecycle smoke test in one lane
+  - every Go test, the PostgreSQL package as several processes, and the lifecycle smoke test in one lane
   - migration validation proofs in one PostgreSQL lane
   - go vet ./..., GOOS=windows go vet ./..., staticcheck, and govulncheck in parallel lanes
 
@@ -104,7 +104,7 @@ run_lane_command() {
 }
 
 database_tests_and_lifecycle() {
-  run_lane_command "Tests" go test -vet=off ./... || return "$?"
+  run_lane_command "Tests" ./scripts/test-in-parallel.sh || return "$?"
   run_lane_command "Lifecycle smoke test" ./scripts/smoke-lifecycle.mjs || return "$?"
 }
 
@@ -163,6 +163,7 @@ start_lane() {
     trap lane_signal INT TERM
     "$@"
     status="$?"
+    printf 'Lane ended %ss into the gate with status %s: %s\n' "${SECONDS}" "${status}" "${label}"
     printf '%s\n' "${status}" > "${status_file}.tmp"
     mv "${status_file}.tmp" "${status_file}"
     exit "${status}"
@@ -196,6 +197,7 @@ trap 'exit 143' TERM
 trap cleanup_lanes EXIT
 
 run_postgres_gate() {
+  export CHALK_GATE_POSTGRES_COPIES="${CHALK_GATE_POSTGRES_COPIES:-3}"
   run_lane_command "Postgres preparation + database lane" \
     "${repository_root}/scripts/gates/with-postgres.sh" \
     --api-gate-db-lane -- "${script_directory}/gate.sh" --database-lane

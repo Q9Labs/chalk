@@ -85,7 +85,7 @@ func testRecordingDeleteAdmissionRace(t *testing.T, admit func(context.Context, 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		var waiters int
-		if err := pool.QueryRow(ctx, `select count(*) from pg_locks where locktype = 'advisory' and not granted`).Scan(&waiters); err != nil {
+		if err := pool.QueryRow(ctx, `select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`).Scan(&waiters); err != nil {
 			t.Fatalf("inspect advisory lock waiters: %v", err)
 		}
 		if waiters > 0 {

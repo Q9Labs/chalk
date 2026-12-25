@@ -412,7 +412,7 @@ jobs:
     timeout-minutes: 18
     env:
       GATE_VULN_BASE_REF: ${{ github.event_name == 'workflow_dispatch' && 'origin/master' || contains(fromJSON('["pull_request", "merge_group"]'), github.event_name) && needs.changes.result == 'success' && needs.changes.outputs.full == 'false' && (github.event.merge_group.base_sha || format('origin/{0}', github.base_ref)) || '' }}
-      GOMAXPROCS: "2"
+      GOMAXPROCS: "4"
       # A cached Go test result would not see migration or database changes.
       GOFLAGS: -buildvcs=false -count=1
     permissions:
