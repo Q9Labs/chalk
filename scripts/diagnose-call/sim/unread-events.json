@@ -24,6 +24,7 @@
     "participant_media.": "media credential authentication"
   },
   "blind_spots": {
+    "chalk_sfu.country_hint_unrecognized": "a Tenant's server sent a country hint the API does not know when creating an Episode: no engine reads placement inputs yet",
     "chalk_sfu.capacity_wait": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
     "chalk_sfu.overflow": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
     "chalk_sfu.pending_demand_unrecorded": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
