@@ -126,7 +126,7 @@ jobs:
           path: |
             apps/sync/deps
             apps/sync/_build
-          key: sync-mix-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
+          key: sync-mix-dev-test-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
           lookup-only: true
 
       - name: Set up Erlang and Elixir
@@ -136,7 +136,8 @@ jobs:
           version-file: .tool-versions
           version-type: strict
 
-      # Same fetch, retry and test-environment compile that apps/sync/scripts/gate.sh runs.
+      # Same fetch, retry and test-environment compile that apps/sync/scripts/gate.sh runs. Credo there and the dashboard proofs use
+      # the dev environment, which otherwise compiles every dependency again.
       - name: Fetch and compile Mix dependencies
         if: steps.saved.outputs.cache-hit != 'true'
         working-directory: apps/sync
@@ -149,6 +150,7 @@ jobs:
             sleep "$delay"
           done
           mix compile
+          MIX_ENV=dev mix compile
 
       - name: Save Mix dependencies
         if: steps.saved.outputs.cache-hit != 'true'
@@ -157,4 +159,4 @@ jobs:
           path: |
             apps/sync/deps
             apps/sync/_build
-          key: sync-mix-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
+          key: sync-mix-dev-test-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}

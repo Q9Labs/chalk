@@ -244,12 +244,13 @@ jobs:
           path: |
             apps/sync/deps
             apps/sync/_build
-          key: sync-mix-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
+          key: sync-mix-dev-test-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
           # A changed mix.lock still starts from the last saved dependencies, so only the changed packages come from Hex.
-          restore-keys: sync-mix-${{ runner.os }}-
+          restore-keys: sync-mix-dev-test-${{ runner.os }}-
 
+      # The hosted image has psql; the Instabox snapshot does not.
       - name: Install the dashboard database client
-        if: startsWith(matrix.group, 'dashboard-')
+        if: startsWith(matrix.group, 'dashboard-') && runner.environment == 'self-hosted'
         uses: ./.github/actions/apt-install
         with:
           packages: postgresql-client
@@ -559,9 +560,9 @@ jobs:
           path: |
             apps/sync/deps
             apps/sync/_build
-          key: sync-mix-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
+          key: sync-mix-dev-test-${{ runner.os }}-${{ hashFiles('apps/sync/mix.lock') }}
           # A changed mix.lock still starts from the last saved dependencies, so only the changed packages come from Hex.
-          restore-keys: sync-mix-${{ runner.os }}-
+          restore-keys: sync-mix-dev-test-${{ runner.os }}-
 
       - name: Install Chromium for the browser reconnection proof
         if: matrix.part == 'clients'

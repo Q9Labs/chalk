@@ -6,15 +6,30 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 proof="${1:-}"
-pnpm exec turbo run build --filter=@q9labsai/chalk-client...
-# A Hex download can fail for a moment, so a failed fetch is retried a bounded number of times.
-for delay in 10 30 0; do
-  (cd apps/sync && MIX_ENV=dev mix deps.get) && break
-  ((delay)) || exit 1
-  echo "mix deps.get failed; retrying in ${delay}s" >&2
-  sleep "$delay"
+build_sync() {
+  # A Hex download can fail for a moment, so a failed fetch is retried a bounded number of times.
+  local delay
+  for delay in 10 30 0; do
+    (cd apps/sync && MIX_ENV=dev mix deps.get) && break
+    ((delay)) || return 1
+    echo "mix deps.get failed; retrying in ${delay}s" >&2
+    sleep "$delay"
+  done
+  (cd apps/sync && MIX_ENV=dev mix compile)
+}
+# The builds share no files, so they run side by side. The Go builds fill the build cache that real-engine.sh links from.
+builds=()
+pnpm exec turbo run build --filter=@q9labsai/chalk-client... &
+builds+=("$!")
+build_sync &
+builds+=("$!")
+(cd apps/api && GOFLAGS=-buildvcs=false go build -o /dev/null ./cmd) &
+builds+=("$!")
+(cd features/media/sfu && GOFLAGS=-buildvcs=false go build -o /dev/null ./cmd/sfu) &
+builds+=("$!")
+for build in "${builds[@]}"; do
+  wait "$build" || { status="$?"; kill "${builds[@]}" 2>/dev/null || true; wait; exit "$status"; }
 done
-(cd apps/sync && MIX_ENV=dev mix compile)
 case "$proof" in
   http)
     # The HTTP proof has no Sync consumer to release SFU seats on End.
