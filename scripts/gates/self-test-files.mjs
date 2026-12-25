@@ -11,6 +11,7 @@ export const selfTestFiles = [
   "scripts/gates/ci-timings.test.mjs",
   "scripts/gates/command-batches.test.mjs",
   "scripts/gates/feature-map.test.mjs",
+  "scripts/gates/gate-plan-once.test.mjs",
   "scripts/gates/mock-calls.test.mjs",
   "scripts/gates/pins.test.mjs",
   "scripts/gates/ratchets.test.mjs",

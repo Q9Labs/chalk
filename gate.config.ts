@@ -17,8 +17,16 @@ const explicitFiles = process.env.GATE_FILES !== undefined || process.argv.some(
 
 type GateContext = { allChangedFiles: readonly string[]; scope: string; classification: { fullRequired: boolean }; target: string | undefined; base?: string };
 
+// Every lane asks for the plan, and building it reads each workspace manifest through git. The runner hands all lanes
+// one context object, so the plan is built once per context instead of once per lane.
+const plans = new WeakMap<GateContext, ReturnType<typeof createGatePlan>>();
+
 function chalkPlan(context: GateContext) {
-  return createGatePlan([...context.allChangedFiles], gatePlanOptions(context));
+  const known = plans.get(context);
+  if (known) return known;
+  const plan = createGatePlan([...context.allChangedFiles], gatePlanOptions(context));
+  plans.set(context, plan);
+  return plan;
 }
 
 const namedLane = process.argv.some((argument) => argument.startsWith("--lane"));
