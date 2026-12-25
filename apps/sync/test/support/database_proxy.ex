@@ -27,27 +27,24 @@ defmodule ChalkSync.DatabaseProxy do
     Process.exit(proxy, :kill)
   end
 
-  defp accept(listener, {host, port} = upstream, on_trip) do
+  defp accept(listener, upstream, on_trip) do
     {:ok, client} = :gen_tcp.accept(listener)
 
     case :gen_tcp.recv(client, 0, 5_000) do
-      {:ok, @cancel_request <> _key} ->
-        :gen_tcp.close(client)
-
-      {:ok, first} ->
-        {:ok, server} =
-          :gen_tcp.connect(host, port, [:binary, active: false, nodelay: true], 5_000)
-
-        :ok = :gen_tcp.send(server, first)
-        answered = :atomics.new(1, [])
-        spawn_link(fn -> relay(client, server, fn -> trip(answered, on_trip) end) end)
-        spawn_link(fn -> relay(server, client, fn -> :atomics.put(answered, 1, 1) end) end)
-
-      {:error, _reason} ->
-        :gen_tcp.close(client)
+      {:ok, @cancel_request <> _key} -> :gen_tcp.close(client)
+      {:ok, first} -> forward(client, first, upstream, on_trip)
+      {:error, _reason} -> :gen_tcp.close(client)
     end
 
     accept(listener, upstream, on_trip)
+  end
+
+  defp forward(client, first, {host, port}, on_trip) do
+    {:ok, server} = :gen_tcp.connect(host, port, [:binary, active: false, nodelay: true], 5_000)
+    :ok = :gen_tcp.send(server, first)
+    answered = :atomics.new(1, [])
+    spawn_link(fn -> relay(client, server, fn -> trip(answered, on_trip) end) end)
+    spawn_link(fn -> relay(server, client, fn -> :atomics.put(answered, 1, 1) end) end)
   end
 
   defp trip(answered, on_trip) do
