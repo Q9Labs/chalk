@@ -1,11 +1,11 @@
 name: Cut nightly
 on:
   # The merge queue lands a commit on master only after its Gate passed, so a push to master starts a cut at once (the plan
-  # reads the landed Gate). The hourly run is the safety net for a cut the cooldown deferred.
+  # reads the landed Gate). The half-hourly run is the safety net for a cut the cooldown deferred.
   push:
     branches: [master]
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
