@@ -173,8 +173,6 @@ export class SFUClient implements ClientMediaPlane {
   #viewerLayerUpdating = false;
   #viewerLayerUpdateAt = Number.NEGATIVE_INFINITY;
   #syncPublications: readonly MediaPublication[] = [];
-  // Publications the latest listing marks as muted in place. They stay listed and held while Sync shows them off.
-  #mutedInPlace: ReadonlySet<string> = new Set();
   readonly #videoTiles: VideoTileSubscriptions;
   readonly #stopObservingVideoTiles: () => void;
   #videoTileWake: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -1181,11 +1179,10 @@ export class SFUClient implements ClientMediaPlane {
     await this.#retireDroppedReceivers(generation);
     const cursor = this.#nextRemotePublicationCursor(authoritative);
     if (cursor === null) return;
-    this.#mutedInPlace = new Set(authoritative.publications.filter((publication) => publication.paused).map((publication) => publication.publicationId));
     const inputRevision = this.#pulls.inputRevision;
     const advertised = this.#desiredRemotePublications(authoritative, cursor);
     this.#receiveHealth.roster(advertised.values());
-    this.#pulls.prune(new Set([...advertised.values()].map((publication) => publication.publicationId)));
+    this.#pulls.prune([...advertised.values()]);
     const visible = this.#visibleRemotePublications(advertised);
     // Only the authoritative roster counts: the early-pull pass sees the Sync projection, which is empty while Sync is down.
     this.#hiddenVideos = advertised.size - visible.size;
@@ -2136,11 +2133,7 @@ export class SFUClient implements ClientMediaPlane {
     );
   }
   #heldTrackSyncShowsOff(): boolean {
-    // A microphone muted in place stays listed on purpose, so re-reading the listing would never drop it.
-    return this.#syncPublications.some((publication) => {
-      const held = publication.enabled ? undefined : this.#remoteTracks.get(publicationKey(publication));
-      return held !== undefined && !this.#mutedInPlace.has(held.publicationId);
-    });
+    return this.#syncPublications.some((publication) => !publication.enabled && this.#pulls.awaitsClose(this.#remoteTracks.get(publicationKey(publication))));
   }
   #projectLocalPublications(): readonly MediaPublication[] {
     return [...this.#locals.tracks.values()].map((state) => ({
