@@ -82,6 +82,7 @@ Two hosts can hold the same installed release: the AWS node and the DigitalOcean
 | The other host died                         | This host starts after watching a still beat for 30 seconds by its own clock.                                                                                                                                                                           |
 | This host was cut off and another took over | At its first renewal after the database answers again, `chalk-host-lease-lost.service` stops everything here. Until then the two overlap only while this host cannot reach Postgres, plus up to 5 seconds and the time its units take to stop.          |
 | The database is away                        | A running host keeps running and keeps trying to renew. A starting host waits, because an unreadable lease never counts as a dead holder.                                                                                                               |
+| The lease cannot start, in a deploy         | After 2 minutes, for example with a wrong database address, the deploy fails and the controller starts the previous release again. A boot restore fails the same way and tries again.                                                                   |
 
 A release that changes only the API image does not restart the lease process, because that would stop the tunnel too. A crash of the process on Ubuntu 24.04 (systemd 255) restarts the units that need it, as a Redis crash does.
 

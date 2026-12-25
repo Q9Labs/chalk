@@ -476,6 +476,19 @@ if [[ "${FAKE_ANOTHER_HOST:-false}" == true && "$*" == '--user start chalk-runti
   : >"${running_units}/chalk-redis.service"
   exit 1
 fi
+# This release cannot reach its database, so its lease never becomes active. The start of the target waits for it until
+# the lease is stopped.
+if [[ -n "${FAKE_RELEASE_WITHOUT_DATABASE:-}" && "$*" == '--user start chalk-runtime.target' ]] && jq -e --arg id "$FAKE_RELEASE_WITHOUT_DATABASE" '.release_id == $id' "${CHALK_CONTROLLER_RUN_ROOT:?}/release/release-manifest.json" >/dev/null; then
+  lease_stops() { grep -c 'stop chalk-host-lease.service' "$FAKE_COMMAND_LOG" || true; }
+  : >"${running_units}/chalk-redis.service"
+  stops_before="$(lease_stops)"
+  for ((tenths = 0; tenths < 300; tenths += 1)); do
+    [[ "$(lease_stops)" == "$stops_before" ]] || exit 1
+    sleep 0.1
+  done
+  printf 'FAIL the start waited for the lease without end\n' >>"${FAKE_COMMAND_LOG}"
+  exit 1
+fi
 if [[ "$*" == '--user show -p ExecMainStatus --value chalk-host-lease.service' ]]; then
   if [[ "${FAKE_ANOTHER_HOST:-false}" == true ]]; then echo 75; else echo 0; fi
   exit
@@ -1638,6 +1651,22 @@ grep -Fxq 'RestartPreventExitStatus=75' "${managed_root}/systemd/chalk-runtime-r
 printf '0' >"${fixture_root}/health-index"
 run_restore "$cutover_state" ok >/dev/null || fail "the restore did not start after the other host was gone"
 [[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "the failover did not start the runtime"
+# A release whose lease cannot start, here for a wrong database address, must not hold the deploy: the release before it returns.
+make_request unreachable "${fixture_root}/unreachable-request.json"
+make_manifest unreachable >"${fixture_root}/unreachable-manifest.json"
+printf '0' >"${fixture_root}/health-index"
+: >"${fixture_root}/commands.log"
+# Its database address differs, so the lease that runs now is stopped for it.
+printf 'stale\n' >"${fixture_root}/run/runtime-units/chalk-host-lease"
+active_before="$(sha256sum <"${cutover_state}/active-release.json")"
+if CHALK_HOST_LEASE_START_SECONDS=1 FAKE_RELEASE_WITHOUT_DATABASE=unreachable run_controller "$cutover_state" "${fixture_root}/unreachable-request.json" "${fixture_root}/unreachable-manifest.json" ok >"${fixture_root}/unreachable.log" 2>&1; then
+  fail "a release whose host lease could not start went live"
+fi
+! grep -Fq 'waited for the lease without end' "${fixture_root}/commands.log" || fail "nothing ended the start of a host lease that cannot start"
+grep -Fq 'FAIL the host lease did not start within 1 seconds' "${fixture_root}/unreachable.log" || fail "the deploy did not say that the host lease could not start"
+grep -Fq '"status":"rolled_back"' "${fixture_root}/unreachable.log" || fail "the release before one whose host lease cannot start did not return: $(tail -n 1 "${fixture_root}/unreachable.log")"
+[[ "$(sha256sum <"${cutover_state}/active-release.json")" == "$active_before" ]] || fail "a release whose host lease could not start moved the active release"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" && -e "${fixture_root}/commands.log.running-units/chalk-api.service" ]] || fail "the release before one whose host lease cannot start is not running"
 noflag_state="${fixture_root}/noflag-state"
 mkdir -p "$noflag_state"
 run_controller "$noflag_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "the base release did not deploy"
