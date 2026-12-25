@@ -3,13 +3,30 @@ name: Boot smoke
 # Starts the whole dev stack (web, API, Sync, Postgres, Redis, Chalk SFU) from an empty machine with `pnpm dev`, checks it with
 # `pnpm dev:doctor`, drives one call with fake media through the Chalk SFU, and tears it down.
 # The other Gate lanes do not start the full dev stack or drive a call on it.
-# A merge group runs it when it changes any file in `the paths in the Select step` below, because `merge_group` has no path filter. A pull
+# A push to master runs it when it changes any file in the push paths below. Only one master run goes at a time and a newer push
+# replaces the one that is waiting, so a burst of landings boots the newest commit instead of every merge group in between. A pull
 # request runs it only when it changes the dev stack itself (`scripts/dev`, the verify-chalk skill, this file, the tool
-# versions), so ordinary application changes boot once, at the merge group. It is not a required check, so a failure never
-# blocks a merge. Master pushes do not run it: the merge group booted the same code. Run it by hand on a branch with
-# `workflow_dispatch`.
+# versions). It is not a required check and never blocked a merge, so running it after the merge gives up no protection.
+# Run it by hand on a branch with `workflow_dispatch`.
 on:
-  merge_group:
+  push:
+    branches: [master]
+    paths:
+      - apps/web/**
+      - apps/api/**
+      - apps/sync/**
+      - scripts/dev/**
+      - scripts/deploy/**
+      - scripts/web-proof/**
+      - packages/**
+      - sdks/typescript/**
+      - .agents/skills/verify-chalk/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .tool-versions
+      - .github/workflows/boot-smoke.yml
+      - "!**/*.md"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -24,43 +41,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: boot-smoke-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: boot-smoke-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    name: Select boot smoke
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    outputs:
-      boot: ${{ steps.select.outputs.boot }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-      - name: Select
-        id: select
-        env:
-          GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          if [[ "${{ github.event_name }}" != "merge_group" ]]; then
-            echo "boot=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          # The same paths as the pull request filter used to list. A failed diff boots anyway.
-          changed=$(git diff --name-only "${GROUP_BASE_SHA}...HEAD" -- \
-            apps/web apps/api apps/sync scripts/dev scripts/deploy scripts/web-proof packages sdks/typescript \
-            .agents/skills/verify-chalk package.json pnpm-lock.yaml pnpm-workspace.yaml .tool-versions \
-            .github/workflows/boot-smoke.yml ':(exclude,glob)**/*.md') || changed=failed
-          if [[ -n "${changed}" ]]; then echo "boot=true" >> "${GITHUB_OUTPUT}"; else echo "boot=false" >> "${GITHUB_OUTPUT}"; fi
-          cat "${GITHUB_OUTPUT}"
-
   boot:
-    needs: changes
-    if: ${{ needs.changes.outputs.boot == 'true' }}
+    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
