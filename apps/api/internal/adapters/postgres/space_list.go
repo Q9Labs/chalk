@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/pagination"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
@@ -47,11 +48,10 @@ func (r SpaceRepository) ListSpacesFiltered(ctx context.Context, tenantID utilit
 		Page:   pagination.Page{PageSize: size, HasMore: hasMore},
 	}
 	for _, row := range rows {
-		space, err := r.withSpaceRoles(ctx, mapSpace(row.space))
-		if err != nil {
-			return spaces.SpaceList{}, err
-		}
-		list.Spaces = append(list.Spaces, space)
+		list.Spaces = append(list.Spaces, mapSpace(row.space))
+	}
+	if err := r.loadSpaceRoles(ctx, tenantID, list.Spaces); err != nil {
+		return spaces.SpaceList{}, err
 	}
 	if hasMore && len(rows) > 0 {
 		last := rows[len(rows)-1]
@@ -59,6 +59,33 @@ func (r SpaceRepository) ListSpacesFiltered(ctx context.Context, tenantID utilit
 	}
 
 	return list, nil
+}
+
+// loadSpaceRoles sets the roles of a page of one Tenant's Spaces with one query, however long the page is.
+func (r SpaceRepository) loadSpaceRoles(ctx context.Context, tenantID utilities.ID, page []spaces.Space) error {
+	if len(page) == 0 {
+		return nil
+	}
+	ids := make([]pgtype.UUID, 0, len(page))
+	for _, space := range page {
+		ids = append(ids, uuid(space.ID))
+	}
+	rows, err := r.queries.ListRolesForSpaces(ctx, sqlc.ListRolesForSpacesParams{TenantID: uuid(tenantID), SpaceIds: ids})
+	if err != nil {
+		return fmt.Errorf("list roles for spaces: %w", err)
+	}
+	roles := make(map[utilities.ID][]spaces.Role, len(page))
+	for _, row := range rows {
+		role := mapSpaceRole(row)
+		roles[role.SpaceID] = append(roles[role.SpaceID], role)
+	}
+	for i := range page {
+		page[i].Roles = roles[page[i].ID]
+		if page[i].Roles == nil {
+			page[i].Roles = []spaces.Role{}
+		}
+	}
+	return nil
 }
 
 type spaceListRow struct {

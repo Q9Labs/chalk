@@ -412,6 +412,7 @@ type Querier interface {
 	// itself, and Sync marks the superseded one failed with participant_inactive and
 	// makes the Participant active again.
 	ListRenewableSourceGrants(ctx context.Context, arg ListRenewableSourceGrantsParams) ([]ListRenewableSourceGrantsRow, error)
+	ListRolesForSpaces(ctx context.Context, arg ListRolesForSpacesParams) ([]SpaceRole, error)
 	ListRoutableSFUWindowNodes(ctx context.Context, applicationID string) ([]ListRoutableSFUWindowNodesRow, error)
 	ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandParams) ([]ListSFULiveDemandRow, error)
 	// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
