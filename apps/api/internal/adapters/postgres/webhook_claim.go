@@ -45,25 +45,8 @@ func (r WebhookDispatchRepository) Claim(ctx context.Context, owner string, batc
 	claimedTenants := make([]pgtype.UUID, 0, len(rows))
 	claims := make([]webhooks.Claim, 0, len(rows))
 	for _, row := range rows {
-		attemptID, idErr := utilities.NewID()
-		if idErr != nil {
-			return nil, idErr
-		}
-		_, err = tx.Exec(ctx, `insert into webhook_delivery_attempts (id,tenant_id,delivery_id,attempt_number,started_at,outcome) values ($1,$2,$3,$4,now(),'started')`, uuid(attemptID), row.TenantID, row.ID, row.AttemptCount)
+		claim, err := startWebhookAttempt(ctx, tx, row, token)
 		if err != nil {
-			return nil, err
-		}
-		claim, err := loadWebhookClaim(ctx, tx, row, token)
-		if err != nil {
-			return nil, err
-		}
-		claim.AttemptID = attemptID
-		attemptJourneyID, idErr := utilities.NewID()
-		if idErr != nil {
-			return nil, idErr
-		}
-		claim.AttemptJourneyEventID = attemptJourneyID
-		if err := insertWebhookJourneyEvent(ctx, tx, attemptJourneyID, claim.JourneyID, int64(2+claim.AttemptNumber*2), "webhook.delivery.attempt_started", "started", claim.AttemptParentJourneyEventID, "", "", map[string]any{"attempt_number": claim.AttemptNumber, "delivery_id": claim.DeliveryID.String()}); err != nil {
 			return nil, err
 		}
 		claims = append(claims, claim)
@@ -76,6 +59,30 @@ func (r WebhookDispatchRepository) Claim(ctx context.Context, owner string, batc
 		return claims, fmt.Errorf("reorder claimed webhook tenants: %w", err)
 	}
 	return claims, nil
+}
+
+// startWebhookAttempt records the attempt a claimed delivery begins and loads what sending it needs.
+func startWebhookAttempt(ctx context.Context, tx pgx.Tx, delivery sqlc.WebhookDelivery, token utilities.ID) (webhooks.Claim, error) {
+	attemptID, err := utilities.NewID()
+	if err != nil {
+		return webhooks.Claim{}, err
+	}
+	if _, err := tx.Exec(ctx, `insert into webhook_delivery_attempts (id,tenant_id,delivery_id,attempt_number,started_at,outcome) values ($1,$2,$3,$4,now(),'started')`, uuid(attemptID), delivery.TenantID, delivery.ID, delivery.AttemptCount); err != nil {
+		return webhooks.Claim{}, err
+	}
+	claim, err := loadWebhookClaim(ctx, tx, delivery, token)
+	if err != nil {
+		return webhooks.Claim{}, err
+	}
+	claim.AttemptID = attemptID
+	claim.AttemptJourneyEventID, err = utilities.NewID()
+	if err != nil {
+		return webhooks.Claim{}, err
+	}
+	if err := insertWebhookJourneyEvent(ctx, tx, claim.AttemptJourneyEventID, claim.JourneyID, int64(2+claim.AttemptNumber*2), "webhook.delivery.attempt_started", "started", claim.AttemptParentJourneyEventID, "", "", map[string]any{"attempt_number": claim.AttemptNumber, "delivery_id": claim.DeliveryID.String()}); err != nil {
+		return webhooks.Claim{}, err
+	}
+	return claim, nil
 }
 
 func loadWebhookClaim(ctx context.Context, tx pgx.Tx, delivery sqlc.WebhookDelivery, token utilities.ID) (webhooks.Claim, error) {
