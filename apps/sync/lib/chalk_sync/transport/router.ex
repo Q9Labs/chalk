@@ -263,11 +263,11 @@ defmodule ChalkSync.Transport.Router do
     conn
   end
 
-  # A deploy asks on the host's own port, and waits until everyone is back before it moves them again. The tunnel and
+  # A deploy asks on the host's own port, and waits until everyone is back before it goes on. The tunnel and
   # the direct proxy both name the client, so the public never sees how many people are connected.
   defp socket_counts(conn) do
     if get_req_header(conn, "cf-connecting-ip") == [] do
-      %{open_sockets: NodeSockets.count(), newest_socket_age_ms: NodeSockets.newest_age_ms()}
+      %{open_sockets: NodeSockets.count()}
     else
       %{}
     end

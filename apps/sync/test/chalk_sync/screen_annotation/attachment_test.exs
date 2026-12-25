@@ -4,6 +4,7 @@ defmodule ChalkSync.ScreenAnnotation.AttachmentTest do
   alias ChalkSync.Auth.JWTTokenVerifier
   alias ChalkSync.ScreenAnnotation.{Attachment, Availability, Proof, Repository}
   alias ChalkSync.TestWSClient
+  alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.UUID
 
   @issuer "https://api.chalk.test"
@@ -214,6 +215,15 @@ defmodule ChalkSync.ScreenAnnotation.AttachmentTest do
 
     assert {:ok, denied} = TestWSClient.connect(ctx.port, "/v1/screen-annotation/helper")
     assert {:closed, 1008, "screen_annotation_disabled", _denied} = TestWSClient.recv(denied)
+  end
+
+  test "a Helper closes with its Episode when this Sync stops, and no other Helper does", ctx do
+    {socket, _layer} = connect_attachment(ctx)
+    :ok = CompanionSockets.close(%{ctx.host.episode | episode_id: UUID.generate()})
+    assert {:json, %{"state" => _state}, socket} = TestWSClient.recv(socket)
+
+    :ok = CompanionSockets.close(ctx.host.episode)
+    assert {:closed, 1012, "server draining", _socket} = TestWSClient.recv(socket)
   end
 
   defp connect_attachment(ctx) do
