@@ -3,8 +3,76 @@
   "slice": 5,
   "title": "Screen share",
   "prefixes": ["share"],
-  "fields": [],
-  "events": [],
+  "fields": [
+    {
+      "name": "annotation_surface",
+      "type": "enum",
+      "values": ["screen", "document"],
+      "sensitivity": null,
+      "doc": "What was drawn on: a screen share or a page of a presented Document. The client's annotation_failed row uses the same name and values."
+    },
+    {
+      "name": "annotation_command",
+      "type": "enum",
+      "values": ["bind", "commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"],
+      "sensitivity": null,
+      "doc": "The kind of annotation command, never its mark. commit is a finished stroke, shape or text."
+    },
+    {
+      "name": "annotation_failure",
+      "type": "enum",
+      "values": ["not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict"],
+      "sensitivity": null,
+      "doc": "Why Sync refused an annotation command, as its receipt told the client. rate_limited: too many commands in one second, or too many receipts from this person or on this layer in five minutes. capacity: the layer is full. invalid_target: the page, share or mark was not valid, or the operation's time was out of range (operation_skew_ms says by how much). invalid_state: Sync could not process it, as when Postgres was unavailable."
+    },
+    {
+      "name": "layer_id",
+      "type": "string",
+      "sensitivity": null,
+      "doc": "The annotation layer a command named: one share, or one page of one Document presentation."
+    },
+    {
+      "name": "operation_skew_ms",
+      "type": "int",
+      "sensitivity": null,
+      "doc": "The operation's own time minus Sync's clock, in milliseconds, on an invalid_target refusal. Above 30000 the device's clock is fast and at or below -300000 it is slow or the command is old; between those, time was not the cause."
+    }
+  ],
+  "events": [
+    {
+      "name": "sync.annotation.rejected",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["sync"],
+      "doc": "Sync refused an annotation command. A socket records the same refusal of the same command at most once in ten seconds, so rows show that a person was refused and for how long, not how many times. It never holds a mark, its position or its text.",
+      "fields": {
+        "episode_id": {
+          "required": true
+        },
+        "participant_id": {
+          "required": true
+        },
+        "annotation_surface": {
+          "required": true
+        },
+        "annotation_command": {
+          "required": true
+        },
+        "annotation_failure": {
+          "required": true
+        },
+        "layer_id": {},
+        "operation_skew_ms": {}
+      },
+      "emit_sites": [
+        {
+          "path": "apps/sync/lib/chalk_sync/transport/socket/evidence.ex",
+          "literal": "\"sync.annotation.rejected\""
+        }
+      ]
+    }
+  ],
   "reasons": [],
   "machines": [],
   "symptoms": [
