@@ -61,6 +61,7 @@ defmodule ChalkSync.Application do
   @impl true
   def prep_stop(state) do
     :ok = ListenerStop.stop(@listener)
+    :ok = ChalkSync.Operations.EpisodeTurns.run()
     _result = ChalkSync.Operations.begin_drain(3000)
     state
   end
