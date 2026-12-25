@@ -1,0 +1,12 @@
+{
+  "$comment": "What counts as a faint voice, shared by the SDK, which raises it in a call, and the recorder. Levels are dB of WebRTC totalAudioEnergy per second. Each voice lists the levels of its seconds of speech.",
+  "levels": { "faint": -25, "target": -13, "enough": -20, "maxRaise": 30, "up": 3, "down": 12, "voicedPackets": 30, "floor": -60, "spread": 3, "needed": 5, "memory": 60 },
+  "voices": [
+    { "name": "normal", "seconds": [-14, -11, -19, -10, -16, -12, -22, -11], "faint": false, "raise": 0 },
+    { "name": "normal, a little soft", "seconds": [-24, -21, -28, -22, -26, -21, -30, -22], "faint": false, "raise": 0 },
+    { "name": "faint", "seconds": [-38, -35, -44, -34, -41, -35, -47, -36], "faint": true, "raise": 21 },
+    { "name": "very faint", "seconds": [-49, -45, -54, -44, -51, -45, -57, -46], "faint": true, "raise": 30 },
+    { "name": "a fan, which never moves", "seconds": [-40, -40.5, -40, -39.5, -40, -40.5, -40, -39.5], "faint": false, "raise": 0 },
+    { "name": "too little speech to judge", "seconds": [-38, -35, -44, -34], "faint": false, "raise": 0 }
+  ]
+}

@@ -66,6 +66,9 @@ func TestDecodeBridgesOpusDTXSilence(t *testing.T) {
 	if len(result.Index.Sources) != 1 || result.Index.Sources[0].StartMS != 0 || result.Index.Sources[0].EndMS != 4000 {
 		t.Fatalf("microphone source = %+v, want 0 to 4000 ms", result.Index.Sources)
 	}
+	if packets := result.Index.Sources[0].packetsPerSecond; !slices.Equal(packets, []int{50, 3, 2, 50}) {
+		t.Fatalf("packets per second = %v, want 50, 3, 2, 50", packets)
+	}
 	samples := dtxWAVSamples(t, filepath.Join(request.OutputDirectory, result.Index.Sources[0].Path))
 	quiet, loud := rms(samples, 2700, 2990), rms(samples, 3010, 3100)
 	if loud == 0 || quiet > loud/100 {

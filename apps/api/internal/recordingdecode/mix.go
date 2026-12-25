@@ -30,11 +30,32 @@ func writeMix(ctx context.Context, runner CommandRunner, ffmpegPath, workspace s
 		}()
 		args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error"}
 		var filter strings.Builder
-		for index, source := range microphones {
+		for _, source := range microphones {
 			args = append(args, "-i", filepath.Join(workspace, filepath.FromSlash(source.Path)))
-			filter.WriteString("[")
-			filter.WriteString(strconv.Itoa(index))
-			filter.WriteString(":a]pan=stereo|c0=c0|c1=c0,adelay=")
+		}
+		raiseDirectory := filepath.Join(workspace, ".raise")
+		if err := os.Mkdir(raiseDirectory, 0o700); err != nil {
+			return Mix{}, fmt.Errorf("create microphone raise directory: %w", err)
+		}
+		defer func() {
+			resultErr = errors.Join(resultErr, removeAllWithContext(raiseDirectory, "remove microphone raises"))
+		}()
+		inputs := len(microphones)
+		for index, source := range microphones {
+			microphone := "[" + strconv.Itoa(index) + ":a]"
+			raisePath, err := raiseFaintMicrophone(raiseDirectory, filepath.Join(workspace, filepath.FromSlash(source.Path)), source)
+			if err != nil {
+				return Mix{}, err
+			}
+			if raisePath != "" {
+				args = append(args, "-f", "f32le", "-ar", strconv.Itoa(raisePointsPerSecond), "-ac", "1", "-i", raisePath)
+				factor := "[raise" + strconv.Itoa(index) + "]"
+				filter.WriteString("[" + strconv.Itoa(inputs) + ":a]aresample=48000" + factor + ";")
+				microphone += factor + "amultiply," + raisedMicrophoneLimiter + ","
+				inputs++
+			}
+			filter.WriteString(microphone)
+			filter.WriteString("pan=stereo|c0=c0|c1=c0,adelay=")
 			filter.WriteString(strconv.FormatInt(source.StartMS*48, 10))
 			filter.WriteString("S:all=1[a")
 			filter.WriteString(strconv.Itoa(index))

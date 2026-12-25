@@ -108,6 +108,8 @@ type Source struct {
 	EndMS                 int64  `json:"end_ms"`
 	SampleRateHz          *int   `json:"sample_rate_hz,omitempty"`
 	Channels              *int   `json:"channels,omitempty"`
+	// packetsPerSecond counts a microphone's packets in each second since StartMS.
+	packetsPerSecond []int
 }
 
 type Mix struct {

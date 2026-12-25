@@ -43,6 +43,7 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	var previousSSRC uint32
 	var started bool
 	var pendingPacketLoss bool
+	var packetsPerSecond []int
 	closeSegment := func() error {
 		if writer == nil {
 			return nil
@@ -128,6 +129,11 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 			return fmt.Errorf("%w: write Opus RTP: %v", ErrDecode, err)
 		}
 		current.endTicks = endTicks
+		firstTicks := current.startTicks
+		if len(segments) > 0 {
+			firstTicks = segments[0].startTicks
+		}
+		packetsPerSecond = countPacket(packetsPerSecond, startTicks-min(firstTicks, startTicks))
 		previousSequence, previousEnd, previousSSRC = packet.ExtendedSequenceNumber, endTicks, packet.SSRC
 		started = true
 		pendingPacketLoss = false
@@ -196,7 +202,17 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	source := sourceValue(state, "pcm_s16le", "wav", "audio/wav", relativePath, startMS, endMS, byteSize, checksum)
 	sampleRate, channels := int(opusClockRate), 1
 	source.SampleRateHz, source.Channels = &sampleRate, &channels
+	source.packetsPerSecond = packetsPerSecond
 	return source, resultDiscontinuities, nil
+}
+
+func countPacket(perSecond []int, ticks uint64) []int {
+	second := int(ticks / opusClockRate)
+	for len(perSecond) <= second {
+		perSecond = append(perSecond, 0)
+	}
+	perSecond[second]++
+	return perSecond
 }
 
 func copyPCM(output *os.File, inputPath string, outputOffset, maximumBytes int64) (resultErr error) {
