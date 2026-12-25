@@ -17,6 +17,24 @@ import (
 	"go.opentelemetry.io/otel"
 )
 
+// workerOutput takes the log lines that the exporter still writes after its short shutdown, while the test reads them.
+type workerOutput struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (o *workerOutput) Write(line []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buffer.Write(line)
+}
+
+func (o *workerOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buffer.String()
+}
+
 // restoreGlobals puts back what Start and StartRecorderWorker replace.
 func restoreGlobals(t *testing.T) {
 	t.Helper()
@@ -93,7 +111,7 @@ func TestParseOTLPHeadersReadsTheExporterForm(t *testing.T) {
 func startRecorderWorker(t *testing.T, env map[string]string, source WorkerExportSource) (string, WorkerExport, int) {
 	t.Helper()
 	restoreGlobals(t)
-	var output bytes.Buffer
+	var output workerOutput
 	calls := 0
 	var used WorkerExport
 	counted := source
