@@ -17,6 +17,16 @@ const (
 	emptyLingerPhase    = "empty_linger"
 )
 
+// AnyActiveEpisode reports whether a pass of EnqueueDueEpisodeDeadlines could find work: everything it looks for
+// belongs to an active Episode.
+func (r EpisodeLifecycleRepository) AnyActiveEpisode(ctx context.Context) (bool, error) {
+	active, err := sqlc.New(r.transactor).AnyActiveEpisode(ctx)
+	if err != nil {
+		return false, fmt.Errorf("look for an active episode: %w", err)
+	}
+	return active, nil
+}
+
 // maxAttemptedPerPhase keeps a pass inside its transaction timeout when many
 // Episodes fail: a phase stops paging after this many attempts.
 const maxAttemptedPerPhase = 500

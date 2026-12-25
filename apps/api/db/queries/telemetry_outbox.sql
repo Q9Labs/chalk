@@ -4,6 +4,9 @@ lock table telemetry_outbox in row exclusive mode;
 -- name: InsertTelemetryOutbox :exec
 insert into telemetry_outbox (tenant_id, payload) values ($1, $2);
 
+-- name: TelemetryOutboxIsReady :one
+select exists (select 1 from telemetry_outbox where available_at <= now());
+
 -- name: LockReadyTelemetryOutbox :many
 with head as (
     select id, retry from telemetry_outbox

@@ -85,7 +85,7 @@ func (s *DeadlineScheduler) Run(ctx context.Context) error {
 
 func (s *DeadlineScheduler) runCycle(ctx context.Context) error {
 	for {
-		cycle, err := s.repository.EnqueueDueEpisodeDeadlines(ctx, s.batch)
+		cycle, err := s.enqueueDue(ctx)
 		if err != nil {
 			return err
 		}
@@ -99,6 +99,16 @@ func (s *DeadlineScheduler) runCycle(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// enqueueDue opens the pass's transactions only while a call is on. The scheduler looks every second, day and night, and
+// outside calls that look is all the database sees of it.
+func (s *DeadlineScheduler) enqueueDue(ctx context.Context) (DeadlineCycle, error) {
+	active, err := s.repository.AnyActiveEpisode(ctx)
+	if err != nil || !active {
+		return DeadlineCycle{}, err
+	}
+	return s.repository.EnqueueDueEpisodeDeadlines(ctx, s.batch)
 }
 
 // observe logs every skipped Episode with its identity. An Episode that keeps

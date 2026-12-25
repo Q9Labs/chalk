@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const anyActiveEpisode = `-- name: AnyActiveEpisode :one
+select exists (select 1 from episodes where status = 'active')
+`
+
+func (q *Queries) AnyActiveEpisode(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, anyActiveEpisode)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const claimDueEpisodeDeadlines = `-- name: ClaimDueEpisodeDeadlines :many
 select
     episodes.tenant_id,
