@@ -98,3 +98,17 @@ it("lets a tab that booted fine reload again for the next deploy", async () => {
   expect(reloadAfterChunkLoadFailure(chunkFailure)).toBe(true);
   expect(reloads).toEqual(["chunk_reload"]);
 });
+
+it("waits for the network before the reload, which would lose the page offline", async () => {
+  const { reloadAfterChunkLoadFailure, reloads } = await load();
+  const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  expect(reloadAfterChunkLoadFailure(chunkFailure)).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(reloads).toEqual([]);
+
+  network.mockReturnValue(true);
+  window.dispatchEvent(new Event("online"));
+  await vi.waitFor(() => expect(reloads).toEqual(["chunk_reload"]));
+  vi.unstubAllGlobals();
+});
