@@ -2098,8 +2098,10 @@ ensure_runtime_user_manager() {
 # people move to it instead of losing the call. It is gone again before the deploy ends, so the installed units keep
 # their names and ports for the health check, the reboot restore and any older controller.
 readonly STAND_IN_UNITS=(chalk-sync-standin chalk-api-standin)
-# At its peaks production's API has used 290 MB and its Sync 302 MB. The rest is spare.
-readonly STAND_IN_MIN_AVAILABLE_KB=716800
+# 500 MB. In six deploys on a 2 GB machine with 30 people the two stand-ins took about 200 MB. Production's own peaks are
+# 290 MB for the API and 302 MB for Sync, which a stand-in does not reach in the 40 seconds or so that it lives. A higher
+# limit refuses stand-ins the machine has room for, and then everybody loses the connection for longer.
+readonly STAND_IN_MIN_AVAILABLE_KB=512000
 readonly STAND_IN_GUARD=chalk-stand-in-guard
 
 # Why this cutover restarts the API and Sync without a stand-in, or nothing when it can have one.
@@ -2138,12 +2140,13 @@ stand_in_refusal() {
 
 # The rendered unit under the stand-in's name, port and environment files. Its container keeps the network alias and the
 # log tag of the unit it stands in for. It leaves out the recorder port, which only one container can publish; recorders
-# retry until the installed API is back. Systemd ends a stand-in that a killed deploy left behind.
+# retry until the installed API is back. Systemd ends a stand-in that a killed deploy left behind. When the machine runs
+# out of memory the kernel ends the process with the highest score first, so that is a stand-in and never an installed unit.
 stand_in_quadlet() {
   sed -E \
     -e '/^\[Install\]$/,$d' \
     -e '/^PublishPort=[0-9]+:[0-9]+$/d' \
-    -e 's/^(ContainerName=chalk-(api|sync))$/\1-standin/' \
+    -e 's/^(ContainerName=chalk-(api|sync))$/\1-standin\nPodmanArgs=--oom-score-adj=1000/' \
     -e 's/^PublishPort=127\.0\.0\.1:18080:/PublishPort=127.0.0.1:18081:/' \
     -e 's/^PublishPort=127\.0\.0\.1:14100:/PublishPort=127.0.0.1:14101:/' \
     -e 's|^EnvironmentFile=/run/chalk/env/|EnvironmentFile=/run/chalk/env-standin/|' \

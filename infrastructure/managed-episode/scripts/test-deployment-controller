@@ -2170,7 +2170,7 @@ cp "${CHALK_CONTROLLER_RUN_ROOT:?}"/env-standin/{api,sync}.env "$seen/"
 CURL
 chmod 0755 "${fixture_root}/bin/curl"
 export CHALK_STAND_IN_ATTEMPTS=1 CHALK_STAND_IN_SETTLE_SECONDS=2 CHALK_STAND_IN_SETTLE_LIMIT=60 CHALK_STAND_IN_BACK_LIMIT=60 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
-printf 'MemTotal: 4000000 kB\nMemAvailable: 950000 kB\n' >"$CHALK_MEMINFO_FILE"
+printf 'MemTotal: 4000000 kB\nMemAvailable: 750000 kB\n' >"$CHALK_MEMINFO_FILE"
 commands="${fixture_root}/commands.log"
 handover_state="${fixture_root}/handover-state"
 mkdir -p "$handover_state"
@@ -2232,7 +2232,7 @@ jq -e '.release_id == "two"' "${handover_state}/active-release.json" >/dev/null 
 seen="${commands}.stand-in"
 for service in api sync; do
   unit="${seen}/chalk-${service}-standin.container"
-  for expected in "ContainerName=chalk-${service}-standin" "PodmanArgs=--network-alias=chalk-${service}" "EnvironmentFile=/run/chalk/env-standin/${service}.env" 'Restart=no' 'RuntimeMaxSec=30min'; do
+  for expected in "ContainerName=chalk-${service}-standin" "PodmanArgs=--network-alias=chalk-${service}" "EnvironmentFile=/run/chalk/env-standin/${service}.env" 'PodmanArgs=--oom-score-adj=1000' 'Restart=no' 'RuntimeMaxSec=30min'; do
     grep -Fxq -- "$expected" "$unit" || fail "the stand-in ${service} has no ${expected}"
   done
   ! grep -Eq '^\[Install\]|^Restart=on-failure|=/run/chalk/env/|^PublishPort=([0-9]+:[0-9]+$|127\.0\.0\.1:(18080|14100):)' "$unit" || fail "the stand-in ${service} shares a port, an environment or a restart policy with the installed one"
@@ -2348,11 +2348,11 @@ FAKE_SYSTEMD_RUN_FAIL=true handover unguarded ok || fail "a host that cannot gua
 assert_report no_guard
 ! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without its guard"
 # The health check wants a twentieth of the host free, on top of what the stand-ins take.
-printf 'MemTotal: 4000000 kB\nMemAvailable: 900000 kB\n' >"$CHALK_MEMINFO_FILE"
+printf 'MemTotal: 4000000 kB\nMemAvailable: 700000 kB\n' >"$CHALK_MEMINFO_FILE"
 handover five ok || fail "a host without spare memory did not deploy"
-assert_report memory_available_kb_900000
+assert_report memory_available_kb_700000
 ! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without the memory for it"
-printf 'MemTotal: 4000000 kB\nMemAvailable: 950000 kB\n' >"$CHALK_MEMINFO_FILE"
+printf 'MemTotal: 4000000 kB\nMemAvailable: 750000 kB\n' >"$CHALK_MEMINFO_FILE"
 # When only the memory of the second pair makes the check fail, the pair goes after the second low reading and the release stays.
 CONTROLLER_HEALTH_ATTEMPTS=6 handover crowded crowded || fail "the memory of the stand-ins rolled a healthy release back"
 assert_report memory_pressure
