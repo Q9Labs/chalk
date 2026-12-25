@@ -26,6 +26,8 @@ Roll out lease or recovery changes additive-first, replace the whole fleet befor
 
 SIGTERM starts bounded drain: stop accepting new work, finish or deliberately fail in-flight work, and close sockets with the restart close code. A shutdown that waits forever is a correctness incident because it blocks deploys; a shutdown that drops durable work is worse. Bound both sides.
 
+During a deploy a second Sync is already serving when the first one gets SIGTERM. The first one stops listening, tells the other over Postgres (`NOTIFY chalk_sync_handover`), and lets its Episodes go one after the other within five seconds, the whiteboard and helper sockets of a class together with its Sync sockets. An Episode that somebody has already joined at the other Sync goes at once, because people on two Syncs do not hear each other. External operations it has claimed are finished or given back. A Sync that crashes or is killed does none of this: its Episodes come back all at once.
+
 Every WebSocket upgrade the router refuses (draining, an invalid upgrade, a direct-path limit) leaves one `sync.http.upgrade_rejected` row with its status and reason, and every upgrade it accepts leaves `sync.websocket.handshake`. Both go to the trace dataset with the rest of Sync's socket rows. So a client's failed dial with neither row never reached Sync's router: look at the edge or the network, not at Sync.
 
 ## Admission and transport security
