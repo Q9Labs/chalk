@@ -11,9 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-	"github.com/q9labs/chalk/apps/api/db/migrations"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
@@ -46,7 +43,7 @@ func stoppedCompletionPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	name := pgx.Identifier{"chalk_capture_stop_" + strings.ReplaceAll(id.String(), "-", "")}
-	if _, err := admin.Exec(t.Context(), "create database "+name.Sanitize()); err != nil {
+	if _, err := admin.Exec(t.Context(), "create database "+name.Sanitize()+" template "+migratedTemplate(t, admin)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -58,15 +55,6 @@ func stoppedCompletionPool(t *testing.T) *pgxpool.Pool {
 	})
 	cfg := admin.Config().Copy()
 	cfg.ConnConfig.Database = name[0]
-	db := stdlib.OpenDB(*cfg.ConnConfig)
-	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files, goose.WithLogger(goose.NopLogger()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.Up(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
