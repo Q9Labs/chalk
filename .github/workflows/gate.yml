@@ -172,10 +172,10 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.changes.outputs.group_timeouts || '{}')[matrix.group] || 20 }}
     strategy:
       fail-fast: false
-      # Allow all 10 root groups to start together so build and call-leaks-3 do not stall 3 to 4 minutes behind a smaller cap.
+      # Allow all 10 root groups to start together, so none stalls 3 to 4 minutes behind a smaller cap.
       max-parallel: 10
       matrix:
-        group: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.root_groups || '["checks", "sfu", "browser-tests", "dashboard-engine", "dashboard-refresh", "dashboard-board", "call-leaks-1", "call-leaks-2", "call-leaks-3", "build"]') }}
+        group: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.root_groups || '["checks", "sfu", "browser-tests", "dashboard-engine", "dashboard-refresh", "dashboard-board", "call-leaks", "release-contracts", "call-performance", "build"]') }}
     env:
       # A pull request fails only on vulnerability findings that its base branch lacks; full runs fail on every finding.
       GATE_VULN_BASE_REF: ${{ github.event_name == 'workflow_dispatch' && 'origin/master' || contains(fromJSON('["pull_request", "merge_group"]'), github.event_name) && needs.changes.result == 'success' && needs.changes.outputs.full == 'false' && (github.event.merge_group.base_sha || format('origin/{0}', github.base_ref)) || '' }}
@@ -222,7 +222,7 @@ jobs:
 
       # Go runs the generated-output and contract checks.
       - name: Set up Go
-        if: matrix.group == 'checks' || matrix.group == 'sfu' || startsWith(matrix.group, 'dashboard-')
+        if: matrix.group == 'checks' || matrix.group == 'release-contracts' || matrix.group == 'sfu' || startsWith(matrix.group, 'dashboard-')
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: apps/api/go.mod
@@ -255,7 +255,7 @@ jobs:
           packages: postgresql-client
 
       - name: Restore Go caches
-        if: matrix.group == 'checks' || matrix.group == 'sfu' || startsWith(matrix.group, 'dashboard-')
+        if: matrix.group == 'checks' || matrix.group == 'release-contracts' || matrix.group == 'sfu' || startsWith(matrix.group, 'dashboard-')
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -265,8 +265,8 @@ jobs:
           restore-keys: go-root-checks-${{ runner.os }}-
 
       # The Sync model check (formal-sync) needs Java and the SFU promotion tests need gpg. The hosted image has both; the Instabox snapshot has neither.
-      - name: Install Java and gpg for the checks lane
-        if: matrix.group == 'checks' && runner.environment == 'self-hosted'
+      - name: Install Java and gpg
+        if: (matrix.group == 'checks' || matrix.group == 'release-contracts') && runner.environment == 'self-hosted'
         uses: ./.github/actions/apt-install
         with:
           packages: default-jre-headless gnupg
@@ -275,7 +275,7 @@ jobs:
         if: matrix.group == 'checks'
         uses: ./.github/actions/setup-scanners
 
-      # Browser tests, the call bundle budget (in the build group) and leak journeys all drive Chromium.
+      # Browser tests, the call bundle budget and leak journeys all drive Chromium.
       - name: Install browser runtime
         if: needs.changes.result != 'success' || contains(fromJSON(needs.changes.outputs.browser_groups), matrix.group)
         timeout-minutes: 12
@@ -284,7 +284,7 @@ jobs:
           browsers: chromium
           verify-engine: ${{ matrix.group == 'dashboard-board' }}
 
-      # call-performance runs in the build group for call UI changes;
+      # call-performance runs for call UI changes;
       # GitHub enforces gzip budgets; timing limits need a calibrated runner.
       # Metro reuses transforms of unchanged modules, so the mobile export takes seconds instead of a minute.
       - name: Restore Metro cache
@@ -312,21 +312,21 @@ jobs:
             pnpm exec node scripts/gates/commit.mjs --full
           fi
 
-      # The scorecard reads the reports the lanes above wrote: the call bundle sizes in the build group and the SFU
+      # The scorecard reads the reports the lanes above wrote: the call bundle sizes in the call-performance group and the SFU
       # loopback and impairment tests in the sfu group. It adds no job; a lane that did not run leaves no report.
       - name: Score the run against the latest master run
-        if: ${{ !cancelled() && (matrix.group == 'build' || matrix.group == 'sfu') }}
+        if: ${{ !cancelled() && (matrix.group == 'call-performance' || matrix.group == 'sfu') }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CAN_COMMENT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-        run: features/scorecard/pr-tier.sh ${{ matrix.group == 'build' && 'web' || 'sfu' }}
+        run: features/scorecard/pr-tier.sh ${{ matrix.group == 'call-performance' && 'web' || 'sfu' }}
 
       - name: Save the scorecard
-        if: ${{ !cancelled() && (matrix.group == 'build' || matrix.group == 'sfu') }}
+        if: ${{ !cancelled() && (matrix.group == 'call-performance' || matrix.group == 'sfu') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: scorecard-${{ matrix.group == 'build' && 'web' || 'sfu' }}
+          name: scorecard-${{ matrix.group == 'call-performance' && 'web' || 'sfu' }}
           path: artifacts/scorecard-*.json
           overwrite: true
           if-no-files-found: ignore
@@ -340,12 +340,12 @@ jobs:
           path: artifacts/board-failure
           if-no-files-found: ignore
 
-      - name: Save leak shard report
-        if: always() && startsWith(matrix.group, 'call-leaks-')
+      - name: Save the leak report
+        if: always() && matrix.group == 'call-leaks'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ matrix.group }}-attempt-${{ github.run_attempt }}
-          path: artifacts/${{ matrix.group }}.json
+          name: call-leaks-attempt-${{ github.run_attempt }}
+          path: artifacts/call-leaks.json
           overwrite: true
           if-no-files-found: error
 
@@ -354,47 +354,8 @@ jobs:
     needs: [changes, root-lanes]
     if: ${{ always() && needs.changes.result != 'skipped' }}
     runs-on: ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && (inputs.runner_small || inputs.runner || vars.CHALK_GATE_RUNNER && (vars.CHALK_GATE_RUNNER_SMALL || vars.CHALK_GATE_RUNNER)) || 'ubuntu-slim' }}
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - name: Check out source
-        id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
-        continue-on-error: true
-
-      - name: Check out source again after a stalled fetch
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 3
-
-      - name: Set up Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version-file: .tool-versions
-
-      # The merge queue plans one `call-leaks` job that checks its own journeys, so its group name has no trailing hyphen and
-      # the two leak steps below stay skipped; only planned shards (`call-leaks-1` to `-3`) leave reports to check.
-      - name: Download leak shard reports
-        if: needs.changes.outputs.fatal != 'true' && (needs.changes.result != 'success' || contains(needs.changes.outputs.root_groups || '', 'call-leaks-'))
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: call-leaks-*
-          path: artifacts/leak-shards
-          merge-multiple: false
-
-      - name: Require complete leak journey coverage
-        if: needs.changes.outputs.fatal != 'true' && (needs.changes.result != 'success' || contains(needs.changes.outputs.root_groups || '', 'call-leaks-'))
-        env:
-          LEAK_GROUPS: ${{ needs.changes.result == 'success' && needs.changes.outputs.root_groups || '["call-leaks-1", "call-leaks-2", "call-leaks-3"]' }}
-          ROOT_LANES_RESULT: ${{ needs.root-lanes.result }}
-        run: |
-          node scripts/gates/select-leak-shards.mjs artifacts/leak-shards artifacts
-          node --input-type=module <<'JS'
-          const shards = JSON.parse(process.env.LEAK_GROUPS).filter((group) => group.startsWith("call-leaks-"));
-          if (shards.length && JSON.stringify(shards.sort()) !== JSON.stringify(["call-leaks-1", "call-leaks-2", "call-leaks-3"])) throw new Error("Incomplete leak shard plan");
-          JS
-          node apps/web/scripts/call-leak-check.mjs --check-shards artifacts/call-leaks-{1,2,3}.json
-
       - name: Require every root lane group to pass
         run: |
           echo "Select gate jobs: ${{ needs.changes.result }}; root lane groups: ${{ needs.root-lanes.result }}"

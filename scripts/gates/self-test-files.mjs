@@ -16,7 +16,6 @@ export const selfTestFiles = [
   "scripts/gates/ratchets.test.mjs",
   "scripts/gates/references.test.mjs",
   "scripts/gates/repository-rules.test.mjs",
-  "scripts/gates/select-leak-shards.test.mjs",
   "scripts/gates/suppressions.test.mjs",
   "scripts/lib/platform.test.mjs",
   "scripts/test/no-network.test.mjs",

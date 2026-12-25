@@ -1,55 +1,9 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { routeCallFixtureAssets } from "./call-fixture-routes.mjs";
-import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { installLeakObservers } from "./call-leak-observers.mjs";
 import { LEAK_JOURNEYS, journeyCycle, startJourney } from "./call-leak-journeys.mjs";
 import { growth, leakFailures, sample, snapshot, waitForToastTeardown } from "./call-leak-sample.mjs";
-
-export function leakShard(value) {
-  if (!/^[1-9]\d*\/[1-9]\d*$/u.test(value)) throw new Error("Invalid leak shard; expected i/n");
-  const [index, total] = value.split("/").map(Number);
-  if (index > total || total > LEAK_JOURNEYS.length) throw new Error("Leak shard must select at least one journey");
-  return { index, total, journeys: LEAK_JOURNEYS.filter((_, offset) => offset % total === index - 1), selfTest: index === 1 };
-}
-
-const SELF_TEST_INJECTIONS = ["resource-lifecycle", "listener", "detached", "none"];
-const sortedJson = (values) => JSON.stringify(values.toSorted());
-
-function checkShardCoverage(report, shard, index) {
-  const repeats = report.leakRepeats;
-  if (!Number.isInteger(repeats) || repeats < 1) throw new Error("Missing leak repeat count");
-  const expected = shard.journeys.flatMap((journey) => Array.from({ length: repeats }, (_, repeat) => `${journey}/${repeat}`));
-  if (shard.selfTest) expected.push(`panels/${repeats}`);
-  const actual = report.leaks.results.map(({ journey, repeat }) => `${journey}/${repeat}`);
-  if (sortedJson(actual) !== sortedJson(expected)) throw new Error(`Leak shard ${index} journey coverage mismatch`);
-}
-
-function checkShardSelfTest(report, shard, index) {
-  const tests = report.leaks.selfTest;
-  const injections = shard.selfTest ? SELF_TEST_INJECTIONS : [];
-  if (JSON.stringify(tests.map(({ injection }) => injection)) !== JSON.stringify(injections) || tests.some(({ detected }) => !detected)) throw new Error(`Leak shard ${index} self-test mismatch`);
-}
-
-export function checkLeakShardReports(reports, total = 3) {
-  if (reports.length !== total) throw new Error(`Expected ${total} leak shard reports, got ${reports.length}`);
-  const seen = new Set();
-  for (const report of reports) {
-    const { index, total: reportedTotal } = report.leakShard ?? {};
-    if (reportedTotal !== total || seen.has(index)) throw new Error("Missing or duplicate leak shard");
-    const shard = leakShard(`${index}/${total}`);
-    seen.add(index);
-    if (report.errors?.length !== 0 || report.failures?.length !== 0 || report.leaks?.failures?.length !== 0) throw new Error(`Leak shard ${index} did not pass`);
-    checkShardCoverage(report, shard, index);
-    checkShardSelfTest(report, shard, index);
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (process.argv[2] !== "--check-shards") throw new Error("Expected --check-shards followed by report paths");
-  checkLeakShardReports(await Promise.all(process.argv.slice(3).map(async (path) => JSON.parse(await readFile(path, "utf8")))));
-  console.log(`Leak shard coverage: all ${LEAK_JOURNEYS.length} journeys and self-tests passed`);
-}
 
 const LEAK_METRICS = ["heapMiB", "domNodes", "listeners", "documents", "videos", "audios", "liveTracks", "audioContexts", "intervals", "animationFrames", "rosterCacheKeys"];
 const nonNegative = (value) => Number.isFinite(value) && value >= 0;

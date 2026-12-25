@@ -22,7 +22,7 @@ test("a pull request that edits a release or proof workflow runs the graph tests
   const files = [".github/workflows/nightly.yml"];
   const pullRequest = createGatePlan(files, { scope: "merge base to HEAD", services: "external", event: "pull_request" });
   assert.equal(pullRequest.full, false);
-  assert.deepEqual(jobs(files, "pull_request").rootGroups, ["checks"]);
+  assert.deepEqual(jobs(files, "pull_request").rootGroups, ["checks", "release-contracts"]);
   assert.ok(selected(files, "pull_request").includes("workflow-graph"));
 });
 
@@ -70,25 +70,25 @@ test("a host-change-alert edit belongs to the infrastructure workspace on both e
 test("a test-only change skips the dashboard engine and the call lanes on a pull request, and the queue still runs them", () => {
   const files = ["sdks/typescript/client/src/media/client.test.ts"];
   assert.deepEqual(
-    jobs(files, "pull_request").rootGroups.filter((group) => group.startsWith("dashboard-") || group.startsWith("call-leaks-")),
+    jobs(files, "pull_request").rootGroups.filter((group) => group.startsWith("dashboard-") || group === "call-leaks"),
     [],
   );
   assert.deepEqual(
-    jobs(files, "merge_group").rootGroups.filter((group) => group.startsWith("dashboard-") || group.startsWith("call-leaks")),
+    jobs(files, "merge_group").rootGroups.filter((group) => group.startsWith("dashboard-") || group === "call-leaks"),
     ["dashboard-engine", "dashboard-board", "call-leaks"],
   );
 });
 
-test("a shipped call input selects the dashboard engine and the leak shards on a pull request", () => {
+test("a shipped call input selects the dashboard engine and the call lanes on a pull request", () => {
   const groups = jobs(["sdks/typescript/client/src/media/client.ts"], "pull_request").rootGroups;
-  for (const group of ["dashboard-engine", "call-leaks-1", "call-leaks-2", "call-leaks-3", "build"]) assert.ok(groups.includes(group), group);
+  for (const group of ["dashboard-engine", "call-leaks", "call-performance", "build"]) assert.ok(groups.includes(group), group);
 });
 
 test("an API change runs the API gate and the dashboard engine, and no call lane", () => {
   const result = jobs(["apps/api/internal/httpapi/router.go"], "pull_request");
   assert.equal(result.api, true);
   assert.ok(result.rootGroups.includes("dashboard-engine"));
-  assert.ok(!result.rootGroups.some((group) => group.startsWith("call-leaks-")));
+  assert.ok(!result.rootGroups.includes("call-leaks"));
 });
 
 test("an API test-only change still runs the API gate", () => {
@@ -97,8 +97,8 @@ test("an API test-only change still runs the API gate", () => {
   assert.ok(!result.rootGroups.includes("dashboard-engine"));
 });
 
-test("the merge queue selects the dashboard engine and one leak job for any change beyond documentation", () => {
-  assert.deepEqual(jobs(["scripts/dev/chalk.mjs"], "merge_group").rootGroups, ["checks", "dashboard-engine", "dashboard-board", "build", "call-leaks"]);
+test("the merge queue selects the dashboard engine and the call lanes for any change beyond documentation", () => {
+  assert.deepEqual(jobs(["scripts/dev/chalk.mjs"], "merge_group").rootGroups, ["checks", "dashboard-engine", "dashboard-board", "call-leaks", "call-performance"]);
   assert.deepEqual(jobs(["docs/observability.md"], "merge_group").rootGroups, ["checks"]);
 });
 
@@ -141,7 +141,7 @@ test("a test of the workflow-graph lane reads only paths that lane selects", () 
 });
 
 const queueJobs = { api: true, sync: false, rootGroups: ["checks", "dashboard-engine", "dashboard-refresh", "build", "call-leaks"], full: false };
-const proof = { api: true, sync: false, rootGroups: ["checks", "dashboard-engine", "call-leaks-1", "call-leaks-2", "call-leaks-3", "build"] };
+const proof = { api: true, sync: false, rootGroups: ["checks", "dashboard-engine", "call-leaks", "build"] };
 const noDrift = { api: false, sync: false, rootGroups: ["checks"], planFull: false, entries: 1 };
 
 test("a queue group skips what its pull request proved and master did not touch since", () => {
@@ -157,13 +157,6 @@ test("a group whose inputs master changed since the pull request run runs again"
   assert.ok(shared.rootGroups.includes("dashboard-engine"));
   assert.equal(shared.api, true);
   assert.ok(!shared.rootGroups.includes("build"));
-});
-
-test("the queue leak job is skipped only when all three pull request shards passed and none drifted", () => {
-  const partial = { ...proof, rootGroups: ["checks", "call-leaks-1", "call-leaks-2"] };
-  assert.ok(shareProvenGroups(queueJobs, partial, noDrift).rootGroups.includes("call-leaks"));
-  const drifted = { ...noDrift, rootGroups: ["checks", "call-leaks-2"] };
-  assert.ok(shareProvenGroups(queueJobs, proof, drifted).rootGroups.includes("call-leaks"));
 });
 
 test("nothing is shared when master changed the Gate itself, or the plan failed", () => {
@@ -204,8 +197,8 @@ test("q9gate's own gate-behavior classification does not widen a pull request th
 
 test("every lane group that gate.yml names still exists in the planner", () => {
   const workflow = readFileSync(`${repositoryRoot}/.github/workflows/gate.yml`, "utf8");
-  const named = new Set(workflow.match(/\b(?:call-leaks-\d+|dashboard-engine|dashboard-refresh|dashboard-board|browser-tests)\b/gu));
-  const known = new Set(Object.keys(groupSettings.timeoutMinutes).filter((group) => group !== "call-leaks")); // the queue's one leak job comes from the event; the fallback keeps the shards
+  const named = new Set(workflow.match(/\b(?:call-leaks|dashboard-engine|dashboard-refresh|dashboard-board|browser-tests)\b/gu));
+  const known = new Set(Object.keys(groupSettings.timeoutMinutes));
   for (const group of named) assert.ok(known.has(group), `${group} is in gate.yml but not in the planner`);
   const fallback = JSON.parse(workflow.match(/\|\| '(\["checks"[^']*\])'/u)[1]);
   assert.deepEqual([...fallback].sort(), [...known].sort());

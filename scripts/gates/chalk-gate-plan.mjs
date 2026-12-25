@@ -16,7 +16,6 @@ import { repositoryRoot } from "../lib/repository.mjs";
 import { ratchetArgsFor } from "./ratchet-scope.mjs";
 import { demotion, RegisterError, requireRegistered } from "./register.mjs";
 export const workspaceRoots = ["apps", "infrastructure", "packages", "sdks/typescript", "tools"];
-const CALL_LEAK_SHARDS = 3;
 const sourceExtensions = new Set([".cjs", ".ex", ".exs", ".go", ".js", ".jsx", ".kt", ".mjs", ".ts", ".tsx"]);
 const formatExtensions = new Set([".css", ".html", ".js", ".json", ".jsonc", ".jsx", ".md", ".mdx", ".mjs", ".ts", ".tsx", ".yaml", ".yml"]);
 const dependencyBasenames = new Set(["go.mod", "go.sum", "mix.exs", "mix.lock", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]);
@@ -541,15 +540,7 @@ export function createGatePlan(files, options = {}) {
     task("board-local", "Board and screen annotation proofs against the local stack", boardLocal, boardLocal ? "web or collaboration proof inputs changed, or the merge queue" : "the collaboration proofs are unaffected", ["bash", "apps/web/tests/dashboard/check-engine.sh", "board"]),
     task("build", "Affected workspace builds", selectedWorkspaces.length > 0, selectedNames || "no affected workspace", workspaceBuildCommand(selectedWorkspaces)),
     task("call-performance", "Call performance budgets", callUi, "call rendering inputs or full gate", ["node", "apps/web/scripts/check-call-performance.mjs", "--gate", "--bundle-only"]),
-    task("call-leaks", "Call lifecycle leak budgets", callUi, "call lifecycle inputs or full gate", [
-      "node",
-      "apps/web/scripts/check-call-performance.mjs",
-      "--gate",
-      "--leaks-only",
-      "--out",
-      process.env.GATE_LANE_GROUP?.startsWith("call-leaks-") ? `artifacts/${process.env.GATE_LANE_GROUP}.json` : "artifacts/call-leaks.json",
-      ...(process.env.GATE_LANE_GROUP?.startsWith("call-leaks-") ? ["--shard", `${process.env.GATE_LANE_GROUP.slice("call-leaks-".length)}/${CALL_LEAK_SHARDS}`] : []),
-    ]),
+    task("call-leaks", "Call lifecycle leak budgets", callUi, "call lifecycle inputs or full gate", ["node", "apps/web/scripts/check-call-performance.mjs", "--gate", "--leaks-only", "--out", "artifacts/call-leaks.json"]),
     task("recorder", "Recorder infrastructure", recorder, recorder ? "recorder inputs changed" : "no recorder inputs changed", ["pnpm", "run", "recorder:gate"]),
     task("diagnose-call", "Call diagnosis joins every source by id", diagnoseCall, diagnoseCall ? "diagnosis, its thresholds, observability or an emitter of the rows it reads changed" : "call diagnosis is unaffected", ["node", "--test", ...DIAGNOSE_CALL_TESTS]),
     task("proof-bundle", "Proof scripts: unit tests and the bundle against the Leave baseline client", proofBundle, proofBundle ? "proof or client inputs changed" : "proof scripts are unaffected", ["node", "--test", "scripts/prod-proof/*.test.mjs", "scripts/web-proof/*.test.mjs"]),
@@ -656,11 +647,12 @@ const rootLaneGroups = {
   "dashboard-refresh": { lanes: ["dashboard-refresh"], timeoutMinutes: 20, browser: true },
   "dashboard-board": { lanes: ["board-local"], timeoutMinutes: 15, browser: true },
   sfu: { lanes: ["sfu"], timeoutMinutes: 15, browser: false },
-  ...Object.fromEntries(Array.from({ length: CALL_LEAK_SHARDS }, (_, index) => [`call-leaks-${index + 1}`, { lanes: ["call-leaks"], timeoutMinutes: 15, browser: true }])),
-  build: { lanes: ["call-performance", "build", "publint", "attw"], timeoutMinutes: 18, browser: true },
-  // The merge queue runs the leak journeys as this one job, so it pays for one runner start, install and browser setup instead of three.
-  // Pull requests keep the shards. The timeout is the three shards' lane time plus one setup.
-  "call-leaks": { lanes: ["call-leaks"], timeoutMinutes: 30, browser: true },
+  // One journey takes most of the leak lane's time and the others fit beside it, so more jobs would not make it faster.
+  "call-leaks": { lanes: ["call-leaks"], timeoutMinutes: 20, browser: true },
+  // The next two each ran for minutes inside a longer job. Beside it, they shorten the wait instead.
+  "release-contracts": { lanes: ["release-contracts"], timeoutMinutes: 12, browser: false },
+  "call-performance": { lanes: ["call-performance"], timeoutMinutes: 12, browser: true },
+  build: { lanes: ["build", "publint", "attw"], timeoutMinutes: 15, browser: false },
 };
 const groupNames = Object.keys(rootLaneGroups);
 
@@ -677,9 +669,7 @@ export function laneGroupLanes(lanes, group) {
 // The checks group always runs; the other root groups and the service gates run only when the plan selects them.
 export function ciJobs(files, options = {}) {
   const plan = createGatePlan(files, { scope: "merge base to HEAD", services: "external", ...options });
-  const queue = options.event === "merge_group";
-  const eventGroups = groupNames.filter((group) => (group === "call-leaks" ? queue : !(queue && group.startsWith("call-leaks-"))));
-  const groups = eventGroups.filter((group) => plan.full || plan.tasks.some((task) => task.selected && rootLaneGroups[group].lanes.includes(task.id)));
+  const groups = groupNames.filter((group) => plan.full || plan.tasks.some((task) => task.selected && rootLaneGroups[group].lanes.includes(task.id)));
   return { api: plan.services.api, sync: plan.services.sync, rootGroups: ["checks", ...groups], planFull: plan.full };
 }
 
@@ -696,14 +686,12 @@ function changedFiles(base) {
 // A merge queue group repeats the checks its pull request's own Gate run passed. A group is skipped when that run
 // proved it and nothing master gained since (the drift) is an input of it. The drift is selected by input, with test
 // files counting, so a change that only the queue's wider rules would have run is still run. The checks group, any drift
-// that changes the Gate itself and any group that holds more than one pull request are never skipped. The queue's one
-// leak job is skipped only when all three of the pull request's leak shards passed and none of them drifted.
+// that changes the Gate itself and any group that holds more than one pull request are never skipped.
 export function shareProvenGroups(jobs, proof, drift) {
   if (jobs.full || jobs.planFull || drift.planFull || drift.entries !== 1) return { ...jobs, shared: [] };
   const proven = new Set(proof.rootGroups);
   const reusable = (group) => proven.has(group) && !drift.rootGroups.includes(group);
-  const leaksReusable = Array.from({ length: CALL_LEAK_SHARDS }, (_, index) => `call-leaks-${index + 1}`).every(reusable);
-  const skipped = (group) => group !== "checks" && (group.startsWith("call-leaks") ? leaksReusable : reusable(group));
+  const skipped = (group) => group !== "checks" && reusable(group);
   const sharedApi = jobs.api && proof.api && !drift.api;
   const sharedSync = jobs.sync && proof.sync && !drift.sync;
   return {
