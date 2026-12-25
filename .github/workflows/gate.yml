@@ -571,6 +571,10 @@ jobs:
 
       # The correctness harness uses one isolated PostgreSQL database for the Sync and SDK proofs.
       - name: Run the Sync ${{ matrix.part }} part of the correctness harness
+        env:
+          # The server part runs its test files as four processes, each on its own copy of the database.
+          CHALK_GATE_POSTGRES_COPIES: ${{ matrix.part == 'server' && '4' || '0' }}
+          CHALK_SYNC_TEST_MAX_CASES: "4"
         run: scripts/gates/with-postgres.sh -- apps/sync/scripts/reliability-correctness ${{ matrix.part }}
 
   # The required context. A part the planner did not select is skipped, which counts as passed.

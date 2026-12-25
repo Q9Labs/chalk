@@ -180,6 +180,25 @@ start_native_postgres() {
   export_database_url "${port}"
 }
 
+# CHALK_GATE_POSTGRES_COPIES=3 also makes chalk_gate_1 to chalk_gate_3, each a copy of the migrated database, so a suite can run
+# as three processes at once. postgres-copy.sh points a process at one of them.
+create_database_copies() {
+  local port="$1" index statement
+  local copies="${CHALK_GATE_POSTGRES_COPIES:-0}"
+  if [[ ! "${copies}" =~ ^[0-9]$ ]]; then
+    echo "CHALK_GATE_POSTGRES_COPIES must be a number from 0 to 9" >&2
+    exit 2
+  fi
+  for ((index = 1; index <= copies; index++)); do
+    statement="create database chalk_gate_${index} template chalk_gate"
+    if [[ "${backend}" == "docker" ]]; then
+      "${docker_bin}" exec "${container}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -qc "${statement}"
+    else
+      "${native_pg_bin}/psql" -h 127.0.0.1 -p "${port}" -U postgres -d postgres -v ON_ERROR_STOP=1 -qc "${statement}"
+    fi
+  done
+}
+
 export_database_url() {
   local port="$1"
   local database_url
@@ -194,6 +213,8 @@ export_database_url() {
   else
     (cd "${repository_root}/apps/api" && go tool goose -dir db/migrations postgres "${database_url}" up)
   fi
+
+  create_database_copies "${port}"
 
   export CHALK_API_ENV=local
   export CHALK_GATE_POSTGRES_READY=1

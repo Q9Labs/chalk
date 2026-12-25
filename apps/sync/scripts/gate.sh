@@ -25,7 +25,7 @@ Checks:
   - mix xref graph --format cycles --fail-above 0 (no module cycle under lib/)
   - scripts/check-file-size (no hand-written file over 300 lines without a reason in size-baseline.txt)
   - mix credo --strict
-  - PostgreSQL-backed mix test with zero skipped cases
+  - PostgreSQL-backed mix test with zero skipped cases, split over CHALK_GATE_POSTGRES_COPIES processes when it is set
   - Real API bridge readiness while SFU cleanup is blocked
 EOF
 }
@@ -91,7 +91,7 @@ repository_root="$(cd ../.. && pwd)"
 # Bounded so a hung test run fails with a clear message instead of stalling the gate.
 test_timeout_seconds="${CHALK_SYNC_TEST_TIMEOUT_SECONDS:-1800}"
 run "Credo" "${repository_root}/scripts/gates/with-timeout.sh" 600 "Sync Credo" -- mix credo --strict
-run "Tests (zero skips)" "${repository_root}/scripts/gates/with-timeout.sh" "${test_timeout_seconds}" "Sync tests" -- scripts/test-strict --max-cases "${CHALK_SYNC_TEST_MAX_CASES:-10}"
+run "Tests (zero skips)" "${repository_root}/scripts/gates/with-timeout.sh" "${test_timeout_seconds}" "Sync tests" -- scripts/test-in-parallel --max-cases "${CHALK_SYNC_TEST_MAX_CASES:-10}"
 run "Provider bridge readiness" "${repository_root}/scripts/gates/with-timeout.sh" 300 "Provider bridge readiness" -- scripts/provider-bridge-readiness-test
 
 printf '\nSync server gate passed.\n'

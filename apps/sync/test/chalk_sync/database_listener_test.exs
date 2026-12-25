@@ -151,7 +151,7 @@ defmodule ChalkSync.DatabaseListenerTest do
         connection,
         """
         select pid, state_change, query from pg_stat_activity
-        where state = 'idle' and query ilike '%listen %' and pid <> pg_backend_pid()
+        where datname = current_database() and state = 'idle' and query ilike '%listen %' and pid <> pg_backend_pid()
         """,
         []
       )
