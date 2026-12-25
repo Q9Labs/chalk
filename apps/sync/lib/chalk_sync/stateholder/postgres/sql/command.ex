@@ -1,6 +1,8 @@
 defmodule ChalkSync.Stateholder.Postgres.SQL.Command do
   @moduledoc false
 
+  alias ChalkSync.Stateholder.Postgres.SQL.Control
+
   def select_receipt do
     """
     select
@@ -108,22 +110,51 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.Command do
     """
   end
 
-  def insert_committed_receipt do
+  # The control update decides: when it matches no row, both inserts and the notification have nothing to select from.
+  # $1 to $10 are the control update's own parameters.
+  def commit_change do
     """
-    insert into sync_command_receipts (
-      tenant_id,
-      episode_id,
-      participant_id,
-      submitted_generation,
-      command_id,
-      request_fingerprint,
-      command_name,
-      outcome,
-      event_id,
-      resulting_revision,
-      resulting_state_digest,
-      completed_at
-    ) values ($1, $2, $3, $4, $5, $6, $7, 'committed', $8, $9, $10, now())
+    with control as (
+      #{update_committed_control()}
+    ), event as (
+      insert into sync_control_events (
+        tenant_id,
+        space_id,
+        episode_id,
+        event_id,
+        base_revision,
+        revision,
+        event_name,
+        payload,
+        actor_participant_id,
+        actor_generation,
+        command_id,
+        event_schema_version,
+        resulting_state_digest,
+        encoded_bytes
+      )
+      select $1, $2, $3, $11, $12, $4, $13, $14, $15, $16, $17, $18, $7, $9
+      from control
+    ), receipt as (
+      insert into sync_command_receipts (
+        tenant_id,
+        episode_id,
+        participant_id,
+        submitted_generation,
+        command_id,
+        request_fingerprint,
+        command_name,
+        outcome,
+        event_id,
+        resulting_revision,
+        resulting_state_digest,
+        completed_at
+      )
+      select $1, $3, $15, $16, $17, $19, $20, 'committed', $11, $4, $7, now()
+      from control
+    )
+    select control_revision, pg_notify('#{Control.head_channel()}', $21)
+    from control
     """
   end
 
