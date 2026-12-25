@@ -5120,8 +5120,6 @@ create function recording_capture_finishable(target_recording_id uuid)
 returns boolean language sql stable as $$
     select recording_capture_completion_available(target_recording_id) or exists (
         select 1 from recording_pipelines pipeline
-        join sync_recordings recording on recording.recording_id = pipeline.recording_id
-            and recording.tenant_id = pipeline.tenant_id
         where pipeline.recording_id = target_recording_id
           and pipeline.stop_requested_at is not null
           and pipeline.capture_ready_at is not null
