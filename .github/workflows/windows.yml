@@ -79,7 +79,9 @@ jobs:
           # Only the fast gate compares with the base branch.
           fetch-depth: ${{ matrix.part == 'static' && '0' || '1' }}
 
+      # The Go part runs no JavaScript.
       - uses: ./.github/actions/setup-js
+        if: matrix.part != 'go'
 
       - name: Set up Go
         if: matrix.part == 'static' || matrix.part == 'go'
