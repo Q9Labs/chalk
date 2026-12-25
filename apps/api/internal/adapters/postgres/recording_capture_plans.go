@@ -26,6 +26,7 @@ import (
 type recordingCapturePlanQuerier interface {
 	GetLatestRecordingCapturePlan(context.Context, pgtype.UUID) (sqlc.RecordingCapturePlan, error)
 	GetRecordingCapturePlanSource(context.Context, sqlc.GetRecordingCapturePlanSourceParams) (sqlc.GetRecordingCapturePlanSourceRow, error)
+	GetRecordingCapturePlanEntries(context.Context, sqlc.GetRecordingCapturePlanEntriesParams) ([]sqlc.GetRecordingCapturePlanEntriesRow, error)
 	InsertRecordingCapturePlan(context.Context, sqlc.InsertRecordingCapturePlanParams) (sqlc.RecordingCapturePlan, error)
 	LockRecordingCapturePlanHandle(context.Context, string) error
 	LockRecordingCapturePlanJob(context.Context, pgtype.UUID) error
@@ -38,6 +39,7 @@ type RecordingCapturePlanRepository struct {
 	transactor recordingPipelineTransactor
 	decorate   func(sqlc.Querier) sqlc.Querier
 	now        func() time.Time
+	noting     chan struct{}
 }
 
 func NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(
@@ -45,7 +47,7 @@ func NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(
 	transactor recordingPipelineTransactor,
 	decorate func(sqlc.Querier) sqlc.Querier,
 ) RecordingCapturePlanRepository {
-	return RecordingCapturePlanRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now}
+	return RecordingCapturePlanRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now, noting: make(chan struct{}, 1)}
 }
 
 // Reconcile answers with the plan the database describes now, storing it as a new revision when it changed. A
@@ -229,18 +231,6 @@ type foldedCapturePlanState struct {
 	Participants    []foldedCapturePlanParticipant `json:"participants"`
 }
 
-type foldedCapturePlanParticipant struct {
-	ParticipantID     string `json:"participant_id"`
-	DisplayName       string `json:"display_name"`
-	AdmissionRevision int64  `json:"admission_revision"`
-}
-
-type persistedCapturePlanParticipant struct {
-	ParticipantID string `json:"participant_id"`
-	Generation    int64  `json:"generation"`
-	Status        string `json:"status"`
-}
-
 type persistedCapturePlanPublication struct {
 	ParticipantID string                       `json:"participant_id"`
 	Source        mediaplane.PublicationSource `json:"source"`
@@ -267,22 +257,11 @@ func buildRecordingCapturePlan(source sqlc.GetRecordingCapturePlanSourceRow, inp
 	if folded.ControlRevision != source.EpisodeControlRevision || (folded.Status != "active" && !stoppedEpisode) {
 		return captureplan.Plan{}, fmt.Errorf("capture plan folded state is neither active nor durably stopped: %w", captureplan.ErrInvalidPlan)
 	}
-	var persistedParticipants []persistedCapturePlanParticipant
-	if err := strictCapturePlanJSON(source.EpisodeParticipants, &persistedParticipants); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("decode capture plan participants: %w", captureplan.ErrInvalidPlan)
-	}
-	participants, participantGenerations, err := capturePlanParticipants(folded.Participants, persistedParticipants)
+	class, err := readCapturePlanClass(source, folded.Participants)
 	if err != nil {
 		return captureplan.Plan{}, err
 	}
-	var publications []persistedCapturePlanPublication
-	if err := strictCapturePlanJSON(source.ProviderPublications, &publications); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("decode capture plan publications: %w", captureplan.ErrInvalidPlan)
-	}
-	tracks, err := capturePlanTracks(publications, participantGenerations)
-	if err != nil {
-		return captureplan.Plan{}, err
-	}
+	participants, tracks := class.recorded(envelope.ParticipantLimit)
 
 	signedDeadline, err := time.Parse(time.RFC3339Nano, envelope.HardDeadline)
 	effectiveDeadline := timestamp(source.EndsAt)

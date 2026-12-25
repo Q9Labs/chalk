@@ -500,12 +500,8 @@ func reconcileInitialParticipants(source CompletionSource, participants map[stri
 			}
 			seen[id] = struct{}{}
 		}
-		for id, participant := range participantsAtPlan {
-			if participant.Joined {
-				if _, exists := seen[id]; !exists {
-					return fmt.Errorf("%w: capture-ready plan omitted participant", ErrInvalidCompletionSource)
-				}
-			}
+		if err := validateOmittedParticipants(participantsAtPlan, seen, plan.Fact.Plan.ParticipantLimit()); err != nil {
+			return err
 		}
 	}
 	for id, participant := range participants {
