@@ -40,7 +40,7 @@ defmodule ChalkSync.SyncPostgres do
   def restore_env(key, value), do: Application.put_env(:chalk_sync, key, value)
 
   def selector(connections) do
-    {first, second} = Enum.split(connections, div(length(connections), 2))
+    {first, second} = Enum.split(connections, div(length(connections) + 1, 2))
 
     fn _episode, offset ->
       node_connections =

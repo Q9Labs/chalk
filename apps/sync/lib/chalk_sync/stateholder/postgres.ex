@@ -70,12 +70,19 @@ defmodule ChalkSync.Stateholder.Postgres do
 
   @impl ChalkSync.Stateholder
   def admit_entry(%Identity{} = identity, requested) do
-    case Transaction.run(identity.episode, &JoinSeats.Admit.admit_entry(&1, identity, requested)) do
-      {:ok, admitted} -> {:ok, admitted}
-      {:error, {:error, reason}} -> {:error, reason}
-      {:error, {:retryable, reason}} -> {:retryable, reason}
-      {:error, _reason} -> {:retryable, :dependency_unavailable}
-    end
+    admit = &JoinSeats.Admit.admit_entry(&1, identity, requested)
+
+    Database.guard(
+      fn ->
+        case Transaction.run(identity.episode, admit) do
+          {:ok, admitted} -> {:ok, admitted}
+          {:error, {:error, reason}} -> {:error, reason}
+          {:error, {:retryable, reason}} -> {:retryable, reason}
+          {:error, _reason} -> {:retryable, :dependency_unavailable}
+        end
+      end,
+      {:retryable, :dependency_unavailable}
+    )
   end
 
   @impl ChalkSync.Stateholder

@@ -46,6 +46,18 @@ When a durable behavior changes, prove the failure cases, not only the happy pat
 
 Performance work must preserve authority order. A cache, batch or queue that can acknowledge before Postgres commits is not an optimization; it is a new consistency bug.
 
+A class shares one Postgres connection, so on a busy machine its people wait for each other. Whoever is sent away reconnects and asks for more than before, so waiting is cheaper, and every wait has an end:
+
+| Who waits | For what | How long at most |
+|---|---|---|
+| A request | A turn on the class's connection | About a second, then it is turned away. A read may take two, and one that runs out of time in the queue would close the connection for everybody |
+| A hello | A database that turned one of its steps away | 5 seconds for the whole hello, asking again on the same socket, and the try that is under way. Then the client reconnects |
+| The connection of a class | One whiteboard transaction, also when its answer got stuck on the way | 3 seconds. Then the connection is closed and a new one takes its place |
+| A whiteboard snapshot | A database that turned it away | 5 seconds, asking again, and the try that is under way. The board goes on meanwhile. Then the client reconnects |
+| A chat message or chat reaction | A database that turned it away | 5 seconds from its arrival, asking again, and the try that is under way. After that the client hears `dependency_unavailable`. Ten messages wait side by side. Only later messages and reactions of the same person wait behind it, the socket does everything else meanwhile |
+| A socket | Its Coordinator, which reads missed events for one person after the other | 10 seconds, or no time at all when the Coordinator is gone. Then the client reconnects |
+| Somebody coming back | A page of missed events | 10 seconds of asking again. Then the client reconnects |
+
 ## Agent cards and private messages
 
 With `agents=1`, Sync delivers episode-scoped cards to their sender and audience, responses only to the sender and responder, and private person-to-agent messages only to their two participants. Card revisions revoke removed viewers. Cards and private messages are deleted with Episode retention. Image blocks are rejected until attachment access covers cards.

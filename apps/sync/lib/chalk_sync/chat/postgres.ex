@@ -109,7 +109,7 @@ defmodule ChalkSync.Chat.Repository.Postgres do
                Database.connection(episode),
                SQL.read_head(),
                Store.episode_params(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: []}} -> {:ok, Store.empty_head()}
           {:ok, %{rows: [[head, floor]]}} -> {:ok, head(head, floor)}
@@ -138,7 +138,7 @@ defmodule ChalkSync.Chat.Repository.Postgres do
                Database.connection(episode),
                SQL.list_read_receipts(),
                Store.episode_params(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: rows}} -> {:ok, Enum.map(rows, &Store.receipt/1)}
           {:error, _reason} -> {:error, :dependency_unavailable}

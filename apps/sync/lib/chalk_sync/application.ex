@@ -4,7 +4,10 @@ defmodule ChalkSync.Application do
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.Obs
   alias ChalkSync.Obs.EvidenceSink
+  alias ChalkSync.Operations.EpisodeTurns
+  alias ChalkSync.Operations.Handover
   alias ChalkSync.ProviderBridge.Config, as: ProviderBridgeConfig
+  alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.Transport.ListenerStop
   @listener ChalkSync.Transport.Listener
   # The turns and the drain take as long at worst, so nobody waits for this. Most operations take less than a second.
@@ -66,10 +69,10 @@ defmodule ChalkSync.Application do
     :ok = ListenerStop.stop(@listener)
     :ok = ExternalOperationConsumer.rest()
     rested_by = System.monotonic_time(:millisecond) + @claimed_operations_limit_ms
-    :ok = ChalkSync.Operations.Handover.leave()
-    :ok = ChalkSync.Operations.EpisodeTurns.run()
+    :ok = Handover.leave()
+    :ok = EpisodeTurns.run()
     _result = ChalkSync.Operations.begin_drain(3000)
-    :ok = ChalkSync.Transport.CompanionSockets.close_all()
+    :ok = CompanionSockets.close_all()
     :ok = ExternalOperationConsumer.await_rested(rested_by)
     state
   end

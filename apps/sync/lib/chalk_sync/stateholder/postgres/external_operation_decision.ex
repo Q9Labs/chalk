@@ -94,7 +94,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationDecision do
            Database.alternate_connection(identity.episode),
            SQL.select_operation_receipt(),
            params,
-           timeout: 1_000
+           timeout: 2_000
          ) do
       {:ok, %{rows: [row]}} ->
         connection = Database.alternate_connection(identity.episode)
@@ -117,7 +117,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationDecision do
            Database.alternate_connection(episode),
            SQL.select_internal_operation(),
            params,
-           timeout: 1_000
+           timeout: 2_000
          ) do
       {:ok, %{rows: [row]}} ->
         external = ExternalOperationRecord.from_row(row)

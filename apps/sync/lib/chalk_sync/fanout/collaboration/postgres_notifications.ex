@@ -148,7 +148,7 @@ defmodule ChalkSync.Fanout.Collaboration.PostgresNotifications do
            Database.connection(episode),
            "select pg_notify($1, $2)",
            [channel, payload],
-           timeout: 1_000
+           timeout: 2_000
          ) do
       {:ok, _result} -> :ok
       {:error, _reason} -> {:error, :dependency_unavailable}

@@ -3,6 +3,7 @@ defmodule ChalkSync.Webhooks.Producer do
 
   alias ChalkSync.Database
   alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.Stateholder.Postgres.Transaction
   alias ChalkSync.UUID
   alias ChalkSync.Webhooks.Event
   alias ChalkSync.Webhooks.SQL
@@ -47,14 +48,13 @@ defmodule ChalkSync.Webhooks.Producer do
   defp run_focus_changed(episode, object) do
     object = Map.merge(object, ChalkSync.Stateholder.focus_facts(episode, object.id))
 
-    Postgrex.transaction(Database.connection(episode), fn connection ->
-      since_ms = DateTime.to_unix(object.since, :millisecond)
-
+    Transaction.run(episode, fn connection ->
       produce_source(
         connection,
         episode,
         %{
-          transition_key: "focus_changed:#{object.id}:#{since_ms}",
+          transition_key:
+            "focus_changed:#{object.id}:#{DateTime.to_unix(object.since, :millisecond)}",
           event_name: "participant.focus_changed",
           journey_id: UUID.generate(),
           parent_journey_event_id: nil,

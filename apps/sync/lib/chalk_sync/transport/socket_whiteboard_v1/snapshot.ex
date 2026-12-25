@@ -3,6 +3,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
   Snapshot recovery of a whiteboard-v1 socket: resume what arrived while it waited.
   """
 
+  alias ChalkSync.Database.Patience
   alias ChalkSync.Transport.SocketWhiteboardV1.Access
   alias ChalkSync.Transport.SocketWhiteboardV1.Delivery
   alias ChalkSync.Transport.SocketWhiteboardV1.Extensions
@@ -87,7 +88,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
     end
   end
 
-  def request(%{request_id: request_id}, %{phase: :live, identity: identity} = state) do
+  def request(%{request_id: request_id} = request, %{phase: :live, identity: identity} = state) do
     state = %{
       state
       | pending_snapshot_requests:
@@ -106,10 +107,19 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
         }
 
         next =
-          %{state | phase: :recovering, snapshot: snapshot, awaiting_snapshot: false}
+          %{
+            state
+            | phase: :recovering,
+              snapshot: snapshot,
+              awaiting_snapshot: false,
+              snapshot_until: nil
+          }
           |> Lifecycle.observe_operation("request_snapshot", "accepted")
 
         {:push, {:text, Protocol.encode!(first)}, next}
+
+      {:retryable, _busy} ->
+        ask_again(request, state)
 
       failure ->
         Failure.operation_failure(
@@ -118,6 +128,20 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
           failure,
           %{state | awaiting_snapshot: false}
         )
+    end
+  end
+
+  # A client that hears of a failed snapshot does not ask for another one, and its board keeps the hole for good. So
+  # a busy database is asked again here. The board goes on meanwhile. After that the client dials again.
+  defp ask_again(request, state) do
+    until = state.snapshot_until || Patience.until()
+
+    if System.monotonic_time(:millisecond) < until do
+      Process.send_after(self(), :whiteboard_snapshot_next, Patience.pause_ms())
+      pending = [request | state.pending_snapshot_requests]
+      {:ok, %{state | pending_snapshot_requests: pending, snapshot_until: until}}
+    else
+      Lifecycle.stop(state, 1012, "whiteboard delivery recovery required", :delivery_unavailable)
     end
   end
 

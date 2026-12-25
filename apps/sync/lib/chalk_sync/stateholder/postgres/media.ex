@@ -31,7 +31,7 @@ defmodule ChalkSync.Stateholder.Postgres.Media do
                Database.connection(episode),
                MediaPausesSQL.list(),
                Scope.episode(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: rows}} -> MediaPauses.decode_rows(rows)
           {:error, _reason} -> {:retryable, :dependency_unavailable}
@@ -48,7 +48,7 @@ defmodule ChalkSync.Stateholder.Postgres.Media do
                Database.connection(episode),
                MediaPausesSQL.list_stops(),
                Scope.episode(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: rows}} -> MediaPauses.decode_stop_rows(rows)
           {:error, _reason} -> {:retryable, :dependency_unavailable}

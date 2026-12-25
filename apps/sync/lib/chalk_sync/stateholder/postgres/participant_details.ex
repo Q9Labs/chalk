@@ -25,7 +25,7 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDetails do
   """
 
   def read(connection, %EpisodeKey{} = episode) do
-    case Postgrex.query(connection, @query, Scope.episode(episode), timeout: 1_000) do
+    case Postgrex.query(connection, @query, Scope.episode(episode), timeout: 2_000) do
       {:ok, %{rows: rows}} -> {:ok, details_from_rows(rows)}
       {:error, _reason} -> {:retryable, :dependency_unavailable}
     end
@@ -33,7 +33,7 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDetails do
 
   def read!(connection, %EpisodeKey{} = episode) do
     connection
-    |> Postgrex.query!(@query, Scope.episode(episode), timeout: 1_000)
+    |> Postgrex.query!(@query, Scope.episode(episode), timeout: 2_000)
     |> Map.fetch!(:rows)
     |> details_from_rows()
   end

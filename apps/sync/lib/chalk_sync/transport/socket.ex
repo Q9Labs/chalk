@@ -16,7 +16,9 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Transport.Socket.Acknowledgements
   alias ChalkSync.Transport.Socket.Agents
   alias ChalkSync.Transport.Socket.Annotation
+  alias ChalkSync.Transport.Socket.ChatWrites
   alias ChalkSync.Transport.Socket.Collaboration
+  alias ChalkSync.Transport.Socket.CollaborationRequests
   alias ChalkSync.Transport.Socket.Commands
   alias ChalkSync.Transport.Socket.DocumentAnnotation
   alias ChalkSync.Transport.Socket.Evidence
@@ -139,10 +141,10 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   def handle_info(
         {:sync_outbound_ready, coordinator},
-        %{phase: :recovering, coordinator: coordinator} = state
-      ) do
-    Outbound.pop(state)
-  end
+        %{phase: phase, coordinator: coordinator} = state
+      )
+      when phase in [:recovering, :live],
+      do: Outbound.pop(state)
 
   def handle_info(
         {:sync_v1_live_frame, coordinator, frame},
@@ -158,6 +160,10 @@ defmodule ChalkSync.Transport.SocketV1 do
   end
 
   def handle_info({:collaboration_frame, frame}, state), do: Collaboration.frame(frame, state)
+  def handle_info({:chat_write, event}, state), do: ChatWrites.event(event, state)
+
+  def handle_info({:DOWN, _monitor, :process, _writer, reason}, state),
+    do: ChatWrites.event({:ended, reason}, state)
 
   def handle_info(:annotation_tick, state), do: Annotation.tick(state)
   def handle_info(:annotation_changed, state), do: Annotation.changed(state)
@@ -167,11 +173,9 @@ defmodule ChalkSync.Transport.SocketV1 do
     do: Agents.info(tag, payload, state)
 
   def handle_info(:presenting_tick, state), do: Presenting.tick(state)
-
   def handle_info(:presenting_changed, state), do: Presenting.changed(state)
   def handle_info(:presenting_retry, state), do: Presenting.retry(state)
   def handle_info({:document_annotation, event}, state), do: DocumentAnnotation.info(event, state)
-
   def handle_info(:collaboration_drain, state), do: Collaboration.push_collaboration(state)
 
   def handle_info(
@@ -182,19 +186,12 @@ defmodule ChalkSync.Transport.SocketV1 do
       :ok ->
         {:ok, state}
 
-      {:error, _reason} ->
-        Lifecycle.stop(state, 1012, "delivery recovery required", :delivery_failure)
+      {:error, reason} ->
+        Lifecycle.delivery_failed(state, reason)
     end
   end
 
   def handle_info({:sync_recovery_advance, _coordinator}, state), do: {:ok, state}
-
-  def handle_info(
-        {:sync_outbound_ready, coordinator},
-        %{phase: :live, coordinator: coordinator} = state
-      ) do
-    Outbound.pop(state)
-  end
 
   def handle_info({:sync_outbound_overflow, reason, _last_revision}, state) do
     Logger.warning("sync v1 delivery recovery required: reason=#{reason}")
@@ -283,7 +280,7 @@ defmodule ChalkSync.Transport.SocketV1 do
               :chat_read_set,
               :chat_reaction_set
             ],
-       do: Collaboration.client_frame(name, input, state)
+       do: CollaborationRequests.client_frame(name, input, state)
 
   defp handle_frame({:screen_annotation, frame}, state), do: Annotation.handle(frame, state)
 

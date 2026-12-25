@@ -214,8 +214,14 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   def handle_info(:repair, state),
     do: state |> Delivery.repair() |> reschedule(:repair, @repair_interval_ms)
 
-  def handle_info(:repair_now, state),
-    do: state |> Delivery.repair() |> Subscribers.stop_if_empty()
+  # One repair answers every request for one that waits by now. Each reads from the database, so they must not pile up.
+  def handle_info(:repair_now, state) do
+    receive do
+      :repair_now -> handle_info(:repair_now, state)
+    after
+      0 -> state |> Delivery.repair() |> Subscribers.stop_if_empty()
+    end
+  end
 
   def handle_info(:check_queues, state),
     do:

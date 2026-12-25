@@ -77,6 +77,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
        pending_bring: nil,
        pending_views: %{},
        awaiting_snapshot: false,
+       snapshot_until: nil,
        missed_head: nil,
        multipart: nil,
        multipart_timer: nil,

@@ -205,22 +205,24 @@ defmodule ChalkSync.Database do
     pool_size = Keyword.get(options, :pool_size, @default_pool_size)
     {:ok, connection_options} = connection_options(url)
 
-    # Each Episode shard is one connection and an Episode transaction takes several ~15 ms round trips to
-    # PlanetScale, so two or three queued transactions must not count as an overloaded queue and be dropped.
-    postgrex_options =
-      connection_options ++
-        [queue_target: 250, queue_interval: 2_000, backoff_max: 5_000, timeout: 2_000]
+    postgrex_options = connection_options ++ [backoff_max: 5_000, timeout: 2_000]
 
     children =
       [{Registry, keys: :unique, name: @registry}] ++
         Enum.map(Enum.to_list(0..(pool_size - 1)) ++ @purposes, fn key ->
-          Supervisor.child_spec({Postgrex, [name: via(key)] ++ postgrex_options},
-            id: {:postgrex, key}
-          )
+          options = [name: via(key)] ++ queue(key) ++ postgrex_options
+          Supervisor.child_spec({Postgrex, options}, id: {:postgrex, key})
         end)
 
     Supervisor.init(children, strategy: :one_for_one)
   end
+
+  # An Episode has one connection, so all its people queue there. DBConnection turns away who waited twice the target,
+  # once nobody got through faster for an interval. That has to happen before the two seconds a read may take here: a
+  # read that runs out of time in the queue closes the connection for everybody. `ChalkSync.Database.Patience` asks
+  # again for the person who waits.
+  defp queue(shard) when is_integer(shard), do: [queue_target: 500, queue_interval: 500]
+  defp queue(_purpose), do: [queue_target: 250, queue_interval: 2_000]
 
   defp index(episode, pool_size, offset) do
     rem(:erlang.phash2(EpisodeKey.authority_key(episode), pool_size) + offset, pool_size)
