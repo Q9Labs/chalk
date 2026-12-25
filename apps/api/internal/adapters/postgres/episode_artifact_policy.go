@@ -10,11 +10,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-func resolveArtifactPolicyDocument(ctx context.Context, queries *sqlc.Queries, tenantID utilities.ID, space sqlc.Space) ([]byte, error) {
-	policy, err := queries.LockTenantArtifactPolicyForShare(ctx, uuid(tenantID))
-	if err != nil {
-		return nil, err
-	}
+func resolveArtifactPolicyDocument(policy sqlc.LockTenantArtifactPolicyForShareRow, space sqlc.Space) ([]byte, error) {
 	tenantPolicy := artifactpolicy.TenantPolicy{
 		TranscriptionCeiling:      artifactpolicy.TranscriptionMode(policy.TranscriptionCeiling),
 		TranscriptionDefault:      artifactpolicy.TranscriptionMode(policy.TranscriptionDefaultMode),

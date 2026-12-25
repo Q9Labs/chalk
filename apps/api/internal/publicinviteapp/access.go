@@ -15,6 +15,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/synctokens"
 	"github.com/q9labs/chalk/apps/api/internal/tenants"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -26,7 +27,7 @@ type PublicJoinService interface {
 	JoinPublic(context.Context, episodes.PublicJoinInput) (episodes.PublicJoinResult, error)
 	FindPublic(context.Context, episodes.PublicAccessInput) (episodes.PublicJoinResult, error)
 	LeavePublic(context.Context, episodes.PublicLeaveInput) (episodes.PublicLeaveResult, error)
-	WaitPublicParticipantReady(context.Context, episodes.PublicParticipantKey) (episodes.PublicJoinResult, error)
+	PublicParticipantReady(context.Context, episodes.PublicParticipantKey) error
 }
 
 type SpaceLookup interface {
@@ -155,11 +156,7 @@ func (a accessPort) GrantPublicAccess(ctx context.Context, input publicinvites.P
 	if err != nil {
 		return publicinvites.PublicAccessGrant{}, err
 	}
-	ready, err := a.waitReady(ctx, result)
-	if err != nil {
-		return publicinvites.PublicAccessGrant{}, err
-	}
-	return a.issue(ctx, arrival, ready, input.MediaClients, false, false)
+	return a.issue(ctx, arrival, result, input.MediaClients, false, false)
 }
 
 func (a accessPort) RefreshPublicAccess(ctx context.Context, input publicinvites.PublicAccessInput) (publicinvites.PublicAccessGrant, error) {
@@ -223,14 +220,10 @@ func (a accessPort) resumePublicAccess(ctx context.Context, arrival publicinvite
 	if err != nil {
 		return publicinvites.PublicAccessGrant{}, err
 	}
-	ready, err := a.waitReady(ctx, result)
-	if err != nil {
-		return publicinvites.PublicAccessGrant{}, err
-	}
 	if result.Participant.TenantID != arrival.TenantID || result.Participant.SpaceID != arrival.SpaceID || result.Participant.EpisodeID != arrival.EpisodeID || result.Participant.ID != arrival.ParticipantID || result.Participant.Generation != arrival.ParticipantGeneration {
 		return publicinvites.PublicAccessGrant{}, publicinvites.ErrMediaProofRejected
 	}
-	return a.issue(ctx, arrival, ready, clients, true, replaceMediaConnection)
+	return a.issue(ctx, arrival, result, clients, true, replaceMediaConnection)
 }
 
 func (a accessPort) RevokePublicAccess(ctx context.Context, input publicinvites.PublicAccessInput) error {
@@ -272,36 +265,50 @@ func (a accessPort) DiscardPublicAccess(ctx context.Context, grant publicinvites
 	})
 }
 
-func (a accessPort) waitReady(ctx context.Context, result episodes.PublicJoinResult) (episodes.PublicJoinResult, error) {
+// readyMedia waits until Sync has admitted the participant and finds the Episode's media service meanwhile. The media
+// lookup reads settings that do not depend on the admission, and nothing is created on the media plane before both end.
+func (a accessPort) readyMedia(ctx context.Context, arrival publicinvites.Arrival, result episodes.PublicJoinResult) (service *mediaplane.Service, episode mediaplane.Episode, err error) {
+	group, groupContext := errgroup.WithContext(ctx)
+	group.Go(func() error { return a.waitReady(groupContext, result.Participant) })
+	group.Go(func() error {
+		var err error
+		service, episode, err = a.resolveMedia(groupContext, arrival.TenantID, arrival.SpaceID, result.Episode.ID, arrival.Provider)
+		return err
+	})
+	err = group.Wait()
+	return service, episode, err
+}
+
+func (a accessPort) waitReady(ctx context.Context, participant episodes.Participant) error {
 	readyContext, cancel := context.WithTimeout(ctx, a.readyTimeout)
 	defer cancel()
 	key := episodes.PublicParticipantKey{
-		TenantID: result.Participant.TenantID, SpaceID: result.Participant.SpaceID,
-		EpisodeID: result.Participant.EpisodeID, ParticipantID: result.Participant.ID,
-		ParticipantGeneration: result.Participant.Generation,
+		TenantID: participant.TenantID, SpaceID: participant.SpaceID, EpisodeID: participant.EpisodeID,
+		ParticipantID: participant.ID, ParticipantGeneration: participant.Generation,
 	}
 	for {
-		ready, err := a.episodes.WaitPublicParticipantReady(readyContext, key)
+		err := a.episodes.PublicParticipantReady(readyContext, key)
 		if err == nil {
-			return ready, nil
+			return nil
 		}
-		if !errors.Is(err, episodes.ErrPublicParticipantNotReady) {
-			return episodes.PublicJoinResult{}, err
-		}
-		timer := time.NewTimer(a.pollInterval)
-		select {
-		case <-readyContext.Done():
-			if errors.Is(readyContext.Err(), context.DeadlineExceeded) {
-				return episodes.PublicJoinResult{}, fmt.Errorf("%w: participant readiness timed out", ErrAccessUnavailable)
+		if errors.Is(err, episodes.ErrPublicParticipantNotReady) {
+			select {
+			case <-time.After(a.pollInterval):
+				continue
+			case <-readyContext.Done():
+				err = readyContext.Err()
 			}
-			return episodes.PublicJoinResult{}, readyContext.Err()
-		case <-timer.C:
 		}
+		// The time can run out during a read as well as between two reads.
+		if ctx.Err() == nil && errors.Is(readyContext.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%w: participant readiness timed out", ErrAccessUnavailable)
+		}
+		return err
 	}
 }
 
 func (a accessPort) issue(ctx context.Context, arrival publicinvites.Arrival, result episodes.PublicJoinResult, clients mediaplane.ClientProviders, refresh, replaceMediaConnection bool) (publicinvites.PublicAccessGrant, error) {
-	service, episode, err := a.resolveMedia(ctx, arrival.TenantID, arrival.SpaceID, result.Episode.ID, arrival.Provider)
+	service, episode, err := a.readyMedia(ctx, arrival, result)
 	if err != nil {
 		return publicinvites.PublicAccessGrant{}, err
 	}

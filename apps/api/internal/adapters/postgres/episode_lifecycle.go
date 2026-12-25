@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,6 +23,7 @@ import (
 )
 
 type episodeLifecycleTransactor interface {
+	sqlc.DBTX
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
 
@@ -43,28 +45,20 @@ func NewEpisodeLifecycleRepositoryWithMediaBinding(transactor episodeLifecycleTr
 	return EpisodeLifecycleRepository{transactor: transactor, mediaBindingResolver: resolver}
 }
 
+// beginLifecycle opens a lifecycle transaction with its settings in one round trip. set local either applies a value
+// or fails, and a failed begin drops the connection, so no work runs without durable commit and the time bounds.
+const beginLifecycle = `begin;
+	set local synchronous_commit = on;
+	set local lock_timeout = '750ms';
+	set local statement_timeout = '2s';
+	set local transaction_timeout = '3s'`
+
 func (r EpisodeLifecycleRepository) transaction(ctx context.Context, work func(*sqlc.Queries, pgx.Tx) error) error {
-	tx, err := r.transactor.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := r.transactor.BeginTx(ctx, pgx.TxOptions{BeginQuery: beginLifecycle})
 	if err != nil {
 		return fmt.Errorf("begin lifecycle transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
-
-	if _, err := tx.Exec(ctx, `select
-		set_config('synchronous_commit', 'on', true),
-		set_config('lock_timeout', '750ms', true),
-		set_config('statement_timeout', '2s', true),
-		set_config('transaction_timeout', '3s', true)`); err != nil {
-		return fmt.Errorf("set lifecycle transaction bounds: %w", err)
-	}
-
-	var synchronousCommit string
-	if err := tx.QueryRow(ctx, "show synchronous_commit").Scan(&synchronousCommit); err != nil {
-		return fmt.Errorf("verify lifecycle synchronous commit: %w", err)
-	}
-	if synchronousCommit != "on" {
-		return episodes.ErrSynchronousCommit
-	}
 
 	if err := work(sqlc.New(tx), tx); err != nil {
 		return mapSFUWindowBindingError(err)
@@ -74,6 +68,16 @@ func (r EpisodeLifecycleRepository) transaction(ctx context.Context, work func(*
 	}
 
 	return nil
+}
+
+// lifecycleReadTimeout matches the statement timeout a lifecycle transaction sets.
+const lifecycleReadTimeout = 2 * time.Second
+
+// read runs one statement that takes no locks. It needs no transaction, so it costs one round trip instead of three.
+func (r EpisodeLifecycleRepository) read(ctx context.Context, work func(context.Context, *sqlc.Queries) error) error {
+	ctx, cancel := context.WithTimeout(ctx, lifecycleReadTimeout)
+	defer cancel()
+	return work(ctx, sqlc.New(r.transactor))
 }
 
 func lockLifecycleControlRow(ctx context.Context, queries *sqlc.Queries, tenantID utilities.ID, spaceID utilities.ID, episodeID utilities.ID) (sqlc.SyncEpisodeControl, error) {
@@ -152,7 +156,7 @@ func mapLifecycleEpisode(row sqlc.Episode) episodes.Episode {
 
 func (r EpisodeLifecycleRepository) GetEpisode(ctx context.Context, tenantID, spaceID, episodeID utilities.ID) (episodes.Episode, error) {
 	var result episodes.Episode
-	err := r.transaction(ctx, func(queries *sqlc.Queries, _ pgx.Tx) error {
+	err := r.read(ctx, func(ctx context.Context, queries *sqlc.Queries) error {
 		row, err := queries.GetTenantEpisode(ctx, sqlc.GetTenantEpisodeParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ID: uuid(episodeID)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return episodes.ErrEpisodeNotFound
@@ -262,12 +266,12 @@ func lifecycleJourneyFromContext(ctx context.Context) (lifecycleJourney, error) 
 	return result, nil
 }
 
-func persistLifecycleJourneyRoot(ctx context.Context, tx pgx.Tx, journey lifecycleJourney, name string) error {
-	return persistLifecycleJourneyRootWith(ctx, tx, journey, name, nil)
+func persistLifecycleJourneyRoot(ctx context.Context, db sqlc.DBTX, journey lifecycleJourney, name string) error {
+	return persistLifecycleJourneyRootWith(ctx, db, journey, name, nil)
 }
 
 // persistLifecycleJourneyRootWith stores extra bounded string attributes beside the request name.
-func persistLifecycleJourneyRootWith(ctx context.Context, tx pgx.Tx, journey lifecycleJourney, name string, extra map[string]string) error {
+func persistLifecycleJourneyRootWith(ctx context.Context, db sqlc.DBTX, journey lifecycleJourney, name string, extra map[string]string) error {
 	root := map[string]string{"request": name}
 	for key, value := range extra {
 		root[key] = value
@@ -276,7 +280,7 @@ func persistLifecycleJourneyRootWith(ctx context.Context, tx pgx.Tx, journey lif
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `insert into observability_journey_events(event_id,journey_id,sequence,occurred_at,name,phase,state,origin_kind,first_observed_layer,upstream_visibility,trace_id,span_id,attributes) values($1,$2,0,now(),$3,'api_request','accepted','server','api','visible',$4,$5,$6) on conflict(event_id) do nothing`, uuid(journey.ParentEventID), uuid(journey.JourneyID), name, optionalText(journey.TraceID), optionalText(journey.SpanID), attributes)
+	_, err = db.Exec(ctx, `insert into observability_journey_events(event_id,journey_id,sequence,occurred_at,name,phase,state,origin_kind,first_observed_layer,upstream_visibility,trace_id,span_id,attributes) values($1,$2,0,now(),$3,'api_request','accepted','server','api','visible',$4,$5,$6) on conflict(event_id) do nothing`, uuid(journey.ParentEventID), uuid(journey.JourneyID), name, optionalText(journey.TraceID), optionalText(journey.SpanID), attributes)
 	return err
 }
 

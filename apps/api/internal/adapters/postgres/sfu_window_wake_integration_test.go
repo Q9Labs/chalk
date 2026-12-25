@@ -72,7 +72,11 @@ func TestSFUEpisodeBindingWakesTheWindowController(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(context.Background())
-		if _, err := repo.resolveEpisodeMediaBinding(ctx, sqlc.New(pool).WithTx(tx), tenant, sqlc.Space{}, mediaplane.ClientProviders{}, utilities.ID{}); err != nil {
+		policies, err := lockNewEpisodePolicies(ctx, tx, tenant, utilities.ID{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.resolveEpisodeMediaBinding(ctx, sqlc.New(pool).WithTx(tx), tenant, policies, sqlc.Space{}, mediaplane.ClientProviders{}, utilities.ID{}); err != nil {
 			t.Fatal(err)
 		}
 		if commit {

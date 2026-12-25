@@ -38,13 +38,15 @@ func fanoutWebhookEvent(ctx context.Context, tx pgx.Tx, production webhookProduc
 	tenantID := production.TenantID
 	// Producers only read endpoint revisions. Share their fence with other
 	// producers; endpoint mutations keep the exclusive Tenant lock.
-	if err := queries.EnsureWebhookTenantState(ctx, uuid(tenantID)); err != nil {
-		return webhookCommitMetric{}, err
-	}
-	if err := queries.LockWebhookTenantStateForShare(ctx, uuid(tenantID)); err != nil {
-		return webhookCommitMetric{}, err
-	}
-	targets, err := queries.ListMatchingWebhookTargets(ctx, sqlc.ListMatchingWebhookTargetsParams{TenantID: uuid(tenantID), ApiVersion: webhooks.APIVersion, EventName: string(production.EventName)})
+	var targets []sqlc.ListMatchingWebhookTargetsRow
+	err := pipeline(ctx, tx,
+		func(db sqlc.DBTX) error { return sqlc.New(db).EnsureWebhookTenantState(ctx, uuid(tenantID)) },
+		func(db sqlc.DBTX) error { return sqlc.New(db).LockWebhookTenantStateForShare(ctx, uuid(tenantID)) },
+		func(db sqlc.DBTX) (err error) {
+			targets, err = sqlc.New(db).ListMatchingWebhookTargets(ctx, sqlc.ListMatchingWebhookTargetsParams{TenantID: uuid(tenantID), ApiVersion: webhooks.APIVersion, EventName: string(production.EventName)})
+			return err
+		},
+	)
 	if err != nil || len(targets) == 0 {
 		return webhookCommitMetric{}, err
 	}

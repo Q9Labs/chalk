@@ -18,36 +18,58 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Context, queries *sqlc.Queries, tenantID utilities.ID, space sqlc.Space, clients mediaplane.ClientProviders, episodeID utilities.ID) ([]byte, error) {
+// newEpisodePolicies is what a new Episode freezes or is placed by. It is read in the creating transaction.
+type newEpisodePolicies struct {
+	artifact sqlc.LockTenantArtifactPolicyForShareRow
+	media    sqlc.LockTenantMediaPolicyForEpisodeRow
+	// paused is read under a share lock like the Tenant policies: a flip waits for Episodes being created, and every
+	// Episode created after it commits sees it.
+	paused bool
+	// booked sizes the class by its booking.
+	booked int32
+}
+
+func lockNewEpisodePolicies(ctx context.Context, tx pgx.Tx, tenantID, spaceID utilities.ID) (newEpisodePolicies, error) {
+	var policies newEpisodePolicies
+	err := pipeline(ctx, tx,
+		func(db sqlc.DBTX) (err error) {
+			policies.artifact, err = sqlc.New(db).LockTenantArtifactPolicyForShare(ctx, uuid(tenantID))
+			return err
+		},
+		func(db sqlc.DBTX) (err error) {
+			policies.media, err = sqlc.New(db).LockTenantMediaPolicyForEpisode(ctx, uuid(tenantID))
+			return err
+		},
+		func(db sqlc.DBTX) (err error) {
+			policies.paused, err = sqlc.New(db).LockMediaPlaneKillSwitchForEpisode(ctx)
+			return err
+		},
+		func(db sqlc.DBTX) (err error) {
+			policies.booked, err = sqlc.New(db).ReadSFUPlacementBookedSize(ctx, sqlc.ReadSFUPlacementBookedSizeParams{
+				TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ObservedAt: timestamptzValue(time.Now()),
+				LookaheadSeconds: sfufleet.Lookahead.Seconds(),
+			})
+			return err
+		},
+	)
+	if err != nil {
+		return newEpisodePolicies{}, fmt.Errorf("lock new Episode policies: %w", err)
+	}
+	return policies, nil
+}
+
+func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Context, queries *sqlc.Queries, tenantID utilities.ID, policies newEpisodePolicies, space sqlc.Space, clients mediaplane.ClientProviders, episodeID utilities.ID) ([]byte, error) {
 	if r.mediaBindingResolver == nil {
 		return []byte("null"), nil
 	}
-	policy, err := queries.LockTenantMediaPolicyForEpisode(ctx, uuid(tenantID))
-	if err != nil {
-		return nil, err
-	}
 	tenant := tenants.Tenant{
 		ID:                        tenantID,
-		DefaultMediaPlane:         nullableText(policy.DefaultMediaPlane),
-		DefaultMediaPlaneApproved: policy.DefaultMediaPlaneApproved,
-		MediaPlaneProviderConfig:  json.RawMessage(policy.MediaPlaneProviderConfig),
+		DefaultMediaPlane:         nullableText(policies.media.DefaultMediaPlane),
+		DefaultMediaPlaneApproved: policies.media.DefaultMediaPlaneApproved,
+		MediaPlaneProviderConfig:  json.RawMessage(policies.media.MediaPlaneProviderConfig),
 	}
-	// The switch is read in this transaction, under a share lock like the Tenant policy: a flip
-	// waits for Episodes being created, and every Episode created after it commits sees it.
-	paused, err := queries.LockMediaPlaneKillSwitchForEpisode(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// The class is sized by its booking, read in this transaction like the policy above.
-	booked, err := queries.ReadSFUPlacementBookedSize(ctx, sqlc.ReadSFUPlacementBookedSizeParams{
-		TenantID: uuid(tenantID), SpaceID: space.ID, ObservedAt: timestamptzValue(time.Now()),
-		LookaheadSeconds: sfufleet.Lookahead.Seconds(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read the booked class size: %w", err)
-	}
-	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: int(booked), Country: mediaplane.CallerCountry(ctx)}
-	binding, err := r.mediaBindingResolver.ResolveBinding(spaces.WithNewEpisodesPaused(ctx, paused), tenant, mapSpace(space), clients, request)
+	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: int(policies.booked), Country: mediaplane.CallerCountry(ctx)}
+	binding, err := r.mediaBindingResolver.ResolveBinding(spaces.WithNewEpisodesPaused(ctx, policies.paused), tenant, mapSpace(space), clients, request)
 	if err != nil {
 		return nil, err
 	}

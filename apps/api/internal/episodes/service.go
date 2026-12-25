@@ -381,15 +381,15 @@ func (s Service) LeavePublic(ctx context.Context, input PublicLeaveInput) (Publi
 	return repository.LeavePublic(ctx, input)
 }
 
-func (s Service) WaitPublicParticipantReady(ctx context.Context, key PublicParticipantKey) (PublicJoinResult, error) {
+func (s Service) PublicParticipantReady(ctx context.Context, key PublicParticipantKey) error {
 	if err := validatePublicParticipantKey(key); err != nil {
-		return PublicJoinResult{}, err
+		return err
 	}
 	repository, ok := s.repository.(PublicJoinRepository)
 	if !ok {
-		return PublicJoinResult{}, ErrSynchronousCommit
+		return ErrSynchronousCommit
 	}
-	return repository.WaitPublicParticipantReady(ctx, key)
+	return repository.PublicParticipantReady(ctx, key)
 }
 
 func (s Service) WithCommitObserver(observer CommitObserver) Service {

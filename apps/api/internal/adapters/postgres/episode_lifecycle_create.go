@@ -58,11 +58,15 @@ func (r EpisodeLifecycleRepository) CreateEpisode(ctx context.Context, input epi
 		if err != nil {
 			return fmt.Errorf("lock episode space policy: %w", err)
 		}
-		mediaBinding, err := r.resolveEpisodeMediaBinding(ctx, queries, input.TenantID, space, input.MediaClients, input.ID)
+		policies, err := lockNewEpisodePolicies(ctx, tx, input.TenantID, input.SpaceID)
+		if err != nil {
+			return err
+		}
+		mediaBinding, err := r.resolveEpisodeMediaBinding(ctx, queries, input.TenantID, policies, space, input.MediaClients, input.ID)
 		if err != nil {
 			return fmt.Errorf("resolve episode media binding: %w", err)
 		}
-		artifactPolicy, err := resolveArtifactPolicyDocument(ctx, queries, input.TenantID, space)
+		artifactPolicy, err := resolveArtifactPolicyDocument(policies.artifact, space)
 		if err != nil {
 			return fmt.Errorf("resolve episode Artifact policy: %w", err)
 		}

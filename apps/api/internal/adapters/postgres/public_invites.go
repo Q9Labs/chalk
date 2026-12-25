@@ -94,6 +94,11 @@ func (r PublicInviteRepository) WithEpisodeLifecycle(lifecycle EpisodeLifecycleR
 type PublicInvitesRepository = PublicInviteRepository
 
 func (r PublicInviteRepository) CreateOrGetInvite(ctx context.Context, invite publicinvites.Invite) (publicinvites.Invite, error) {
+	// Creating a Space creates its invite, so the invite is nearly always there. Whoever uses it checks it again under
+	// its lock.
+	if existing, err := r.GetInvite(ctx, invite.TenantID, invite.SpaceID); !errors.Is(err, publicinvites.ErrInviteNotFound) {
+		return existing, err
+	}
 	var result publicinvites.Invite
 	err := r.mutate(ctx, func(queries publicInviteQuerier) error {
 		row, err := queries.CreateSpacePublicInvite(ctx, sqlc.CreateSpacePublicInviteParams{

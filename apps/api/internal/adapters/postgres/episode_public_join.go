@@ -138,33 +138,6 @@ func (r EpisodeLifecycleRepository) JoinPublic(ctx context.Context, input episod
 			return fmt.Errorf("create public participant id: %w", err)
 		}
 		payload := episodes.ParticipantJoinedPayload(participantID, input.DisplayName, input.Role)
-		if _, err := queries.ReserveParticipantAdmission(ctx, sqlc.ReserveParticipantAdmissionParams{
-			SnapshotReservationBytes: episodes.ParticipantSnapshotReservationBytes,
-			ReservationBytes:         episodes.LifecycleReservationBytes,
-			IntentPayloadBytes:       int64(len(payload)),
-			MaxActiveParticipants:    episodes.MaximumActiveParticipants,
-			TenantID:                 uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: episode.ID,
-		}); errors.Is(err, pgx.ErrNoRows) {
-			return episodes.ErrCapacityExceeded
-		} else if err != nil {
-			return fmt.Errorf("reserve public participant capacity: %w", err)
-		}
-		if input.IdentityMode == "account" {
-			participant, err = queries.CreateDashboardLifecycleParticipant(ctx, sqlc.CreateDashboardLifecycleParticipantParams{
-				ID: uuid(participantID), Name: pgtype.Text{String: input.DisplayName, Valid: true},
-				Capabilities: append([]string(nil), capabilities...), Role: input.Role,
-				TenantID: uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: episode.ID, AccountID: uuid(input.AccountID),
-			})
-		} else {
-			participant, err = queries.CreateLifecycleParticipant(ctx, sqlc.CreateLifecycleParticipantParams{
-				ID: uuid(participantID), Name: pgtype.Text{String: input.DisplayName, Valid: true},
-				Capabilities: append([]string(nil), capabilities...), Role: input.Role,
-				TenantID: uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: episode.ID,
-			})
-		}
-		if err != nil {
-			return fmt.Errorf("create public participant: %w", err)
-		}
 		intentID, err := utilities.NewID()
 		if err != nil {
 			return fmt.Errorf("create public participant intent id: %w", err)
@@ -173,7 +146,31 @@ func (r EpisodeLifecycleRepository) JoinPublic(ctx context.Context, input episod
 		if err != nil {
 			return err
 		}
-		if err := persistLifecycleJourneyRoot(ctx, tx, journey, "participant.public_joined"); err != nil {
+		if err := pipeline(ctx, tx,
+			func(db sqlc.DBTX) error {
+				_, err := sqlc.New(db).ReserveParticipantAdmission(ctx, sqlc.ReserveParticipantAdmissionParams{
+					SnapshotReservationBytes: episodes.ParticipantSnapshotReservationBytes,
+					ReservationBytes:         episodes.LifecycleReservationBytes,
+					IntentPayloadBytes:       int64(len(payload)),
+					MaxActiveParticipants:    episodes.MaximumActiveParticipants,
+					TenantID:                 uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: episode.ID,
+				})
+				if errors.Is(err, pgx.ErrNoRows) {
+					return episodes.ErrCapacityExceeded
+				}
+				if err != nil {
+					return fmt.Errorf("reserve public participant capacity: %w", err)
+				}
+				return nil
+			},
+			func(db sqlc.DBTX) (err error) {
+				participant, err = createPublicParticipant(ctx, sqlc.New(db), input, episode.ID, participantID, capabilities)
+				return err
+			},
+			func(db sqlc.DBTX) error {
+				return persistLifecycleJourneyRoot(ctx, db, journey, "participant.public_joined")
+			},
+		); err != nil {
 			return err
 		}
 		intent, err = queries.CreateLifecycleIntent(ctx, sqlc.CreateLifecycleIntentParams{
@@ -196,6 +193,28 @@ func (r EpisodeLifecycleRepository) JoinPublic(ctx context.Context, input episod
 	commitMetric.Record(ctx)
 	announceEpisodeBinding(ctx, result.Episode, episodeCreated)
 	return result, nil
+}
+
+func createPublicParticipant(ctx context.Context, queries *sqlc.Queries, input episodes.PublicJoinInput, episodeID pgtype.UUID, participantID utilities.ID, capabilities []string) (sqlc.Participant, error) {
+	var participant sqlc.Participant
+	var err error
+	if input.IdentityMode == "account" {
+		participant, err = queries.CreateDashboardLifecycleParticipant(ctx, sqlc.CreateDashboardLifecycleParticipantParams{
+			ID: uuid(participantID), Name: pgtype.Text{String: input.DisplayName, Valid: true},
+			Capabilities: append([]string(nil), capabilities...), Role: input.Role,
+			TenantID: uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: episodeID, AccountID: uuid(input.AccountID),
+		})
+	} else {
+		participant, err = queries.CreateLifecycleParticipant(ctx, sqlc.CreateLifecycleParticipantParams{
+			ID: uuid(participantID), Name: pgtype.Text{String: input.DisplayName, Valid: true},
+			Capabilities: append([]string(nil), capabilities...), Role: input.Role,
+			TenantID: uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: episodeID,
+		})
+	}
+	if err != nil {
+		return sqlc.Participant{}, fmt.Errorf("create public participant: %w", err)
+	}
+	return participant, nil
 }
 
 func (r EpisodeLifecycleRepository) FindPublic(ctx context.Context, input episodes.PublicAccessInput) (episodes.PublicJoinResult, error) {
@@ -247,10 +266,11 @@ func (r EpisodeLifecycleRepository) FindPublic(ctx context.Context, input episod
 	return result, err
 }
 
-func (r EpisodeLifecycleRepository) WaitPublicParticipantReady(ctx context.Context, key episodes.PublicParticipantKey) (episodes.PublicJoinResult, error) {
-	var result episodes.PublicJoinResult
-	err := r.transaction(ctx, func(queries *sqlc.Queries, _ pgx.Tx) error {
-		_, err := queries.GetSyncTokenSubject(ctx, sqlc.GetSyncTokenSubjectParams{
+// PublicParticipantReady reports whether Sync has admitted the participant. It runs over and over while Sync works on
+// the same rows, so it reads them in one statement and takes no locks.
+func (r EpisodeLifecycleRepository) PublicParticipantReady(ctx context.Context, key episodes.PublicParticipantKey) error {
+	return r.read(ctx, func(ctx context.Context, queries *sqlc.Queries) error {
+		subject, err := queries.GetSyncTokenSubject(ctx, sqlc.GetSyncTokenSubjectParams{
 			TenantID: uuid(key.TenantID), SpaceID: uuid(key.SpaceID), EpisodeID: uuid(key.EpisodeID), ParticipantID: uuid(key.ParticipantID),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -259,45 +279,30 @@ func (r EpisodeLifecycleRepository) WaitPublicParticipantReady(ctx context.Conte
 		if err != nil {
 			return fmt.Errorf("read public participant readiness: %w", err)
 		}
-		episode, err := lockLifecycleEpisode(ctx, queries, key.TenantID, key.SpaceID, key.EpisodeID)
-		if err != nil {
-			return err
-		}
-		participant, err := lockLifecycleParticipant(ctx, queries, key.TenantID, key.SpaceID, key.EpisodeID, key.ParticipantID)
-		if err != nil {
-			return err
-		}
-		if participant.Generation != key.ParticipantGeneration {
+		if subject.Generation != key.ParticipantGeneration {
 			return episodes.ErrParticipantGenerationMismatch
 		}
-		intent, err := queries.LockLifecycleIntentForParticipantTransitionForUpdate(ctx, sqlc.LockLifecycleIntentForParticipantTransitionForUpdateParams{
-			TenantID: uuid(key.TenantID), SpaceID: uuid(key.SpaceID), EpisodeID: uuid(key.EpisodeID), IntentName: episodes.IntentParticipantJoined,
-			ParticipantID: uuid(key.ParticipantID), ParticipantGeneration: pgtype.Int8{Int64: key.ParticipantGeneration, Valid: true},
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return episodes.ErrPublicParticipantNotReady
-		}
-		if err != nil {
-			return fmt.Errorf("lock public readiness intent: %w", err)
-		}
-		result = episodes.PublicJoinResult{Episode: mapLifecycleEpisode(episode), Participant: mapLifecycleParticipant(participant), Intent: mapLifecycleIntent(intent)}
 		return nil
 	})
-	return result, err
 }
 
 func (r EpisodeLifecycleRepository) ensurePublicLiveEpisode(ctx context.Context, queries *sqlc.Queries, tx pgx.Tx, tenantID, spaceID utilities.ID, space sqlc.Space, clients mediaplane.ClientProviders) (sqlc.Episode, bool, webhookCommitMetric, error) {
 	// Read the ID without locking the Episode, then follow Sync's order:
 	// control before Episode. The caller's Space lock serializes creation.
 	candidate, err := queries.GetLiveEpisodeForPublicJoin(ctx, sqlc.GetLiveEpisodeForPublicJoinParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID)})
+	var episode sqlc.Episode
 	if err == nil {
-		if _, err := lockLifecycleControlRow(ctx, queries, tenantID, spaceID, utilities.IDFromBytes(candidate.ID.Bytes)); err != nil {
-			return sqlc.Episode{}, false, webhookCommitMetric{}, err
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.Episode{}, false, webhookCommitMetric{}, err
+		err = pipeline(ctx, tx,
+			func(db sqlc.DBTX) error {
+				_, err := lockLifecycleControlRow(ctx, sqlc.New(db), tenantID, spaceID, utilities.IDFromBytes(candidate.ID.Bytes))
+				return err
+			},
+			func(db sqlc.DBTX) (err error) {
+				episode, err = sqlc.New(db).LockLiveEpisodeForUpdate(ctx, sqlc.LockLiveEpisodeForUpdateParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID)})
+				return err
+			},
+		)
 	}
-	episode, err := queries.LockLiveEpisodeForUpdate(ctx, sqlc.LockLiveEpisodeForUpdateParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID)})
 	if err == nil {
 		// The Episode keeps its provider. Refuse a guest whose SDK cannot run it
 		// here, in the transaction that would otherwise reserve its seat.
@@ -307,7 +312,7 @@ func (r EpisodeLifecycleRepository) ensurePublicLiveEpisode(ctx context.Context,
 		return episode, false, webhookCommitMetric{}, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("lock public live Episode: %w", err)
+		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("find public live Episode: %w", err)
 	}
 	if err := r.checkLiveEpisodeLimit(ctx, queries, tenantID); err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, err
@@ -316,11 +321,15 @@ func (r EpisodeLifecycleRepository) ensurePublicLiveEpisode(ctx context.Context,
 	if err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("create public Episode id: %w", err)
 	}
-	artifactPolicy, err := resolveArtifactPolicyDocument(ctx, queries, tenantID, space)
+	policies, err := lockNewEpisodePolicies(ctx, tx, tenantID, spaceID)
+	if err != nil {
+		return sqlc.Episode{}, false, webhookCommitMetric{}, err
+	}
+	artifactPolicy, err := resolveArtifactPolicyDocument(policies.artifact, space)
 	if err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("resolve public Episode Artifact policy: %w", err)
 	}
-	mediaBinding, err := r.resolveEpisodeMediaBinding(ctx, queries, tenantID, space, clients, id)
+	mediaBinding, err := r.resolveEpisodeMediaBinding(ctx, queries, tenantID, policies, space, clients, id)
 	if err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("resolve public Episode media binding: %w", err)
 	}

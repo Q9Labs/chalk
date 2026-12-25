@@ -18,7 +18,7 @@ type PublicJoinRepository interface {
 	JoinPublic(context.Context, PublicJoinInput) (PublicJoinResult, error)
 	FindPublic(context.Context, PublicAccessInput) (PublicJoinResult, error)
 	LeavePublic(context.Context, PublicLeaveInput) (PublicLeaveResult, error)
-	WaitPublicParticipantReady(context.Context, PublicParticipantKey) (PublicJoinResult, error)
+	PublicParticipantReady(context.Context, PublicParticipantKey) error
 }
 
 type PublicJoinInput struct {
