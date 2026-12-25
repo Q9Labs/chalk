@@ -34,10 +34,8 @@ aws_bin="${CHALK_AWS_BIN:-aws}"
 health_script="${CHALK_HEALTH_SCRIPT:-}"
 health_attempts="${CHALK_HEALTH_ATTEMPTS:-36}"
 health_interval_seconds="${CHALK_HEALTH_INTERVAL_SECONDS:-5}"
-stand_in_attempts="${CHALK_STAND_IN_ATTEMPTS:-120}"
+stand_in_ready_seconds="${CHALK_STAND_IN_READY_SECONDS:-120}"
 stand_in_back_limit="${CHALK_STAND_IN_BACK_LIMIT:-10}"
-stand_in_settle_seconds="${CHALK_STAND_IN_SETTLE_SECONDS:-12}"
-stand_in_settle_limit="${CHALK_STAND_IN_SETTLE_LIMIT:-60}"
 lock_wait_seconds=0
 meminfo_file="${CHALK_MEMINFO_FILE:-/proc/meminfo}"
 lock_file="${CHALK_CONTROLLER_LOCK_FILE:-${state_root}/deployment.lock}"
@@ -773,6 +771,7 @@ install_runtime_files() {
   local file
   for file in "$runtime_source"/quadlet/*; do
     [[ -f "$file" && ! -L "$file" ]] || fail "rendered runtime contains an unsafe Quadlet"
+    [[ "$(basename "$file")" != chalk-sync.container ]] || continue
     atomic_install 0644 "$file" "${runtime_quadlet_dir}/$(basename "$file")"
   done
   for file in "$runtime_source"/systemd/*; do
@@ -782,6 +781,10 @@ install_runtime_files() {
     esac
     atomic_install 0644 "$file" "${runtime_systemd_dir}/$(basename "$file")"
   done
+  sync_source="${runtime_source}/quadlet/chalk-sync.container"
+  # A Sync that serves from the second slot stays there until a new one takes over.
+  install_sync_slot "$(serving_sync)" settled
+  write_runtime_target "$(serving_sync)"
   if [[ "$direct_user_commands" != true ]]; then
     chown -R "${runtime_user}:$(id -gn "$runtime_user")" "$runtime_quadlet_dir" "$runtime_systemd_dir"
   fi
@@ -792,6 +795,71 @@ install_runtime_files() {
   reject_symlink_components "${run_root}/aws"
   mkdir -p "${run_root}/aws"
   chmod 755 "${run_root}/aws"
+  run_user_systemctl daemon-reload
+}
+
+# Two Sync units take turns, so a deploy moves every class once. The new Sync starts in the free slot, takes over, and stays
+# until the next deploy. A controller from before this knows only chalk-sync. It installs and starts that unit, and the
+# second one stops by itself because of its Conflicts. For the same reason chalk-sync.container must not exist while the
+# second slot serves: the tunnel connector Wants chalk-sync, so systemd would start it with any restart of the connector.
+# After a reboot chalk-sync serves, because this record is gone and nothing starts the second slot.
+sync_source=""
+serving_sync() {
+  if [[ "$(cat "${run_root}/serving-sync" 2>/dev/null)" == chalk-sync-b ]] && run_user_systemctl is-active --quiet chalk-sync-b.service; then
+    printf 'chalk-sync-b\n'
+  else
+    printf 'chalk-sync\n'
+  fi
+}
+
+free_sync() {
+  if [[ "$(serving_sync)" == chalk-sync ]]; then printf 'chalk-sync-b\n'; else printf 'chalk-sync\n'; fi
+}
+
+# install_sync_slot <slot> settled|serving|joining. A joining Sync runs beside the serving one, so the two must not conflict for as long, and
+# the kernel ends the joining one first when the machine runs out of memory. Neither is PartOf the API as in older
+# releases: an API that restarts would take Sync with it.
+install_sync_slot() {
+  local slot="$1" state="$2" staged="${stage_root}/${1}.container"
+  local -a edits=(-e '/^PartOf=/d')
+  if [[ "$slot" == chalk-sync-b ]]; then
+    edits+=(
+      -e '/^\[Install\]$/,$d'
+      -e 's/^ContainerName=chalk-sync$/ContainerName=chalk-sync-b/'
+      -e 's/^PublishPort=127\.0\.0\.1:14100:/PublishPort=127.0.0.1:14101:/'
+      -e 's|^EnvironmentFile=/run/chalk/env/|EnvironmentFile=/run/chalk/env-sync-b/|'
+    )
+    [[ "$state" != settled ]] || edits+=(-e 's/^\[Unit\]$/[Unit]\nConflicts=chalk-sync.service/')
+  fi
+  # It would also start the installed API, which a rollback finds stopped.
+  [[ "$state" != joining ]] || edits+=(-e 's/^(ContainerName=.*)$/\1\nPodmanArgs=--oom-score-adj=1000/' -e '/^(After|Wants)=/s/ chalk-api\.service//')
+  require_regular_file "$sync_source"
+  sed -E "${edits[@]}" "$sync_source" >"$staged"
+  install_user_quadlet "$staged"
+}
+
+install_user_quadlet() {
+  local destination="${runtime_quadlet_dir}/$(basename "$1")"
+  atomic_install 0644 "$1" "$destination"
+  [[ "$direct_user_commands" == true ]] || chown "${runtime_user}:$(id -gn "$runtime_user")" "$destination"
+}
+
+# The runtime target Requires the Sync that serves.
+write_runtime_target() {
+  local target="${runtime_systemd_dir}/chalk-runtime.target"
+  sed -E "s/chalk-sync(-b)?\.service/${1}.service/g" "$target" >"${stage_root}/chalk-runtime.target" || fail "runtime target could not be rewritten"
+  atomic_install 0644 "${stage_root}/chalk-runtime.target" "$target"
+  [[ "$direct_user_commands" == true ]] || chown "${runtime_user}:$(id -gn "$runtime_user")" "$target"
+}
+
+# From here on this slot is the Sync of the runtime, also for a restart by systemd, and the other slot is empty.
+settle_sync() {
+  local slot="$1" other=chalk-sync-b
+  [[ "$slot" == chalk-sync ]] || other=chalk-sync
+  rm -f -- "${runtime_quadlet_dir}/${other}.container"
+  install_sync_slot "$slot" settled
+  write_runtime_target "$slot"
+  printf '%s\n' "$slot" >"${run_root}/serving-sync"
   run_user_systemctl daemon-reload
 }
 
@@ -897,7 +965,7 @@ restore_installed_file() {
 replace_runtime_directory() {
   local name="$1"
   local source="$2"
-  [[ "$name" == env || "$name" == env-standin || "$name" == release ]] || fail "runtime directory name is invalid"
+  [[ "$name" == env || "$name" == env-standin || "$name" == env-sync-b || "$name" == release ]] || fail "runtime directory name is invalid"
   require_directory "$source"
 
   local candidate backup destination
@@ -1491,6 +1559,8 @@ readonly RUNTIME_UNITS=(chalk-recorder-capture chalk-recorder-render chalk-recor
 # read, never printed. A unit whose fingerprint matches the one recorded when it last started has nothing new to run.
 runtime_unit_fingerprint() {
   local unit="$1" quadlet="${runtime_quadlet_dir}/${1}.container"
+  # The two slots of Sync run the same release from files of their own.
+  [[ "$unit" != chalk-sync ]] || quadlet="$sync_source"
   if [[ ! -f "$quadlet" ]]; then
     printf 'absent\n'
     return 0
@@ -1534,8 +1604,8 @@ runtime_fingerprint_dir() {
 # Stops only what the cutover must restart: an active unit whose fingerprint differs from the one recorded when it
 # last started, or that has no record (the first deploy after a reboot or after this controller was installed). Redis,
 # the tunnel connector and the recorder control processes keep running through a release that does not change them,
-# so the tunnel stays up and recordings keep their leases. Systemd restarts a stopped unit's dependants itself: Sync is
-# PartOf the API, and the API Requires Redis.
+# so the tunnel stays up and recordings keep their leases. Systemd stops a stopped unit's dependants itself: the API
+# Requires Redis.
 stop_changed_runtime() {
   local unit recorded current failed=false
   local -a active=()
@@ -1543,7 +1613,7 @@ stop_changed_runtime() {
   restarted_units=()
   kept_units=()
   for unit in "${RUNTIME_UNITS[@]}"; do
-    run_user_systemctl is-active --quiet "${unit}.service" || continue
+    run_user_systemctl is-active --quiet "$(runtime_unit_name "$unit")" || continue
     active+=("$unit")
     current="$(runtime_unit_fingerprint "$unit")"
     recorded="$(cat "$(runtime_fingerprint_dir)/${unit}" 2>/dev/null || true)"
@@ -1552,7 +1622,7 @@ stop_changed_runtime() {
       restart[$unit]=1
     fi
   done
-  # Stopping a unit stops what depends on it, so those restart too: the API Requires Redis, Sync is PartOf the API, and
+  # Stopping a unit stops what depends on it, so those restart too: the API Requires Redis, and
   # the Capture and Render controllers Require the issuer. Stopping them explicitly keeps the order and the log true.
   local changed=true
   while [[ "$changed" == true ]]; do
@@ -1572,21 +1642,31 @@ stop_changed_runtime() {
     rm -f -- "$(runtime_fingerprint_dir)/${unit}"
   done
   for unit in "${active[@]}"; do
+    if [[ "$unit" == chalk-sync && -n "${next_sync:-}" && -z "${restart[$unit]:-}" ]]; then
+      # It took over from the old one a moment ago.
+      restarted_units+=("$unit")
+      continue
+    fi
     if [[ -z "${restart[$unit]:-}" ]]; then
       kept_units+=("$unit")
       continue
     fi
     restarted_units+=("$unit")
-    stop_runtime_unit "${unit}.service" || failed=true
+    stop_runtime_unit "$(runtime_unit_name "$unit")" || failed=true
   done
+  # Without a new Sync in the free slot, the changed one starts in the first slot.
+  [[ -z "${restart[chalk-sync]:-}" ]] || settle_sync chalk-sync || failed=true
   [[ "$failed" == false ]]
 }
 
-# The runtime units systemd stops when this one stops, from the Quadlets' Requires= and PartOf= lines.
+runtime_unit_name() {
+  if [[ "$1" == chalk-sync ]]; then serving_sync | sed 's/$/.service/'; else printf '%s.service\n' "$1"; fi
+}
+
+# The runtime units systemd stops when this one stops, from the Quadlets' Requires= lines.
 runtime_unit_dependants() {
   case "$1" in
     chalk-redis) printf 'chalk-api\n' ;;
-    chalk-api) printf 'chalk-sync\n' ;;
     chalk-recorder-issuer) printf 'chalk-recorder-capture\nchalk-recorder-render\n' ;;
   esac
 }
@@ -1626,9 +1706,10 @@ stop_runtime() {
       failed=true
     fi
   done
-  for unit in chalk-api-migrate.service chalk-cloudflared.service chalk-sync.service chalk-api.service chalk-redis.service; do
+  for unit in chalk-api-migrate.service chalk-cloudflared.service chalk-sync-b.service chalk-sync.service chalk-api.service chalk-redis.service; do
     # A connector from an earlier release keeps running after its Quadlet is removed, so stop it when it is up.
     [[ "$unit" == chalk-cloudflared.service ]] && ! tunnel_connector_enabled && ! run_user_systemctl is-active --quiet "$unit" && continue
+    [[ "$unit" == chalk-sync-b.service ]] && ! run_user_systemctl is-active --quiet "$unit" && continue
     if ! stop_runtime_unit "$unit"; then
       failed=true
     fi
@@ -2093,35 +2174,38 @@ ensure_runtime_user_manager() {
   fail "runtime user manager bus did not appear"
 }
 
-# A stand-in is a second API and Sync, started from the new release beside the ones that serve. It answers to the same
-# names on the private network, so while the installed units restart the tunnel connector reaches the stand-in, and
-# people move to it instead of losing the call. It is gone again before the deploy ends, so the installed units keep
-# their names and ports for the health check, the reboot restore and any older controller.
-readonly STAND_IN_UNITS=(chalk-sync-standin chalk-api-standin)
-# 500 MB. In six deploys on a 2 GB machine with 30 people the two stand-ins took about 200 MB. Production's own peaks are
-# 290 MB for the API and 302 MB for Sync, which a stand-in does not reach in the 40 seconds or so that it lives. A higher
-# limit refuses stand-ins the machine has room for, and then everybody loses the connection for longer.
+# While a deploy restarts the API, a second one started from the new release answers to the same name on the private
+# network, so the tunnel connector reaches it instead. It is gone again before the deploy ends. The new Sync starts beside
+# the serving one as well, but it stays (see install_sync_slot).
+#
+# 500 MB. In six deploys on a 2 GB machine with 30 people the two second copies took about 200 MB. Production's own peaks
+# are 290 MB for the API and 302 MB for Sync, which a copy does not reach in the 40 seconds or so that both run. A higher
+# limit refuses copies the machine has room for, and then everybody loses the connection for longer.
 readonly STAND_IN_MIN_AVAILABLE_KB=512000
 readonly STAND_IN_GUARD=chalk-stand-in-guard
 
-# Why this cutover restarts the API and Sync without a stand-in, or nothing when it can have one.
+unit_changed() {
+  local recorded
+  recorded="$(cat "$(runtime_fingerprint_dir)/${1}" 2>/dev/null || true)"
+  [[ -z "$recorded" || "$recorded" != "$(runtime_unit_fingerprint "$1")" ]]
+}
+
+# Why this cutover restarts the API and Sync without second copies, or nothing when it can have them.
 stand_in_refusal() {
-  local unit recorded changed=false available total
+  local unit available total
   for unit in chalk-redis chalk-api chalk-sync; do
-    if ! run_user_systemctl is-active --quiet "${unit}.service"; then
+    [[ "$unit" != chalk-api || "$api_stand_in" == false ]] || continue
+    if ! run_user_systemctl is-active --quiet "$(runtime_unit_name "$unit")"; then
       printf '%s_not_running\n' "${unit#chalk-}"
       return 0
     fi
-    recorded="$(cat "$(runtime_fingerprint_dir)/${unit}" 2>/dev/null || true)"
-    [[ -z "$recorded" || "$recorded" != "$(runtime_unit_fingerprint "$unit")" ]] || continue
-    if [[ "$unit" == chalk-redis ]]; then
-      # A Redis that restarts takes both copies of the API with it.
-      printf 'redis_changes\n'
-      return 0
-    fi
-    changed=true
   done
-  if [[ "$changed" != true ]]; then
+  if unit_changed chalk-redis; then
+    # A Redis that restarts takes both copies of the API with it.
+    printf 'redis_changes\n'
+    return 0
+  fi
+  if ! unit_changed chalk-api && ! unit_changed chalk-sync; then
     printf 'nothing_to_restart\n'
     return 0
   fi
@@ -2138,27 +2222,24 @@ stand_in_refusal() {
   fi
 }
 
-# The rendered unit under the stand-in's name, port and environment files. Its container keeps the network alias and the
+# The rendered API unit under the stand-in's name, port and environment file. Its container keeps the network alias and the
 # log tag of the unit it stands in for. It leaves out the recorder port, which only one container can publish; recorders
 # retry until the installed API is back. Systemd ends a stand-in that a killed deploy left behind. When the machine runs
-# out of memory the kernel ends the process with the highest score first, so that is a stand-in and never an installed unit.
-stand_in_quadlet() {
+# out of memory the kernel ends the process with the highest score first, so that is a second copy and never the serving one.
+api_stand_in_quadlet() {
   sed -E \
     -e '/^\[Install\]$/,$d' \
     -e '/^PublishPort=[0-9]+:[0-9]+$/d' \
-    -e 's/^(ContainerName=chalk-(api|sync))$/\1-standin\nPodmanArgs=--oom-score-adj=1000/' \
+    -e 's/^(ContainerName=chalk-api)$/\1-standin\nPodmanArgs=--oom-score-adj=1000/' \
     -e 's/^PublishPort=127\.0\.0\.1:18080:/PublishPort=127.0.0.1:18081:/' \
-    -e 's/^PublishPort=127\.0\.0\.1:14100:/PublishPort=127.0.0.1:14101:/' \
     -e 's|^EnvironmentFile=/run/chalk/env/|EnvironmentFile=/run/chalk/env-standin/|' \
-    -e '/^PartOf=/d' \
-    -e '/^(After|Wants)=/s/chalk-api\.service/chalk-api-standin.service/' \
     -e 's/^Restart=.*/Restart=no\nRuntimeMaxSec=30min/' \
     "$1"
 }
 
 # A deploy that is cancelled is killed with every process it started, so it cannot tidy up itself. This unit runs outside
-# the deploy, waits for its lock, and puts the active release back if the deploy left a stand-in. When the guard needs a
-# stand-in for that, it must leave its own unit alone, because stopping the unit ends the guard halfway.
+# the deploy, waits for its lock, and puts the active release back if the deploy left a second copy. When the guard needs
+# second copies for that, it must leave its own unit alone, because stopping the unit ends the guard halfway.
 running_as_guard=false
 guard_stand_in() {
   [[ "$running_as_guard" == false ]] || return 0
@@ -2172,161 +2253,228 @@ guard_stand_in() {
 end_stand_in() {
   running_as_guard=true
   rm -f -- "${run_root}/${STAND_IN_GUARD}"
-  if [[ ! -e "${run_root}/env-standin" ]] && ! compgen -G "${runtime_quadlet_dir}/*-standin.container" >/dev/null; then
-    return 0
-  fi
+  # The directory is there from before the first second copy starts until the last one is gone.
+  [[ -e "${run_root}/env-standin" ]] || return 0
   printf 'WARN a deploy ended without removing its stand-in; restoring the active release\n' >&2
   restore
 }
 
-stand_in_running() {
+# Whether an API and a Sync answer, whichever copies they are.
+people_are_served() {
   local unit
-  for unit in "${STAND_IN_UNITS[@]}"; do
-    run_user_systemctl is-active --quiet "${unit}.service" || return 1
+  wait_until_ready "$(serving_sync)" 15 || return 1
+  for unit in chalk-api-standin chalk-api; do
+    if second_copy_running "$unit"; then
+      wait_until_ready "$unit" 15
+      return
+    fi
   done
+  return 1
 }
 
-stand_in_ready() {
-  local port
-  stand_in_running || return 1
-  for port in 18081 14101; do
-    run_user_command curl --fail --silent --max-time 3 --output /dev/null "http://127.0.0.1:${port}/readyz" || return 1
+second_copy_running() {
+  run_user_systemctl is-active --quiet "${1}.service"
+}
+
+second_copy_ready() {
+  local port=18081
+  case "$1" in
+    chalk-api) port=18080 ;;
+    chalk-sync) port=14100 ;;
+    chalk-sync-b) port=14101 ;;
+  esac
+  run_user_command curl --fail --silent --max-time 3 --output /dev/null "http://127.0.0.1:${port}/readyz"
+}
+
+# wait_until_ready <unit> <seconds>. One slow answer says little on a machine this busy, so a copy gets several tries.
+wait_until_ready() {
+  local unit="$1" limit="$2" started="$SECONDS"
+  while true; do
+    if second_copy_ready "$unit"; then return 0; fi
+    # A unit that systemd still starts is not active, so only one that failed or ended stops the wait.
+    [[ "$(run_user_systemctl show --property ActiveState --value "${unit}.service" 2>/dev/null)" != @(failed|inactive) ]] || return 1
+    ((SECONDS - started < limit)) || return 1
+    sleep 0.5
   done
 }
 
 # The kernel ends a container that finds no memory, and the container then exits with 137.
 stand_in_out_of_memory() {
   local unit
-  for unit in "${STAND_IN_UNITS[@]}"; do
-    [[ "$(run_user_systemctl show --property ExecMainStatus --value "${unit}.service" 2>/dev/null)" != 137 ]] || return 0
+  for unit in chalk-api-standin "$next_sync"; do
+    [[ -z "$unit" || "$(run_user_systemctl show --property ExecMainStatus --value "${unit}.service" 2>/dev/null)" != 137 ]] || return 0
   done
   return 1
 }
 
-remove_stand_in() {
-  local unit failed=false installed=false
-  for unit in "${STAND_IN_UNITS[@]}"; do
-    if run_user_systemctl is-active --quiet "${unit}.service"; then
-      stop_runtime_unit "${unit}.service" || failed=true
-    fi
-    [[ -e "${runtime_quadlet_dir}/${unit}.container" ]] || continue
+remove_second_copy() {
+  local unit="$1" failed=false
+  # Also one that systemd still starts, which is not active yet.
+  if [[ "$(run_user_systemctl show --property ActiveState --value "${unit}.service" 2>/dev/null)" == @(active|activating|reloading|deactivating) ]]; then
+    stop_runtime_unit "${unit}.service" || failed=true
+  fi
+  if [[ -e "${runtime_quadlet_dir}/${unit}.container" ]]; then
     require_regular_file "${runtime_quadlet_dir}/${unit}.container"
     rm -- "${runtime_quadlet_dir}/${unit}.container" || failed=true
-    installed=true
-  done
-  if [[ -d "${run_root}/env-standin" ]]; then
-    # The stage is on the same filesystem and is deleted when the controller ends.
-    mv -- "${run_root}/env-standin" "$(mktemp -d "${stage_root}/previous-env-standin.XXXXXX")/" || failed=true
-  fi
-  if [[ "$installed" == true ]]; then
     run_user_systemctl daemon-reload || failed=true
   fi
   [[ "$failed" == false ]]
 }
 
-install_stand_in() {
-  local runtime_source="$1" env_source="${stage_root}/env-standin"
-  local service unit instance_id attributes
+# Removes the stand-in of the API and a Sync that did not take over.
+remove_stand_in() {
+  local failed=false
+  remove_second_copy chalk-api-standin || failed=true
+  remove_second_copy "$(free_sync)" || failed=true
+  if [[ -d "${run_root}/env-standin" ]]; then
+    # The stage is on the same filesystem and is deleted when the controller ends.
+    mv -- "${run_root}/env-standin" "$(mktemp -d "${stage_root}/previous-env-standin.XXXXXX")/" || failed=true
+  fi
+  [[ "$failed" == false ]]
+}
+
+# The environment of the stand-in. It starts no job that would be cut off with it.
+install_stand_in_environment() {
+  local env_source="${stage_root}/env-standin"
   remove_staged_tree "$env_source"
-  cp -a "${stage_root}/env" "$env_source" || fail "stand-in environment could not be staged"
-  # Episode leases and telemetry name the Sync instance, so the two copies must not share an identity.
-  instance_id="$(read_env_value "${env_source}/sync.env" CHALK_SYNC_INSTANCE_ID)" || fail "CHALK_SYNC_INSTANCE_ID must occur exactly once with a non-empty value"
-  attributes="$(read_env_value "${env_source}/sync.env" OTEL_RESOURCE_ATTRIBUTES)" || fail "OTEL_RESOURCE_ATTRIBUTES must occur exactly once with a non-empty value"
-  set_env_value "${env_source}/sync.env" OTEL_RESOURCE_ATTRIBUTES "${attributes/"service.instance.id=${instance_id}"/"service.instance.id=${instance_id:0:120}-standin"}"
-  set_env_value "${env_source}/sync.env" CHALK_SYNC_INSTANCE_ID "${instance_id:0:120}-standin"
-  # It starts no job that would be cut off with it. Sync's jobs are built for several copies at once.
+  mkdir -p "$env_source"
+  cp "${stage_root}/env/api.env" "$env_source/" || fail "stand-in environment could not be staged"
   set_env_value "${env_source}/api.env" CHALK_API_STAND_IN true
   replace_runtime_directory env-standin "$env_source"
-  for service in api sync; do
-    unit="chalk-${service}-standin.container"
-    stand_in_quadlet "${runtime_source}/quadlet/chalk-${service}.container" >"${stage_root}/${unit}"
-    atomic_install 0644 "${stage_root}/${unit}" "${runtime_quadlet_dir}/${unit}"
-    [[ "$direct_user_commands" == true ]] || chown "${runtime_user}:$(id -gn "$runtime_user")" "${runtime_quadlet_dir}/${unit}"
-  done
-  run_user_systemctl daemon-reload
 }
 
-start_stand_in() {
-  local attempt
-  run_user_systemctl start chalk-api-standin.service >/dev/null 2>"${stage_root}/start-stand-in.log" || return 1
-  run_user_systemctl start chalk-sync-standin.service >/dev/null 2>>"${stage_root}/start-stand-in.log" || return 1
-  for ((attempt = 1; attempt <= stand_in_attempts; attempt++)); do
-    if stand_in_ready; then return 0; fi
-    stand_in_running || return 1
-    sleep 1
-  done
-  return 1
+# Each slot has an environment file of its own, so nothing changes under the serving Sync. Episode leases and telemetry
+# name the Sync instance, so the two must not share an identity. Sync's jobs are built for several copies at once.
+install_sync_environment() {
+  local slot="$1" env_source="${stage_root}/env-sync-b" instance_id attributes
+  if [[ "$slot" == chalk-sync ]]; then
+    atomic_install 0600 "${stage_root}/env/sync.env" "${run_root}/env/sync.env"
+    [[ "$direct_user_commands" == true ]] || chown "${runtime_user}:$(id -gn "$runtime_user")" "${run_root}/env/sync.env"
+    return
+  fi
+  remove_staged_tree "$env_source"
+  mkdir -p "$env_source"
+  cp "${stage_root}/env/sync.env" "$env_source/" || fail "Sync environment could not be staged"
+  instance_id="$(read_env_value "${env_source}/sync.env" CHALK_SYNC_INSTANCE_ID)" || fail "CHALK_SYNC_INSTANCE_ID must occur exactly once with a non-empty value"
+  attributes="$(read_env_value "${env_source}/sync.env" OTEL_RESOURCE_ATTRIBUTES)" || fail "OTEL_RESOURCE_ATTRIBUTES must occur exactly once with a non-empty value"
+  set_env_value "${env_source}/sync.env" OTEL_RESOURCE_ATTRIBUTES "${attributes/"service.instance.id=${instance_id}"/"service.instance.id=${instance_id:0:120}-b"}"
+  set_env_value "${env_source}/sync.env" CHALK_SYNC_INSTANCE_ID "${instance_id:0:120}-b"
+  replace_runtime_directory env-sync-b "$env_source"
 }
 
-# Brings the stand-in up before anything stops. A release whose API or Sync does not get ready fails here, while the
-# running release still serves everyone. One that only ran out of memory beside it goes on without a stand-in. A rollback finds the stand-in its failed candidate left and keeps it.
+start_second_copies() {
+  local runtime_source="$1" log="${stage_root}/start-stand-in.log"
+  : >"$log"
+  if [[ "$api_stand_in" == false ]] && unit_changed chalk-api; then
+    api_stand_in_quadlet "${runtime_source}/quadlet/chalk-api.container" >"${stage_root}/chalk-api-standin.container"
+    install_user_quadlet "${stage_root}/chalk-api-standin.container"
+    run_user_systemctl daemon-reload || return 1
+    run_user_systemctl start chalk-api-standin.service >/dev/null 2>>"$log" || return 1
+    wait_until_ready chalk-api-standin "$stand_in_ready_seconds" || return 1
+    api_stand_in=true
+  fi
+  unit_changed chalk-sync || return 0
+  next_sync="$(free_sync)"
+  # An older controller leaves this record behind, and it must not name the new Sync before that one takes over.
+  local serving
+  serving="$(serving_sync)"
+  printf '%s\n' "$serving" >"${run_root}/serving-sync"
+  install_sync_environment "$next_sync"
+  install_sync_slot "$serving" serving
+  install_sync_slot "$next_sync" joining
+  run_user_systemctl daemon-reload || return 1
+  # From its first answer on, both copies get new people. So the wait is for that answer and not for systemd, which calls
+  # the unit started only after the next health check of the container.
+  run_user_systemctl start --no-block "${next_sync}.service" >/dev/null 2>>"$log" || return 1
+  wait_until_ready "$next_sync" "$stand_in_ready_seconds"
+}
+
+# Brings the second copies up before anything stops. A new release whose API or Sync does not get ready fails here, while
+# the running release still serves everyone. One that only ran out of memory beside it goes on without. So does a rollback,
+# because the release it puts back has run here before, and failing would stop everything. A rollback finds the API
+# stand-in its failed candidate left, with people on it, and keeps it.
 prepare_stand_in() {
-  local runtime_source="$1" refusal out_of_memory=false
+  local runtime_source="$1" new_release="$2" refusal gave_up=not_ready
   stand_in=used
-  if stand_in_ready; then return 0; fi
-  remove_stand_in || fail "an earlier stand-in could not be removed"
+  if second_copy_running chalk-api-standin && wait_until_ready chalk-api-standin 15; then
+    api_stand_in=true
+    remove_second_copy "$(free_sync)" || fail "an earlier Sync could not be removed"
+  else
+    remove_stand_in || fail "an earlier stand-in could not be removed"
+  fi
   refusal="$(stand_in_refusal)"
-  if [[ -z "$refusal" ]] && ! guard_stand_in 2>"${stage_root}/stand-in-guard.log"; then
+  if [[ -z "$refusal" && "$api_stand_in" == false ]] && ! guard_stand_in 2>"${stage_root}/stand-in-guard.log"; then
     refusal=no_guard
   fi
   if [[ -n "$refusal" ]]; then
-    stand_in="$refusal"
+    [[ "$api_stand_in" == true ]] || stand_in="$refusal"
     return 0
   fi
-  install_stand_in "$runtime_source"
-  if ! start_stand_in; then
-    ! stand_in_out_of_memory || out_of_memory=true
+  [[ "$api_stand_in" == true ]] || install_stand_in_environment
+  if ! start_second_copies "$runtime_source"; then
+    ! stand_in_out_of_memory || gave_up=out_of_memory
     tail -c 4096 "${stage_root}/start-stand-in.log" >&2 || true
-    remove_stand_in || printf 'WARN stand-in removal reported errors\n' >&2
-    if [[ "$out_of_memory" == true ]]; then
-      stand_in=out_of_memory
-      return 0
+    if [[ "$new_release" == true && "$gave_up" == not_ready ]]; then
+      remove_stand_in || printf 'WARN stand-in removal reported errors\n' >&2
+      fail "the new API and Sync did not get ready beside the running ones"
     fi
-    fail "the new API and Sync did not get ready beside the running ones"
+    next_sync=""
+    if [[ "$api_stand_in" == true ]]; then
+      remove_second_copy "$(free_sync)" || fail "a Sync that did not get ready could not be removed"
+    else
+      remove_stand_in || fail "a stand-in that did not get ready could not be removed"
+      stand_in="$gave_up"
+    fi
   fi
 }
 
-# How many connections people have open to Sync, and how many milliseconds ago the newest of them came. A Sync from
-# before this was reported counts as none.
+# How many connections people have open to Sync. A Sync from before this was reported counts as none.
 open_sockets() {
-  local port total=0 newest=999999999 count age
+  local port total=0 count
   for port in 14100 14101; do
-    read -r count age < <(run_user_command curl --silent --max-time 3 "http://127.0.0.1:${port}/readyz" 2>/dev/null | jq -r '"\(.open_sockets // 0) \(.newest_socket_age_ms // "none")"' 2>/dev/null) || continue
-    [[ "$count" =~ ^[0-9]+$ ]] && total=$((total + count))
-    [[ "$age" =~ ^[0-9]+$ ]] && ((age < newest)) && newest="$age"
+    count="$(run_user_command curl --silent --max-time 3 "http://127.0.0.1:${port}/readyz" 2>/dev/null | jq -r '.open_sockets // 0' 2>/dev/null)" || continue
+    [[ ! "$count" =~ ^[0-9]+$ ]] || total=$((total + count))
   done
-  printf '%s %s\n' "$total" "$newest"
+  printf '%s\n' "$total"
 }
 
-# Starting the installed units takes much of the CPU for ten seconds, which people then lack to come back. So they start
-# when as many are at the stand-in as were connected before. People also leave, so the wait has a limit.
-wait_until_back() {
-  local before="$1" now=0 started="$SECONDS" started_ms
+# The serving Sync stops, which hands its classes over one after the other. Starting the installed API afterwards takes much
+# of the CPU for ten seconds, which people then lack to come back. So that waits until as many are at the new Sync as were
+# connected before. People also leave, so the wait has a limit.
+hand_over_sync() {
+  local before now=0 started started_ms serving
+  serving="$(serving_sync)"
+  before="$(open_sockets)"
   started_ms="$(now_ms)"
+  # A deploy that is killed from here on leaves the new Sync as the one that serves, and nothing vouches for its release.
+  rm -f -- "$(runtime_fingerprint_dir)/chalk-sync"
+  printf '%s\n' "$next_sync" >"${run_root}/serving-sync"
+  stop_runtime_unit "${serving}.service" || return 1
+  settle_sync "$next_sync" || return 1
+  protect_from_memory_pressure "$next_sync"
+  # What runs now is the new Sync, so the cutover leaves it alone.
+  mkdir -p "$(runtime_fingerprint_dir)"
+  runtime_unit_fingerprint chalk-sync >"$(runtime_fingerprint_dir)/chalk-sync"
+  started="$SECONDS"
   while ((SECONDS - started < stand_in_back_limit)); do
-    read -r now _ < <(open_sockets)
-    if ((now >= before)) || ! stand_in_running; then break; fi
+    now="$(open_sockets)"
+    if ((now >= before)) || ! second_copy_running "$next_sync"; then break; fi
     sleep 0.2
   done
-  printf 'INFO stand-in reached sockets_before=%s sockets_after=%s waited_ms=%s\n' "$before" "$now" "$(($(now_ms) - started_ms))" >&2
+  printf 'INFO Sync handed over from=%s to=%s sockets_before=%s sockets_after=%s took_ms=%s\n' "$serving" "$next_sync" "$before" "$now" "$(($(now_ms) - started_ms))" >&2
 }
 
-# Stopping the stand-in moves people a second time. A client takes a connection that lasted ten seconds as settled and
-# dials again at once when it closes, so the move waits until nobody has come back for a little longer than that, and
-# until as many are back as were there before. People also leave, so the wait has a limit.
-wait_until_settled() {
-  local before="$1" now=0 newest waited=0 started="$SECONDS"
-  while ((waited < stand_in_settle_limit)); do
-    read -r now newest < <(open_sockets)
-    if ((waited >= stand_in_settle_seconds && newest >= stand_in_settle_seconds * 1000 && now >= before)); then break; fi
-    sleep 1
-    waited=$((SECONDS - started))
+# The new Sync is no longer the one to end first. Its settled unit says so for a restart, and this for the running container.
+protect_from_memory_pressure() {
+  local pid
+  [[ "$direct_user_commands" != true ]] || return 0
+  for pid in $(run_user_podman top "$1" hpid 2>/dev/null | tail -n +2); do
+    [[ ! "$pid" =~ ^[0-9]+$ ]] || printf '0\n' >"/proc/${pid}/oom_score_adj" 2>/dev/null || true
   done
-  printf 'INFO stand-in handover sockets_before=%s sockets_after=%s waited_s=%s\n' "$before" "$now" "$waited" >&2
 }
 
 run_candidate() {
-  local runtime_source="$1" recheck_cutover="${2:-false}" stand_in sockets
+  local runtime_source="$1" recheck_cutover="${2:-false}" stand_in api_stand_in=false next_sync=""
   ensure_runtime_user_manager
   inject_runtime_identity
   install_runtime_files "$runtime_source"
@@ -2338,14 +2486,15 @@ run_candidate() {
   [[ "$recheck_cutover" != true ]] || check_cutover "$runtime_source"
   reconcile_secrets
   run_migrations "$runtime_source"
-  prepare_stand_in "$runtime_source"
-  read -r sockets _ < <(open_sockets)
+  prepare_stand_in "$runtime_source" "$recheck_cutover"
   local stopped_at healthy_at
   stopped_at="$(now_ms)"
   : >"${stage_root}/cutover-started"
+  if [[ -n "$next_sync" ]]; then
+    hand_over_sync || fail "Sync could not be handed over"
+  fi
   stop_changed_runtime || fail "runtime services could not be stopped for cutover"
   activate_runtime_inputs
-  [[ "$stand_in" != used ]] || wait_until_back "$sockets"
   start_runtime
   record_runtime_fingerprints
   local health=0
@@ -2358,16 +2507,12 @@ run_candidate() {
     health_runtime || return 1
   fi
   healthy_at="$(now_ms)"
-  if [[ "$stand_in" == used ]]; then
-    # Two APIs answer for as short as possible: each remembers by itself which tracks people failed to receive.
-    stop_runtime_unit chalk-api-standin.service || printf 'WARN the stand-in API did not stop cleanly\n' >&2
-    wait_until_settled "$sockets"
-  fi
   # The installed units serve again, so a stand-in that does not stop cleanly is no reason to roll back.
   remove_stand_in || printf 'WARN stand-in removal reported errors; systemd ends it within 30 minutes\n' >&2
   local restarted="${restarted_units[*]:-none}" kept="${kept_units[*]:-none}"
   printf 'INFO runtime cutover restarted=%s kept=%s stop_to_healthy_ms=%s stand_in=%s\n' "${restarted// /,}" "${kept// /,}" "$((healthy_at - stopped_at))" "$stand_in" >&2
 }
+
 
 rollback_to_stable() {
   local stable_pointer="$1" cutover_started="${2:-true}"
@@ -2583,8 +2728,8 @@ deploy() {
   # so the rollback below only reinstalls its files and nothing here fences the live runtime.
   local cutover_started=false
   [[ ! -e "${stage_root}/cutover-started" ]] || cutover_started=true
-  # A stand-in that is ready keeps serving people while the rollback restarts the installed units, so nothing is fenced.
-  if [[ "$cutover_started" == true ]] && ! { [[ "$stable_exists" == true ]] && stand_in_ready; } && ! fence_runtime; then
+  # While people are served, the rollback restarts only what it must, so nothing is fenced.
+  if [[ "$cutover_started" == true ]] && ! { [[ "$stable_exists" == true ]] && people_are_served; } && ! fence_runtime; then
     candidate_failure="${candidate_failure}; runtime fencing reported errors"
   fi
   if [[ "$stable_exists" != true ]]; then
