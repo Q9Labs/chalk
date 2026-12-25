@@ -47,6 +47,7 @@ type ControlPlaneClient struct {
 	baseURL  *url.URL
 	client   *http.Client
 	uploader *http.Client
+	process  recorderProcess
 }
 
 func NewControlPlaneClientWithURLAndUploader(baseURL *url.URL, client, uploader *http.Client) (*ControlPlaneClient, error) {
@@ -537,6 +538,7 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 	if journeyID, ok := observability.JourneyIDFromContext(ctx); ok {
 		request.Header.Set("X-Chalk-Journey-ID", journeyID.String())
 	}
+	c.process.mark(request.Header)
 	propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(request.Header))
 	if sessionID, ok := observability.SessionIDFromContext(ctx); ok {
 		// Only validated correlation data crosses this boundary; baggage properties
@@ -550,7 +552,7 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, int64(responseLimit)))
-		return nil, response.StatusCode, response.Header, withAPIErrorCode(classifyHTTPError(response.StatusCode), body)
+		return nil, response.StatusCode, response.Header, c.process.observe(withAPIErrorCode(classifyHTTPError(response.StatusCode), body))
 	}
 	data, readErr := readBounded(response.Body, responseLimit)
 	if readErr != nil {

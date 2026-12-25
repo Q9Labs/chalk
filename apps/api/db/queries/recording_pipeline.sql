@@ -1603,6 +1603,7 @@ with authorized as (
             and authority.lease_token = sqlc.arg(lease_token)
             and authority.lease_owner = sqlc.arg(lease_owner)
       )
+    for share of recording_jobs
 )
 insert into recording_bundles (
     id, tenant_id, recording_id, capture_job_id, sequence_number, fencing_generation,

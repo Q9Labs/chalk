@@ -17,6 +17,7 @@
     "public_invite.": "public invite flows before a seat exists",
     "public_invites.": "public invite flows before a seat exists",
     "rate_limit.": "API rate limiting",
+    "recorder_process.": "recorder processes starting, waiting for the one before them and ending, not one Recording",
     "recorder_fleet.": "recorder fleet operations, not one Recording",
     "recording_sources.": "recording source cleanup after retention",
     "redis.": "the API's Redis connection",

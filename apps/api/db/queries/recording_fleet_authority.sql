@@ -271,7 +271,8 @@ returning provider_id, worker_id, role, boot_generation, ready, admission_open,
 
 -- name: AuthorizeRecordingFleetWorker :one
 -- The colocated switch gates new claims only (the claim queries below). A worker that is not
--- revoked keeps heartbeating and committing the leases it already holds.
+-- revoked keeps heartbeating and committing the leases it already holds. A process that names itself must be the one
+-- that is registered; one of an earlier release names none.
 select (exists (
     select 1 from recording_fleet_nodes node
     where node.environment = sqlc.arg(environment)
@@ -284,6 +285,7 @@ select (exists (
       and sqlc.arg(role)::text = 'capture'
       and colocated.worker_id = sqlc.arg(worker_id)
       and colocated.state = 'active'
+      and (sqlc.narg(process_id)::uuid is null or colocated.process_id = sqlc.narg(process_id))
 ))::boolean as authorized;
 
 -- name: AuthorizeRecordingFleetWorkerClaim :one
@@ -303,6 +305,7 @@ with worker as (
       and sqlc.arg(role)::text = 'capture'
       and colocated.worker_id = sqlc.arg(worker_id)
       and colocated.state = 'active'
+      and (sqlc.narg(process_id)::uuid is null or colocated.process_id = sqlc.narg(process_id))
 )
 select exists (
     select 1 from worker
@@ -348,7 +351,8 @@ with fleet as (
 ), colocated as (
     select (sqlc.arg(role)::text = 'capture' and sqlc.arg(colocated_enabled)::boolean and state = 'active' and ready and admission_open
         and ready_capacity > 0 and observed_at > clock_timestamp() - interval '2 minutes'
-        and observed_at <= clock_timestamp()) as authorized
+        and observed_at <= clock_timestamp()
+        and (sqlc.narg(process_id)::uuid is null or process_id = sqlc.narg(process_id))) as authorized
     from recording_colocated_capture_workers
     where worker_id::text = sqlc.arg(lease_owner)::text
     for share
@@ -392,6 +396,7 @@ where environment = sqlc.arg(environment)
   and sqlc.arg(role)::text = 'capture'
   and worker_id = sqlc.arg(worker_id)
   and state = 'active'
+  and (sqlc.narg(process_id)::uuid is null or process_id = sqlc.narg(process_id))
 returning ('sfu:' || sfu_node)::text as provider_id, worker_id, 'capture'::text as role, 1::bigint as boot_generation,
     ready, admission_open, ready_capacity, observed_at, sfu_node as node_name,
     (select id from recording_jobs where lease_owner = recording_colocated_capture_workers.worker_id::text and state = 'leased' and lease_expires_at > now() limit 1) as current_job_id;
