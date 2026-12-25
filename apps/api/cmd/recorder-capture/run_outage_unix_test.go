@@ -16,8 +16,10 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"testing"
@@ -25,16 +27,20 @@ import (
 
 	"github.com/q9labs/chalk/apps/api/internal/recorderprotocol"
 	"github.com/q9labs/chalk/apps/api/internal/recorderworker"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
 )
 
-// awayAPI is a control plane that is away until it serves. It answers readiness and has no work.
+// awayAPI is a control plane that is away until it serves. It registers the worker's process, answers readiness and has no work.
 type awayAPI struct {
 	address, certificate, key string
 	refusal                   string
 
 	mu     sync.Mutex
 	routes []string
+	// process is the one that registered, and opener the one that opened admission.
+	process, opener string
+
 	ready  bool
 	opened chan struct{}
 }
@@ -53,7 +59,12 @@ func newAwayAPI(t *testing.T) *awayAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
+	worker, err := utilities.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	template := &x509.Certificate{
+		URIs:         []*url.URL{{Scheme: "spiffe", Host: "chalk.test", Path: "/environment/test/capture/" + worker.String()}},
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true,
 	}
@@ -91,8 +102,20 @@ func (api *awayAPI) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": api.refusal}})
 		return
 	}
+	if request.URL.Path == recorderprotocol.RouteProcess.Path() {
+		var process recorderprotocol.ProcessRequest
+		if err := json.NewDecoder(request.Body).Decode(&process); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		api.mu.Lock()
+		api.process = process.ProcessID
+		api.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(recorderprotocol.ProcessResponse{ProcessNumber: process.ProcessNumber + 1, Registered: true})
+		return
+	}
 	if request.URL.Path != recorderprotocol.RoutePoolHealth.Path() {
-		api.saw(request.URL.Path, false)
+		api.saw(request, false)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -101,7 +124,7 @@ func (api *awayAPI) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	api.saw(request.URL.Path, report.AdmissionOpen)
+	api.saw(request, report.AdmissionOpen)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_ = json.NewEncoder(w).Encode(recorderprotocol.PoolHealthResponse{
 		Role: string(workeridentity.RoleCapture), AdmissionOpen: report.AdmissionOpen, ReadyCapacity: report.ReadyCapacity, Reason: report.Reason, ObservedAt: now, UpdatedAt: now,
@@ -109,7 +132,8 @@ func (api *awayAPI) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 }
 
 // saw keeps the order of the two answers the tests are about: where the logs go, and an open admission.
-func (api *awayAPI) saw(route string, open bool) {
+func (api *awayAPI) saw(request *http.Request, open bool) {
+	route := request.URL.Path
 	api.mu.Lock()
 	defer api.mu.Unlock()
 	if route == recorderprotocol.RouteTelemetry.Path() {
@@ -117,7 +141,7 @@ func (api *awayAPI) saw(route string, open bool) {
 	}
 	if open {
 		if api.routes = append(api.routes, route); !api.ready {
-			api.ready = true
+			api.ready, api.opener = true, request.Header.Get(recorderprotocol.ProcessHeader)
 			close(api.opened)
 		}
 	}
@@ -152,10 +176,14 @@ func TestAWorkerThatStartsWhileTheAPIIsAwayWaitsForItAndIsReadyOnceItIsBack(t *t
 	case <-api.opened:
 	}
 	api.mu.Lock()
-	first := api.routes[0]
+	first, process, opener := api.routes[0], api.process, api.opener
 	api.mu.Unlock()
 	if first != recorderprotocol.RouteTelemetry.Path() {
 		t.Errorf("the first thing after the outage was %s; want the question where the logs go, which is asked only once", first)
+	}
+	// Only Linux has the host lock a registration needs.
+	if opener != process || runtime.GOOS == "linux" && process == "" {
+		t.Errorf("admission was opened by process %q; want %q, the one that registered as the worker's only one", opener, process)
 	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
