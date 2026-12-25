@@ -162,7 +162,10 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # No pnpm cache on a Mac: saving it took 160 to 310 seconds, and an install that found it was slower than one that did not.
       - uses: ./.github/actions/setup-js
+        with:
+          cache: "false"
 
       - name: Install CocoaPods dependencies
         working-directory: apps/mobile
