@@ -16,18 +16,15 @@ async function browserSample() {
   const snapshot = window.proofClient.getSnapshot();
   const received = new Map();
   let outAudio = 0;
-  for (const connection of window.proofConnections) {
-    if (connection.connectionState === "closed") continue;
-    // A connection that closes between the state read and the stats read is being replaced; the next sample sees its successor.
-    const rows = await connection.getStats().catch(() => new Map());
-    for (const row of rows.values()) {
-      if (row.type === "outbound-rtp" && row.kind === "audio") outAudio += row.bytesSent;
-      if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.bytesReceived);
-    }
+  for (const row of await window.proofRtpRows()) {
+    if (row.type === "outbound-rtp" && row.kind === "audio") outAudio += row.bytesSent;
+    if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.bytesReceived);
   }
   return {
     reachable: true,
     status: snapshot.connection.status,
+    syncHealth: snapshot.connection.syncHealth ?? "healthy",
+    recording: snapshot.recording?.current ? { id: snapshot.recording.current.recordingId, status: snapshot.recording.current.status } : null,
     errorCode: snapshot.connection.lastError?.code ?? null,
     mic: snapshot.media.local.microphone.state === "enabled",
     camera: snapshot.media.local.camera.state === "enabled",

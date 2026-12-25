@@ -215,6 +215,18 @@ export async function disposeResource(run, resource, timeoutMs) {
     clearTimeout(timer);
   }
 }
+
+/** Runs `work` and at once disposes everything it added to the run, also when it failed. Nothing else may add to the run meanwhile. */
+export async function withOwnResources(run, work) {
+  const mark = run.resources.length;
+  try {
+    return await work();
+  } finally {
+    // Newest first. A resource that does not go in time is killed, and the run's cleanup list says so.
+    for (const resource of run.resources.splice(mark).reverse()) await disposeResource(run, resource, 15_000);
+  }
+}
+
 export async function cleanupRun(run, { disposeTimeoutMs = 15_000 } = {}) {
   const failures = [];
   await cleanupByRunId(run.config, run.runId, run.directory, run.ownership).catch((error) => failures.push(error));

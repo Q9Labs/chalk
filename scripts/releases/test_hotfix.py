@@ -178,6 +178,12 @@ class RehearsalGraph(unittest.TestCase):
         self.assertIn('name: nightly\n', pages)
         self.assertIn('web.py rehearse --target nightly', pages)
 
+    def test_the_host_leg_runs_the_harness_of_the_workflow_revision(self):
+        for workflow in ('hotfix-rehearsal.yml', 'rollback-rehearsal.yml'):
+            block = workflow_job(workflow, 'rehearse')
+            self.assertIn('--hold-call', block)
+            self.assertEqual(re.findall(r'^ +ref: (.*)$', block, re.M), ['${{ github.sha }}'], workflow)
+
 class Rehearsal(Files):
     def cut(self, release_id, proof='passed'):
         return dict(channel='nightly-cut', proof_result=proof, release_id=release_id, target_sha=release_id[0] * 40, run_id='1',
