@@ -80,5 +80,6 @@ export type {
 } from "./types";
 export type { AgentsController, AgentsSlice } from "./agents-controller";
 export { sessionExit, type SessionExit } from "./session-exit";
-export { reloadRejoinAccess, reloadRejoinPresence, readReloadRejoin, consumeReloadRejoin, writeReloadRejoin, resumeReloadRejoin, reloadRejoinStorageKey } from "./reload-rejoin";
+export { reloadRejoinAccess, reloadRejoinPresence, readReloadRejoin, consumeReloadRejoin, writeReloadRejoin, resumeReloadRejoin } from "./reload-rejoin";
+export { reloadRejoinStorageKey } from "./reload-rejoin-key";
 export type { ReloadRejoinMarker } from "./reload-rejoin";

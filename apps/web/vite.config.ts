@@ -50,6 +50,8 @@ const config = defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version || "0.0.0"),
   },
   build: {
+    // prepare-pages-spa.mjs reads the chunk graph from it to preload what each page needs, then deletes it.
+    manifest: true,
     rolldownOptions: {
       treeshake: {
         manualPureFunctions: ["Schema"],

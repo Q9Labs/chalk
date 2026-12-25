@@ -1,3 +1,4 @@
+import { requestSession, takeEarlySession } from "../session-request";
 import { clearSignedInHint } from "../signed-in-hint";
 import type { ActionResults, DashboardPage, DashboardPages, SessionDTO } from "./contracts";
 import { DASHBOARD_RETURN_PATH } from "./return-path";
@@ -29,7 +30,7 @@ let csrfToken: string | undefined;
 
 /** The signed-in person, or a `sign_in_required` error. Expired sessions require a new sign-in. */
 export async function loadSession(): Promise<SessionDTO> {
-  const response = await fetch("/auth/session", { headers: { Accept: "application/json" }, cache: "no-store" });
+  const response = await (takeEarlySession() ?? requestSession());
   const body: unknown = await readJSON(response);
   if (response.ok && isSession(body)) {
     csrfToken = body.csrfToken;
