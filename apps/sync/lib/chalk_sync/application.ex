@@ -1,11 +1,14 @@
 defmodule ChalkSync.Application do
   @moduledoc false
   use Application
+  alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.Obs
   alias ChalkSync.Obs.EvidenceSink
   alias ChalkSync.ProviderBridge.Config, as: ProviderBridgeConfig
   alias ChalkSync.Transport.ListenerStop
   @listener ChalkSync.Transport.Listener
+  # The turns and the drain take as long at worst, so nobody waits for this. Most operations take less than a second.
+  @claimed_operations_limit_ms 8_000
 
   @impl true
   def start(_type, _args) do
@@ -61,8 +64,11 @@ defmodule ChalkSync.Application do
   @impl true
   def prep_stop(state) do
     :ok = ListenerStop.stop(@listener)
+    :ok = ExternalOperationConsumer.rest()
+    rested_by = System.monotonic_time(:millisecond) + @claimed_operations_limit_ms
     :ok = ChalkSync.Operations.EpisodeTurns.run()
     _result = ChalkSync.Operations.begin_drain(3000)
+    :ok = ExternalOperationConsumer.await_rested(rested_by)
     state
   end
 
@@ -120,7 +126,7 @@ defmodule ChalkSync.Application do
 
       install_provider_planes(adapter_timeout_ms)
 
-      ChalkSync.ExternalOperationConsumer.child_specs(
+      ExternalOperationConsumer.child_specs(
         adapter_timeout_ms: adapter_timeout_ms,
         poll_interval_ms:
           Application.fetch_env!(:chalk_sync, :external_operation_poll_interval_ms),

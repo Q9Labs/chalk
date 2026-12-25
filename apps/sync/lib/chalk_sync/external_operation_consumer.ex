@@ -19,6 +19,9 @@ defmodule ChalkSync.ExternalOperationConsumer do
   A lane whose queue is empty polls less often, and `ChalkSync.Database.WorkWake` sends `:wake` when
   an operation becomes due, so it starts at once. A wake that arrives mid-poll is kept and polls
   again as soon as that poll ends.
+
+  A stopping Sync lets its lanes rest first (see `rest/1`). Without that, an operation it has claimed
+  stays hidden from the Sync that takes over until the claim lease ends.
   """
 
   use GenServer
@@ -35,6 +38,7 @@ defmodule ChalkSync.ExternalOperationConsumer do
   @local_page_size 32
   @default_max_backoff_ms 5_000
   @health_timeout_ms 500
+  @give_back_limit_ms 2_000
   # A page of provider calls must finish inside the claim lease, so those lanes
   # claim one wave at a time. Local operations make no provider call.
   @lanes %{
@@ -87,6 +91,29 @@ defmodule ChalkSync.ExternalOperationConsumer do
   @spec health(GenServer.server()) :: map()
   def health(server \\ __MODULE__), do: GenServer.call(server, :health, @health_timeout_ms)
 
+  @doc "Claims nothing more from now on."
+  @spec rest([GenServer.server()]) :: :ok
+  def rest(lanes \\ Keyword.values(lane_names())),
+    do: Enum.each(lanes, &GenServer.cast(&1, :rest))
+
+  @doc """
+  Waits until resting lanes have finished what they claimed. At the time given they end the calls that still run and
+  give those operations back, so that the next Sync runs them within seconds.
+  """
+  @spec await_rested([GenServer.server()], integer()) :: :ok
+  def await_rested(lanes \\ Keyword.values(lane_names()), until_ms) do
+    lanes
+    |> Task.async_stream(&await_lane_rested(&1, until_ms), timeout: :infinity)
+    |> Stream.run()
+  end
+
+  defp await_lane_rested(lane, until_ms) do
+    left_ms = max(until_ms - System.monotonic_time(:millisecond), 0)
+    GenServer.call(lane, {:await_rested, left_ms}, left_ms + @give_back_limit_ms)
+  catch
+    :exit, _reason -> :ok
+  end
+
   @impl GenServer
   def init(options) do
     poll_interval_ms = Keyword.fetch!(options, :poll_interval_ms)
@@ -112,7 +139,9 @@ defmodule ChalkSync.ExternalOperationConsumer do
       active_work: nil,
       empty_polls: 0,
       poll_timer: nil,
-      wake_pending: false
+      wake_pending: false,
+      resting: false,
+      rest_waiter: nil
     }
 
     send(self(), :poll)
@@ -122,7 +151,22 @@ defmodule ChalkSync.ExternalOperationConsumer do
   @impl GenServer
   def handle_call(:health, _from, state), do: {:reply, Health.health_snapshot(state), state}
 
+  def handle_call({:await_rested, _left_ms}, _from, %{active_work: nil} = state),
+    do: {:reply, :ok, state}
+
+  def handle_call({:await_rested, left_ms}, from, state) do
+    Process.send_after(self(), :give_back, left_ms)
+    {:noreply, %{state | rest_waiter: from}}
+  end
+
   @impl GenServer
+  def handle_cast(:rest, state), do: {:noreply, %{state | resting: true}}
+
+  @impl GenServer
+  def handle_info(message, %{resting: true, active_work: nil} = state)
+      when message in [:poll, :wake],
+      do: {:noreply, state}
+
   def handle_info(:poll, %{active_work: nil} = state) do
     cancel_poll_timer(state)
     owner = self()
@@ -138,13 +182,26 @@ defmodule ChalkSync.ExternalOperationConsumer do
       id: work_id,
       pid: pid,
       monitor_ref: monitor_ref,
-      started_at_ms: System.monotonic_time(:millisecond)
+      started_at_ms: System.monotonic_time(:millisecond),
+      claimed: []
     }
 
     {:noreply, %{state | active_work: active_work, poll_timer: nil}}
   end
 
   def handle_info(:poll, state), do: {:noreply, state}
+
+  def handle_info({:claimed, pid, operations}, %{active_work: %{pid: pid} = work} = state),
+    do: {:noreply, %{state | active_work: %{work | claimed: operations}}}
+
+  def handle_info(:give_back, %{active_work: %{} = work} = state) do
+    Process.demonitor(work.monitor_ref, [:flush])
+    Process.exit(work.pid, :kill)
+    Execution.give_back(work.claimed)
+    {:noreply, report_rested(%{state | active_work: nil})}
+  end
+
+  def handle_info(:give_back, state), do: {:noreply, state}
 
   # A failing lane keeps its backoff; its next poll finds the new work anyway.
   def handle_info(:wake, %{consecutive_failures: failures} = state) when failures > 0,
@@ -167,7 +224,15 @@ defmodule ChalkSync.ExternalOperationConsumer do
         do: {0, %{next | empty_polls: 0}},
         else: {delay, next}
 
-    {:noreply, schedule_poll(%{next | active_work: nil, wake_pending: false}, delay)}
+    next = %{
+      next
+      | active_work: nil,
+        wake_pending: false,
+        resting: state.resting,
+        rest_waiter: state.rest_waiter
+    }
+
+    {:noreply, next |> report_rested() |> schedule_poll(delay)}
   end
 
   def handle_info(
@@ -184,7 +249,7 @@ defmodule ChalkSync.ExternalOperationConsumer do
         consecutive_failures: state.consecutive_failures + 1
     }
 
-    {:noreply, schedule_poll(next, backoff(next))}
+    {:noreply, next |> report_rested() |> schedule_poll(backoff(next))}
   end
 
   def handle_info({:poll_result, _work_id, _pid, _result}, state), do: {:noreply, state}
@@ -199,9 +264,15 @@ defmodule ChalkSync.ExternalOperationConsumer do
     :ok
   end
 
+  defp report_rested(state) do
+    if state.rest_waiter, do: GenServer.reply(state.rest_waiter, :ok)
+    %{state | rest_waiter: nil}
+  end
+
   defp poll(state) do
     case state.claim_operations.(state.page_size) do
       {:ok, operations} ->
+        send(state.lane, {:claimed, self(), operations})
         {counts, failures} = Execution.execute_page(operations, state)
 
         Telemetry.execute(
