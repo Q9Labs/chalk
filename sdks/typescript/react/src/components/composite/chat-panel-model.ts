@@ -18,8 +18,13 @@ export function groupChatMessages(messages: readonly ChatMessage[]) {
   return groups;
 }
 
-export function receiptsForChatMessage(sequence: string, receipts: readonly ChatReadReceipt[], localParticipantId: string | undefined) {
-  return receipts.filter((receipt) => receipt.participantId !== localParticipantId && compareChatSequence(receipt.readThroughSequence, sequence) >= 0);
+/** The newest message anyone else has read, or null while nobody has. */
+export function othersReadThrough(receipts: readonly ChatReadReceipt[], localParticipantId: string | undefined): string | null {
+  let latest: string | null = null;
+  for (const receipt of receipts) {
+    if (receipt.participantId !== localParticipantId && (latest === null || compareChatSequence(receipt.readThroughSequence, latest) > 0)) latest = receipt.readThroughSequence;
+  }
+  return latest;
 }
 
 export function compareChatSequence(left: string, right: string): number {
