@@ -252,15 +252,21 @@ defmodule ChalkSync.Episodes.Coordinator do
   end
 
   @spec drain_all() :: :ok
-  def drain_all do
-    ChalkSync.Episodes.Supervisor
-    |> DynamicSupervisor.which_children()
-    |> Enum.each(fn {_id, pid, _type, _modules} -> GenServer.cast(pid, :drain) end)
+  def drain_all, do: Enum.each(running(), &drain/1)
 
-    :ok
+  @doc "The Coordinator of every Episode this node serves."
+  @spec running() :: [pid()]
+  def running do
+    for {_id, pid, _type, _modules} <-
+          DynamicSupervisor.which_children(ChalkSync.Episodes.Supervisor),
+        is_pid(pid),
+        do: pid
   catch
-    :exit, _reason -> :ok
+    :exit, _reason -> []
   end
+
+  @spec drain(pid()) :: :ok
+  def drain(coordinator), do: GenServer.cast(coordinator, :drain)
 
   defp ensure_started(episode) do
     case whereis(episode) do
