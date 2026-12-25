@@ -194,11 +194,6 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
     {:noreply, LiveFrames.start_live_reconcile(state)}
   end
 
-  def handle_cast(:drain, state) do
-    :ok = ChalkSync.WhiteboardV1.Fanout.drain(state.episode)
-    state |> Outbound.drain_sockets() |> Subscribers.stop_if_empty()
-  end
-
   def handle_cast({:hint, revision}, state) do
     if revision > state.target_revision do
       send(self(), :repair_now)
@@ -208,6 +203,11 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   end
 
   @impl GenServer
+  def handle_info(:drain, state) do
+    :ok = ChalkSync.WhiteboardV1.Fanout.drain(state.episode)
+    state |> Outbound.drain_sockets() |> Subscribers.stop_if_empty()
+  end
+
   def handle_info(:repair, state),
     do: state |> Delivery.repair() |> reschedule(:repair, @repair_interval_ms)
 

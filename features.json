@@ -951,6 +951,7 @@
         "apps/sync/lib/chalk_sync/telemetry.ex",
         "apps/sync/lib/chalk_sync/transport",
         "apps/sync/lib/chalk_sync/uuid.ex",
+        "apps/sync/test/chalk_sync/operations",
         "apps/sync/mix.exs",
         "apps/sync/mix.lock",
         "apps/sync/osv-scanner.toml",
