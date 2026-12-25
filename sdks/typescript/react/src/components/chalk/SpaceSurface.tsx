@@ -6,7 +6,7 @@ import type React from "react";
 import { useCan, useCanDrawWhiteboard, useConnection, useMedia, useParticipants, useSelf, useSpaceClient, useWhiteboard } from "../../bindings/hooks";
 import { useWhiteboardSceneSubscription } from "../../internal/useWhiteboardSceneSubscription";
 import type { ChalkColorScheme } from "../../theme";
-import { fromWhiteboardWireElement, whiteboardEvents } from "../../whiteboard/wire-adapters";
+import { fromWhiteboardWireElement } from "../../whiteboard/wire-adapters";
 import { commandFailure, type MediaCommandAction, type MediaCommandSource } from "../control-bar/command-failure";
 import { SpaceView } from "../space-view/SpaceView";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
@@ -82,9 +82,6 @@ export function SpaceSurface(
   const [liveSeat, setLiveSeat] = useState<string | null>(null);
   if (connection.status === "live" && self.participantId !== null && self.participantId !== liveSeat) setLiveSeat(self.participantId);
   const whiteboardSubscription = useWhiteboardSceneSubscription(whiteboardTransport, whiteboardAvailable, liveSeat);
-  // One function for each transport. The board listens again when this changes, and a new listener downloads the whole
-  // board, so making it while rendering cost a whole board for every stroke anyone drew.
-  const subscribeToBoard = useMemo(() => (whiteboardTransport ? whiteboardEvents(whiteboardTransport) : undefined), [whiteboardTransport]);
   const setWhiteboardPresentation = whiteboardSubscription.status === "ready" ? bindWhiteboardPresentation(whiteboardSubscription.transport) : undefined;
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Reconcile whiteboard loading/failure into command-error state without overriding a later command error on unrelated renders.
   useEffect(() => {
@@ -92,7 +89,7 @@ export function SpaceSurface(
     else if (whiteboardSubscription.status === "loading" || whiteboardSubscription.status === "ready") setCommandError(null);
   }, [whiteboardSubscription]);
   const whiteboard =
-    whiteboardAvailable && whiteboardState.engine.presenting && whiteboardSubscription.status === "ready" && subscribeToBoard
+    whiteboardAvailable && whiteboardState.engine.presenting && whiteboardSubscription.status === "ready"
       ? {
           isOpen: true,
           presenterId: whiteboardState.engine.presenterId,
@@ -100,7 +97,7 @@ export function SpaceSurface(
             canDraw: canDrawWhiteboard,
             collab: {
               canDraw: canDrawWhiteboard,
-              subscribe: subscribeToBoard,
+              subscribe: whiteboardSubscription.subscribe,
               submitUpdate: async (input: NonNullable<WhiteboardViewProps["collab"]>["submitUpdate"] extends (input: infer T) => unknown ? T : never) =>
                 whiteboardSubscription.transport.submitUpdate({ sceneId: input.sceneId, syncAll: input.syncAll, elements: input.elements.map(fromWhiteboardWireElement) }),
               sendCursor: (input: NonNullable<WhiteboardViewProps["collab"]>["sendCursor"] extends (input: infer T) => unknown ? T : never) => whiteboardSubscription.transport.sendCursor(input),

@@ -1,7 +1,10 @@
 import type { ChalkWhiteboardSummary, ChalkWhiteboardV1Transport } from "@q9labsai/chalk-client";
 import { useEffect, useState } from "react";
+import { whiteboardEvents } from "../whiteboard/wire-adapters";
 
-type WhiteboardSceneSubscription = { readonly status: "closed" | "loading" } | { readonly status: "ready"; readonly transport: ChalkWhiteboardV1Transport } | { readonly status: "failed"; readonly error: Error };
+/** `subscribe` stays the same function while ready. The board listens again when it changes, and a new listener downloads the whole board. */
+type ReadyScene = { readonly status: "ready"; readonly transport: ChalkWhiteboardV1Transport; readonly subscribe: ReturnType<typeof whiteboardEvents> };
+type WhiteboardSceneSubscription = { readonly status: "closed" | "loading" } | ReadyScene | { readonly status: "failed"; readonly error: Error };
 
 const errorMessage = (cause: unknown): Error => (cause instanceof Error ? cause : new Error("Whiteboard could not connect."));
 const summaryError = (summary: ChalkWhiteboardSummary): Error => (summary.error ? new Error(summary.error.message) : errorMessage(undefined));
@@ -33,7 +36,7 @@ export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Trans
     const markReady = (): void => {
       recoveryAttempts = 0;
       ready = true;
-      setSubscription((current) => (current.status === "ready" && current.transport === transport ? current : { status: "ready", transport }));
+      setSubscription((current) => (current.status === "ready" && current.transport === transport ? current : { status: "ready", transport, subscribe: whiteboardEvents(transport) }));
     };
 
     const clearRecoveryTimer = (): void => {
