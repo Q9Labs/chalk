@@ -156,7 +156,7 @@ func mapLifecycleEpisode(row sqlc.Episode) episodes.Episode {
 
 func (r EpisodeLifecycleRepository) GetEpisode(ctx context.Context, tenantID, spaceID, episodeID utilities.ID) (episodes.Episode, error) {
 	var result episodes.Episode
-	err := r.read(ctx, func(ctx context.Context, queries *sqlc.Queries) error {
+	err := r.transaction(ctx, func(queries *sqlc.Queries, _ pgx.Tx) error {
 		row, err := queries.GetTenantEpisode(ctx, sqlc.GetTenantEpisodeParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ID: uuid(episodeID)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return episodes.ErrEpisodeNotFound

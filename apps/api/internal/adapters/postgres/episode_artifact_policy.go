@@ -1,13 +1,11 @@
 package postgres
 
 import (
-	"context"
 	"encoding/json"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
-	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 func resolveArtifactPolicyDocument(policy sqlc.LockTenantArtifactPolicyForShareRow, space sqlc.Space) ([]byte, error) {
