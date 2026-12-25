@@ -25,6 +25,17 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
     go build -trimpath -ldflags='-s -w' -o /out/chalk-sfu-window-controller ./cmd/sfu-window-controller
 
+# Operators run these two by hand on the server. Nothing starts them: docs/operators/recording-tools-on-the-server.md.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
+    go build -trimpath -ldflags='-s -w' -o /out/chalk-recording-recover ./cmd/recording-recover
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
+    go build -trimpath -ldflags='-s -w' -o /out/chalk-recording-transcription-rearm ./cmd/recording-transcription-rearm
+
 COPY images/healthcheck/main.go /healthcheck/main.go
 RUN CGO_ENABLED=0 GOARCH=$TARGETARCH GOOS=$TARGETOS \
     go build -trimpath -ldflags='-s -w' -o /out/chalk-healthcheck /healthcheck/main.go
@@ -43,6 +54,8 @@ COPY --from=build /out/chalk-api /usr/local/bin/chalk-api
 COPY --from=build /out/chalk-migrate /usr/local/bin/chalk-migrate
 COPY --from=build /out/chalk-sfu-window-controller /usr/local/bin/chalk-sfu-window-controller
 COPY --from=build /out/chalk-healthcheck /usr/local/bin/chalk-healthcheck
+COPY --from=build /out/chalk-recording-recover /usr/local/bin/chalk-recording-recover
+COPY --from=build /out/chalk-recording-transcription-rearm /usr/local/bin/chalk-recording-transcription-rearm
 
 USER 65532:65532
 EXPOSE 8080 8443

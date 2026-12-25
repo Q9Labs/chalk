@@ -513,6 +513,11 @@ jobs:
           build_by_digest "$COMPONENT" "chalk-${COMPONENT}" "$dockerfile" "${RUNNER_TEMP}/${COMPONENT}-metadata.json" \
             --build-context "$source_context"
 
+          # The runner has the image's own architecture, so the tools really start here, before the index is published.
+          if [[ "$COMPONENT" == api ]]; then
+            infrastructure/managed-episode/scripts/test-api-image-tools docker "${registry}/${repository}@$(<"${digests_dir}/chalk-api-${ARCH}.txt")"
+          fi
+
           if [[ "$COMPONENT" == api && "${{ needs.plan-managed.outputs.recorder_control }}" == true ]]; then
             build_by_digest recorder-control chalk-recorder-control infrastructure/managed-episode/images/recorder-control.Dockerfile \
               "${RUNNER_TEMP}/recorder-control-metadata.json" --build-context api_source=apps/api

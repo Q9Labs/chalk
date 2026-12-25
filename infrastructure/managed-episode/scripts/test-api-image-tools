@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Checks that an API image holds the operator tools, that they start the way the runbook starts them, that no secret
+# reaches their output, and that nothing starts them by itself.
+# Usage: test-api-image-tools <docker|podman> <image>
+set -euo pipefail
+
+engine="${1:?usage: test-api-image-tools <docker|podman> <image>}"
+image="${2:?usage: test-api-image-tools <docker|podman> <image>}"
+managed_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+  printf 'FAIL %s\n' "$*" >&2
+  exit 1
+}
+
+# Nothing listens on this port, so a tool that starts gets as far as the database and stops there.
+cat >"${work}/api.env" <<'ENV'
+CHALK_DATABASE_URL=postgres://operator:database-secret-marker@127.0.0.1:1/chalk?sslmode=disable
+CHALK_R2_ACCOUNT_ID=test-account
+CHALK_R2_ACCESS_KEY_ID=test-access-key
+CHALK_R2_SECRET_ACCESS_KEY=storage-secret-marker
+CHALK_R2_BUCKET=test-bucket
+ENV
+
+# Runs a tool with the options of docs/operators/recording-tools-on-the-server.md and keeps its status and output.
+run_tool() {
+  local tool="$1"
+  shift
+  status=0
+  "$engine" run --rm --network host --env-file "${work}/api.env" --user 65532:65532 --read-only --cap-drop=all \
+    --security-opt no-new-privileges --memory 256m --pids-limit 128 --log-driver none \
+    --entrypoint "/usr/local/bin/${tool}" "$image" "$@" >"${work}/output" 2>&1 || status=$?
+  if grep -Fq -e database-secret-marker -e storage-secret-marker "${work}/output"; then
+    fail "${tool} printed a secret"
+  fi
+}
+
+check_tool() {
+  local tool="$1" flag="$2"
+  shift 2
+  run_tool "$tool" --help
+  ((status == 0)) || fail "${tool} --help ended with ${status}: $(tail -n 3 "${work}/output")"
+  grep -Eq -- "^ +-${flag}( |\$)" "${work}/output" || fail "${tool} --help does not list -${flag}"
+  run_tool "$tool" "$@" --timeout 20s
+  ((status == 1)) || fail "${tool} ended with ${status} without a database: $(tail -n 3 "${work}/output")"
+  grep -Eq 'connection_failed|connection refused' "${work}/output" || fail "${tool} did not reach for the database: $(tail -n 3 "${work}/output")"
+  printf 'ok %s starts\n' "$tool"
+}
+
+some_id=0199d2a4-5b1c-7e3f-8a9b-1c2d3e4f5a6b
+check_tool chalk-recording-recover recording-id --tenant-id "$some_id" --recording-id "$some_id" --request-id "$some_id" --operator test --reason test
+check_tool chalk-recording-transcription-rearm recording --recording "$some_id"
+
+entrypoint="$("$engine" image inspect --format '{{json .Config.Entrypoint}}' "$image")"
+[[ "$entrypoint" == '["/usr/local/bin/chalk-api"]' ]] || fail "the image starts ${entrypoint}, not the API"
+if grep -rnE 'recording-recover|recording-transcription-rearm' "${managed_root}/quadlet" "${managed_root}/systemd" "${managed_root}/controller"; then
+  fail "a unit or the deploy controller names an operator tool"
+fi
+printf 'ok nothing starts them\n'

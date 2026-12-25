@@ -58,6 +58,21 @@ jobs:
           path: ${{ runner.temp }}/podman-image-cleanup.log
           retention-days: 7
           if-no-files-found: error
+  api-image-tools:
+    name: Operator tools in the API image
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the API image
+        run: |
+          docker build --quiet --build-context api_source=apps/api --build-context protocol_source=features/media/sfu/protocol \
+            --file infrastructure/managed-episode/images/api.Dockerfile --tag localhost/chalk-api:tools infrastructure/managed-episode
+      - name: Start both tools the way the runbook does
+        run: |
+          docker save localhost/chalk-api:tools | podman load --quiet
+          infrastructure/managed-episode/scripts/test-api-image-tools podman localhost/chalk-api:tools
   contracts:
     name: Pre-deploy release contracts
     if: github.event.pull_request.draft != true
