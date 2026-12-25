@@ -19,7 +19,8 @@ cleanup() {
     kill "${pids[@]}" 2>/dev/null || true
     wait "${pids[@]}" 2>/dev/null || true
   fi
-  find "${work}" -depth -delete
+  rm -f "${work}/postgres.test" "${work}"/part-*
+  rmdir "${work}"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
