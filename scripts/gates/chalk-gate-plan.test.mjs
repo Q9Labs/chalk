@@ -102,6 +102,25 @@ test("the merge queue selects the dashboard engine and one leak job for any chan
   assert.deepEqual(jobs(["docs/observability.md"], "merge_group").rootGroups, ["checks"]);
 });
 
+test("the merge queue skips the browser lanes only when no changed file can reach a browser", () => {
+  const browserGroups = (files) => jobs(files, "merge_group").rootGroups.filter((group) => /^(?:dashboard-|call-leaks|build$)/u.test(group));
+  const blind = ["scripts/diagnose-call/report.mjs", "scripts/releases/github_release.py", "infrastructure/observability/production-alerts/collector.go", "infrastructure/recorder/images/cpu/Dockerfile"];
+  for (const file of blind) assert.deepEqual(browserGroups([file]), [], file);
+  assert.deepEqual(browserGroups(["apps/transcription-dispatcher/src/index.ts"]), ["build"]);
+  assert.deepEqual(browserGroups(blind), []);
+  // One file that is not on the list brings every browser lane back, and so does a path nobody has classified.
+  for (const file of ["scripts/dev/chalk.mjs", "scripts/web-proof/board-local.mjs", "infrastructure/sfu/compose.yaml", "perf/budgets.json", "some/new/path.ts"]) {
+    assert.ok(
+      ["dashboard-engine", "dashboard-board"].every((group) => browserGroups([...blind, file]).includes(group)),
+      file,
+    );
+    assert.ok(
+      browserGroups([...blind, file]).some((group) => group.startsWith("call-leaks")),
+      file,
+    );
+  }
+});
+
 test("the refresh proof is its own lane: a pull request and the queue run it for refresh inputs only", () => {
   const refresh = (files, event) => jobs(files, event).rootGroups.includes("dashboard-refresh");
   assert.equal(refresh(["apps/api/internal/httpapi/router.go"], "pull_request"), false);
