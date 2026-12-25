@@ -58,10 +58,9 @@ def fits(repository, target_sha, answer):
     if not recorder.get('installed'):
         # One that lost its unit earlier may still be stopping, so the node is asked what runs.
         return Verdict(False, 'none is installed, so only what still runs counts')
-    if recorder.get('state') != 'active':
-        if recorder.get('exitStatus') == REVOKED_STATUS:
-            return Verdict(True, 'it is revoked and stays down')
-        return Verdict(False, 'its recorder is installed but not running, so its build is unknown')
+    if recorder.get('state') != 'active' and recorder.get('exitStatus') == REVOKED_STATUS:
+        return Verdict(True, 'it is revoked and stays down')
+    # Judged whether or not it runs: while the API is away the recorder may be between two restarts, and it is back with the API.
     revision = recorder.get('revision', '')
     if not COMMIT.fullmatch(revision) or git(repository, 'cat-file', '-e', f'{revision}^{{commit}}', check=False).returncode != 0:
         return Verdict(False, f'recorder build {revision[:12] or "(none)"} is not in this repository')
