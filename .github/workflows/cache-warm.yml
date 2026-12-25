@@ -53,7 +53,15 @@ jobs:
           key: go-api-${{ runner.os }}-${{ hashFiles('apps/api/go.sum', 'apps/api/**/*.go') }}
           restore-keys: go-api-${{ runner.os }}-
 
-      # Compiles every package and test binary, with and without the race detector, without running any test.
+      # Go refreshes the time of a cache file it uses. Setting every restored file back first shows which ones this commit
+      # still needs, so the last step can drop the rest instead of saving five days of old builds.
+      - name: Mark restored Go build files as old
+        if: steps.saved.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$(go env GOCACHE)"
+          find "$(go env GOCACHE)" -type f -exec touch -d '2 days ago' {} +
+
+      # Compiles every package and test binary without running any test. No Gate job uses the race detector.
       - name: Compile Go packages and tests
         if: steps.saved.outputs.cache-hit != 'true'
         working-directory: apps/api
@@ -62,7 +70,13 @@ jobs:
         run: |
           go build ./...
           go test -vet=off -run '^$' ./...
-          go test -race -vet=off -run '^$' ./...
+
+      - name: Drop Go build files this commit did not use
+        if: steps.saved.outputs.cache-hit != 'true'
+        run: |
+          du -sh "$(go env GOCACHE)"
+          find "$(go env GOCACHE)" -type f -mtime +0 -delete
+          du -sh "$(go env GOCACHE)"
 
       - name: Save Go cache
         if: steps.saved.outputs.cache-hit != 'true'
