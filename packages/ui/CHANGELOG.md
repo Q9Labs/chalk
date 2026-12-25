@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.7.0
+
+- Adds the styles of a dock button that also says what it is doing, such as "Starting recording…". There are no API changes (#2147).
+
 ## 6.5.0
 
 - Adds the call styles the 6.5.0 client uses. There are no API changes.

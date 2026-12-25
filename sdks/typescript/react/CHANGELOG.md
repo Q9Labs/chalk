@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.7.0
+
+- Someone who leaves the browser's microphone and camera prompt open is already in the call. The "Choose Allow above" hint stays until they answer, but the page dims only for its first 4 seconds, so the call can be seen (#2126).
+- A device without a network says "You're offline" while it joins, instead of "Joining…" (#2197).
+- When the Board, a shared file or the drawing layer cannot load, the call stays up and a notice in its place offers **Refresh**. Before, a missing file view or drawing layer took the whole call view down, and the Board's notice asked people to rejoin, which could not help (#2198, #2211).
+- On a phone, tapping **Turn sound on** no longer opens the Pin sheet of the tile underneath, and `<PreJoin />`'s name field is 16 px, below which iOS Safari zooms the page and stays zoomed (#2189).
+- The Record control says "Starting recording…" and takes no clicks until the recording really runs. For an automatic recording that waits for the first microphone, camera or screen, it says that instead (#2147).
+- The recordings panel says "Nothing recorded" for a call in which nobody turned on a microphone, camera or screen, and for one that ended before its recording could start, instead of calling it failed (#2120, #2147).
+
 ## 6.6.9
 
 - A tile and the people list say "reconnecting" only when Sync lost the person and no packets arrive from them, so a person whose voice still comes through is not shown as reconnecting (#2107).
