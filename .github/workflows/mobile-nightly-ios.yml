@@ -81,7 +81,8 @@ jobs:
         if: steps.decide.outputs.build == 'true'
         with:
           node-version-file: .tool-versions
-          cache: pnpm
+          # No pnpm cache on a Mac: saving it took 160 to 310 seconds, and an install that found it was slower than one that did not.
+          package-manager-cache: false
       - name: Install dependencies
         if: steps.decide.outputs.build == 'true'
         run: pnpm install --frozen-lockfile
