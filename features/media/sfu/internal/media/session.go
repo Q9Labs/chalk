@@ -24,10 +24,8 @@ const gatherTimeout = 5 * time.Second
 type Session struct {
 	id              string
 	createOperation string
-	// handOperations are the later creates that were given this session (see handAgain). n.mu guards it.
-	handOperations []string
-	scope          protocol.Scope
-	kind           *SessionKind
+	scope           protocol.Scope
+	kind            *SessionKind
 	// allocation is the binding generation the create was issued under, or 0 for a caller that
 	// named none. RetireEpisode ends sessions below its floor.
 	allocation int64

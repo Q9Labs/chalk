@@ -12,9 +12,8 @@ import (
 // is only ever evicted for a Participant that has no live session.
 const defaultFenceLimit = 1 << 14
 
-// defaultClosedCreateLimit bounds the create records kept after their session closed. A delayed
-// retry of a create then still returns the closed connection ID instead of a second session.
-const defaultClosedCreateLimit = 1 << 12
+// defaultReplayLimit bounds the create records kept only for a delayed retry (see keepForReplay).
+const defaultReplayLimit = 1 << 12
 
 type createRecord struct {
 	digest [sha256.Size]byte
@@ -83,7 +82,7 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 	}
 	if live := n.participants[key]; reuseUnused && live.handAgain(scope, allocation) {
 		n.creates[operationID] = createRecord{digest: digest, id: live.id}
-		live.handOperations = append(live.handOperations, operationID)
+		n.keepForReplay(operationID)
 		return n.responseFor(live.id), nil, nil
 	}
 	evict, err := n.fenceVictim(key)
@@ -118,6 +117,15 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 	n.creates[operationID] = createRecord{digest: digest, id: session.id}
 	n.settleHold(episodeOf(scope), fenced)
 	return n.responseFor(session.id), fenced, nil
+}
+
+// keepForReplay keeps the record of a create whose session closed, or that was given a session
+// another create made, and forgets the oldest such record past the limit. A delayed retry of the
+// create then returns the same connection ID instead of making a second session. The caller holds n.mu.
+func (n *Node) keepForReplay(operationID string) {
+	if forgotten, _, forgot := n.replayCreates.Remember(operationID, struct{}{}); forgot {
+		delete(n.creates, forgotten)
+	}
 }
 
 // staleCreate reports whether the create comes from an older generation than the node knows for the
