@@ -43,28 +43,20 @@ func NewEpisodeLifecycleRepositoryWithMediaBinding(transactor episodeLifecycleTr
 	return EpisodeLifecycleRepository{transactor: transactor, mediaBindingResolver: resolver}
 }
 
+// beginLifecycle opens a lifecycle transaction with its settings in one round trip. set local either applies a value
+// or fails, and a failed begin drops the connection, so no work runs without durable commit and the time bounds.
+const beginLifecycle = `begin;
+	set local synchronous_commit = on;
+	set local lock_timeout = '750ms';
+	set local statement_timeout = '2s';
+	set local transaction_timeout = '3s'`
+
 func (r EpisodeLifecycleRepository) transaction(ctx context.Context, work func(*sqlc.Queries, pgx.Tx) error) error {
-	tx, err := r.transactor.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := r.transactor.BeginTx(ctx, pgx.TxOptions{BeginQuery: beginLifecycle})
 	if err != nil {
 		return fmt.Errorf("begin lifecycle transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
-
-	if _, err := tx.Exec(ctx, `select
-		set_config('synchronous_commit', 'on', true),
-		set_config('lock_timeout', '750ms', true),
-		set_config('statement_timeout', '2s', true),
-		set_config('transaction_timeout', '3s', true)`); err != nil {
-		return fmt.Errorf("set lifecycle transaction bounds: %w", err)
-	}
-
-	var synchronousCommit string
-	if err := tx.QueryRow(ctx, "show synchronous_commit").Scan(&synchronousCommit); err != nil {
-		return fmt.Errorf("verify lifecycle synchronous commit: %w", err)
-	}
-	if synchronousCommit != "on" {
-		return episodes.ErrSynchronousCommit
-	}
 
 	if err := work(sqlc.New(tx), tx); err != nil {
 		return mapSFUWindowBindingError(err)

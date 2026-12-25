@@ -14,14 +14,6 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-// savepointTransactor keeps the scheduler's transactions inside one outer
-// transaction that the test rolls back, so nothing is committed.
-type savepointTransactor struct{ outer pgx.Tx }
-
-func (t savepointTransactor) BeginTx(ctx context.Context, _ pgx.TxOptions) (pgx.Tx, error) {
-	return t.outer.Begin(ctx)
-}
-
 type schedulerEpisode struct {
 	tenantID, spaceID, episodeID utilities.ID
 	participants                 []utilities.ID
