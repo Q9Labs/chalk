@@ -2,7 +2,7 @@ defmodule ChalkSync.ScreenAnnotation.AvailabilityTest do
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
   alias ChalkSync.Auth.DevTokenVerifier
-  alias ChalkSync.ScreenAnnotation.{Availability, Proof}
+  alias ChalkSync.ScreenAnnotation.Proof
   alias ChalkSync.TestWSClient, as: Client
 
   test "withdraws the live layer and refuses old client commands without ending the share", ctx do
@@ -12,7 +12,7 @@ defmodule ChalkSync.ScreenAnnotation.AvailabilityTest do
       start_supervised!({Bandit, plug: ChalkSync.Transport.Router, ip: {127, 0, 0, 1}, port: 0})
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
-    start_supervised!(Availability)
+    Proof.start_availability()
     on_exit(fn -> Proof.clear_availability(db) end)
     Proof.set_availability(db, true)
     Proof.set_availability(db, false)

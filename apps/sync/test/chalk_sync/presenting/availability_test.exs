@@ -1,6 +1,7 @@
 defmodule ChalkSync.Presenting.AvailabilityTest do
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
+  alias ChalkSync.Database.WorkWake
   alias ChalkSync.Presenting.Availability
   alias ChalkSync.Presenting.Fanout
   alias ChalkSync.Stateholder.EpisodeKey
@@ -10,6 +11,7 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
     clear(db)
     on_exit(fn -> clear(db) end)
     start_availability(true)
+    start_supervised!({WorkWake, url: ChalkSync.SyncPostgres.database_url!()})
     :ok
   end
 
@@ -93,7 +95,8 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
     on_exit(fn -> Fanout.leave(key) end)
     flush_changed()
 
-    refute_receive :presenting_changed, 2_500
+    for _read <- 1..3, do: send(Availability, :wake)
+    refute_receive :presenting_changed, 500
   end
 
   # A poll used to give up after 250 ms on the client, which disconnects the connection it borrowed: on an Episode
@@ -120,8 +123,9 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
         end)
       end)
 
-    # Every poll in this window meets the lock.
+    # The read this starts, and its retry, meet the lock.
     assert_receive :locked, 2_000
+    send(Availability, :wake)
     Process.sleep(1_700)
     assert Availability.enabled?()
 

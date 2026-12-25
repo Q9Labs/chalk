@@ -1,11 +1,14 @@
 defmodule ChalkSync.WorkWakeTest do
   # A committed pending, due row wakes the consumers within 50 ms; a claim or a retry pushed into the
-  # future wakes nobody; and every (re)established LISTEN wakes every consumer to catch up.
+  # future wakes nobody; a changed switch wakes its cache; and every (re)established LISTEN wakes everyone
+  # to catch up.
   use ExUnit.Case, async: false
 
   alias ChalkSync.Database.WorkWake
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.LifecycleConsumer
+  alias ChalkSync.Presenting
+  alias ChalkSync.ScreenAnnotation
   alias ChalkSync.Stateholder.Operation
   alias ChalkSync.Stateholder.Postgres
   alias ChalkSync.SyncPostgres
@@ -32,15 +35,22 @@ defmodule ChalkSync.WorkWakeTest do
   setup %{connection: connection} do
     test = self()
 
-    for {tag, name} <- [lifecycle: LifecycleConsumer, external: ExternalOperationConsumer.Local] do
+    for {tag, name} <- [
+          lifecycle: LifecycleConsumer,
+          external: ExternalOperationConsumer.Local,
+          annotation: ScreenAnnotation.Availability,
+          presenting: Presenting.Availability
+        ] do
       forwarder = spawn_link(fn -> forward(tag, test) end)
       Process.register(forwarder, name)
     end
 
     start_supervised!({WorkWake, url: @database_url, name: :work_wake_test})
-    # LISTEN is established: every consumer polls once to catch up.
+    # LISTEN is established: every consumer and switch reads once to catch up.
     assert_receive {:wake, :lifecycle, _at}, 5_000
-    assert_receive {:wake, :external, _at}, 1_000
+
+    for tag <- [:external, :annotation, :presenting],
+        do: assert_receive({:wake, ^tag, _at}, 1_000)
 
     fixture = SyncPostgres.seed_episode(connection, 2, %{}, %{participants: [%{}, %{}]})
     on_exit(fn -> SyncPostgres.cleanup(connection, fixture.episode) end)
@@ -98,7 +108,26 @@ defmodule ChalkSync.WorkWakeTest do
       )
 
     assert_receive {:wake, :lifecycle, _at}, 10_000
-    assert_receive {:wake, :external, _at}, 1_000
+
+    for tag <- [:external, :annotation, :presenting],
+        do: assert_receive({:wake, ^tag, _at}, 1_000)
+  end
+
+  test "setting, changing or clearing a switch wakes only that switch", %{connection: connection} do
+    for {table, column, tag, other} <- [
+          {"screen_annotation_settings", "enabled", :annotation, :presenting},
+          {"presenting_settings", "enabled", :presenting, :annotation},
+          {"presenting_api_capability", "servable", :presenting, :annotation}
+        ],
+        statement <- [
+          "insert into #{table} (singleton, #{column}) values (true, true) on conflict (singleton) do nothing",
+          "update #{table} set #{column} = false where singleton",
+          "delete from #{table} where singleton"
+        ] do
+      Postgrex.query!(connection, statement, [])
+      assert_receive {:wake, ^tag, _at}, 1_000
+      refute_receive {:wake, ^other, _at}, 50
+    end
   end
 
   defp forward(tag, test) do
