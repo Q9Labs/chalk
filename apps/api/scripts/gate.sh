@@ -30,7 +30,7 @@ Checks:
   - gofmt check, non-mutating
   - go mod tidy -diff
   - go tool sqlc vet
-  - every Go test, the two slowest packages as several processes, and the lifecycle smoke test in one lane
+  - every Go test, the PostgreSQL package as several processes, and the lifecycle smoke test in one lane
   - migration validation proofs in one PostgreSQL lane
   - go vet ./..., GOOS=windows go vet ./..., staticcheck, and govulncheck in parallel lanes
 
