@@ -93,7 +93,7 @@ defmodule ChalkSync.WorkWakeTest do
     %{num_rows: 1} =
       Postgrex.query!(
         connection,
-        "select pg_terminate_backend(pid) from pg_stat_activity where query = 'LISTEN chalk_sync_work'",
+        "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query = 'LISTEN chalk_sync_work'",
         []
       )
 

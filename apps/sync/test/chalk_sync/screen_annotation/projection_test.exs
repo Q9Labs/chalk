@@ -187,7 +187,8 @@ defmodule ChalkSync.ScreenAnnotation.ProjectionTest do
              connection,
              """
              select pid from pg_stat_activity
-             where state = 'idle' and query ilike '%listen %chalk_annotation_presence%'
+             where datname = current_database() and state = 'idle'
+               and query ilike '%listen %chalk_annotation_presence%'
                and pid <> $1
              """,
              [old_pid]

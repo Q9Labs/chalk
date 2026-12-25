@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Runs every Sync test. Most of the suite's time is spent waiting on real timeouts, one module after another, so with database
+# copies (see scripts/gates/with-postgres.sh) the test files are split over one process per copy. Without copies this is a plain
+# scripts/test-strict.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+# shellcheck source=scripts/gates/postgres-copy.sh
+source ../../scripts/gates/postgres-copy.sh
+
+parts="${CHALK_GATE_POSTGRES_COPIES:-0}"
+if ((parts < 2)); then exec scripts/test-strict "$@"; fi
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/chalk-sync-tests.XXXXXX")"
+pids=()
+cleanup() {
+  if ((${#pids[@]} > 0)); then
+    kill "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+  fi
+  rm -f "${work}"/part-*.log
+  rmdir "${work}"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for ((part = 1; part <= parts; part++)); do
+  (
+    use_postgres_copy "${part}"
+    export MIX_TEST_PARTITION="${part}"
+    exec scripts/test-strict --partitions "${parts}" "$@"
+  ) > "${work}/part-${part}.log" 2>&1 &
+  pids+=("$!")
+done
+
+status=0
+for ((part = 1; part <= parts; part++)); do
+  part_status=0
+  wait "${pids[part - 1]}" || part_status="$?"
+  printf '\n==> Sync tests, part %s of %s, ended after %ss with status %s\n' "${part}" "${parts}" "${SECONDS}" "${part_status}"
+  cat "${work}/part-${part}.log"
+  if ((part_status != 0)); then status=1; fi
+done
+pids=()
+exit "${status}"

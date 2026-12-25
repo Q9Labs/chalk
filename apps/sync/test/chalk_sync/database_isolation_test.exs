@@ -76,7 +76,7 @@ defmodule ChalkSync.DatabaseIsolationTest do
     %{rows: [[sleeping]]} =
       Postgrex.query!(
         observer,
-        "select count(*) from pg_stat_activity where query = 'select pg_sleep(1.5)' and state = 'active'",
+        "select count(*) from pg_stat_activity where datname = current_database() and query = 'select pg_sleep(1.5)' and state = 'active'",
         []
       )
 
