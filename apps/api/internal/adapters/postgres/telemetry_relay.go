@@ -13,6 +13,12 @@ import (
 // replicas from sending the same group concurrently. A crash before deletion
 // leaves the original payload (and its event IDs) available to the next relay.
 func (l TelemetryLedger) RelayEvidence(ctx context.Context, export func(context.Context, []json.RawMessage) error) (int, error) {
+	// The relay looks every second and usually finds nothing, so it opens a transaction only when a batch is ready.
+	if ready, err := sqlc.New(l.db).TelemetryOutboxIsReady(ctx); err != nil {
+		return 0, fmt.Errorf("look for a telemetry relay batch: %w", err)
+	} else if !ready {
+		return 0, nil
+	}
 	tx, err := l.db.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("begin telemetry relay: %w", err)

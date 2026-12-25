@@ -1,7 +1,7 @@
 -- name: ListRoutableSFUWindowNodes :many
 select id, control_address, phase
 from sfu_window_nodes
-where application_id = $1 and phase in ('serving', 'draining', 'deleting') and control_address is not null
+where application_id = $1 and deleted_at is null and phase in ('serving', 'draining', 'deleting') and control_address is not null
 order by created_at, id;
 
 -- name: IsSFUWindowNodeGone :one

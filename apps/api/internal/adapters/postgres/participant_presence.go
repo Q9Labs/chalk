@@ -130,3 +130,16 @@ func participantPresenceExpiryAttributes(expired sqlc.ExpiredParticipantPresence
 	}
 	return attributes
 }
+
+// The shared row lock serializes deadline claims with Sync startup. sqlc does
+// not model pg_locks; the dedicated Sync session holds advisory (1128811595, 1).
+func lockPresenceRecoveryFloor(ctx context.Context, tx pgx.Tx) (pgtype.Timestamptz, error) {
+	return lockPresenceRuntimeFloor(ctx, tx, 1)
+}
+
+func lockPresenceRuntimeFloor(ctx context.Context, tx pgx.Tx, witness int) (pgtype.Timestamptz, error) {
+	var floor pgtype.Timestamptz
+	err := tx.QueryRow(ctx, `select (case when `+presenceWitnessHeld+` then recover_after end)::timestamptz as recover_after
+from sync_presence_runtime where singleton for share;`, witness).Scan(&floor)
+	return floor, err
+}

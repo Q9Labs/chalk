@@ -21,6 +21,7 @@ type Querier interface {
 	// the Chalk SFU, so a choice made after the caller looked is never overwritten.
 	AdoptSpaceMediaPlaneSetting(ctx context.Context, arg AdoptSpaceMediaPlaneSettingParams) (int64, error)
 	AdvanceRecordingCaptureCommandSequence(ctx context.Context, arg AdvanceRecordingCaptureCommandSequenceParams) (int64, error)
+	AnyActiveEpisode(ctx context.Context) (bool, error)
 	ApplyRecordingCaptureConnectionProjection(ctx context.Context, arg ApplyRecordingCaptureConnectionProjectionParams) (RecordingCaptureConnection, error)
 	ApproveHelperDeviceRequest(ctx context.Context, arg ApproveHelperDeviceRequestParams) error
 	ArchiveRecordingTranscriptionRearmFailure(ctx context.Context, arg ArchiveRecordingTranscriptionRearmFailureParams) (pgtype.UUID, error)
@@ -675,6 +676,7 @@ type Querier interface {
 	SetSFUWindowNodePhase(ctx context.Context, arg SetSFUWindowNodePhaseParams) (int64, error)
 	SettleRecordingDeletionIfClean(ctx context.Context, arg SettleRecordingDeletionIfCleanParams) (pgtype.Timestamptz, error)
 	StartHelperDeviceRequest(ctx context.Context, arg StartHelperDeviceRequestParams) error
+	TelemetryOutboxIsReady(ctx context.Context) (bool, error)
 	// The participant row implies a live tenant (participants.tenant_id references tenants). The key
 	// share lock keeps the row from being deleted until the admission commits.
 	TelemetryParticipantLive(ctx context.Context, arg TelemetryParticipantLiveParams) ([]pgtype.UUID, error)
