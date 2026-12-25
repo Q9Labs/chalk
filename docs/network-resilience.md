@@ -57,7 +57,7 @@ This is where most of the engineering lives. Bandwidth is managed at four points
 
 The estimate feeds the **allocator**, which runs every 100 ms ([allocator.go](../features/media/sfu/internal/media/allocator.go)):
 
-- Audio and repairs are paid for first. Then screen share, then cameras, most recent speaker first.
+- Audio and repairs are paid for first. Then screen share, then cameras, most recent speaker first. A microphone that never gets loud, as some tablets send a voice, counts as speaking when it stands out from its own background ([speech.go](../features/media/sfu/internal/media/speech.go)).
 - Quality drops at once when the estimate falls, and rises one layer at a time after a hold that backs off from 2 s to 16 s if it keeps failing.
 - A tile pauses only when even the `l` layer has not fit for a second _and_ the path is actually losing packets. Resuming needs the layer to fit with 15% margin for 3 s. Before raising, the SFU sends padding probes to prove the bandwidth exists.
 - New pulls always start on `l` ([subscription.go:117](../features/media/sfu/internal/media/subscription.go)), because pushing an unprobed top layer into a link of unknown size is the most likely moment for a freeze. The picture sharpens within seconds.

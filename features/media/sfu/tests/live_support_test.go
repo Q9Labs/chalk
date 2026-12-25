@@ -60,6 +60,8 @@ type publishing struct {
 	screenChunk int
 	// stamp writes each packet's send time into its payload (see writeStamp), for the bench.
 	stamp bool
+	// level gives each microphone packet's RFC 6464 byte. Without it the packets carry none.
+	level func(index int) byte
 }
 
 // cameraTrack names a participant's camera by its index.
@@ -156,7 +158,11 @@ func (p *participant) publish(t *testing.T, svc *service, what publishing) {
 		}
 		v.publisher.run(ctx, &sending)
 	}
-	sending.Go(func() { sendMic(ctx, mic, &p.sent, what.stamp) })
+	var levelID uint8
+	if what.level != nil {
+		levelID = extensionID(t, micSender, sdp.AudioLevelURI)
+	}
+	sending.Go(func() { sendMic(ctx, mic, &p.sent, what, levelID) })
 	// Pion's interceptors answer NACKs only for RTCP someone reads, as a
 	// browser always does. ReadRTCP reads the first encoding; each further
 	// simulcast encoding has its own RTCP stream.

@@ -85,6 +85,7 @@ type ingressLayer struct {
 	// Owned by the layer's reader.
 	extStarted bool
 	highest    uint64
+	speech     speech // of a microphone
 }
 
 func newIngressLayer(index int, remote *webrtc.TrackRemote, source string, memory config.Memory) *ingressLayer {

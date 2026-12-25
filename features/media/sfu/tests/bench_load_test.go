@@ -203,7 +203,7 @@ func (h *latencyHistogram) summary() map[string]float64 {
 	return out
 }
 
-func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomic.Int64, stamp bool) {
+func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomic.Int64, what publishing, levelID uint8) {
 	ticker := time.NewTicker(time.Second / micRate)
 	defer ticker.Stop()
 	for index := 0; ; index++ {
@@ -216,8 +216,13 @@ func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomi
 			Header:  rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: uint16(index), Timestamp: uint32(index * 960), Marker: true},
 			Payload: make([]byte, 80),
 		}
-		if stamp {
+		if what.stamp {
 			writeStamp(packet.Payload)
+		}
+		if levelID != 0 {
+			if err := packet.Header.SetExtensionWithProfile(levelID, []byte{what.level(index)}, rtp.ExtensionProfileOneByte); err != nil {
+				return
+			}
 		}
 		if err := track.WriteRTP(packet); err != nil {
 			return

@@ -192,19 +192,15 @@ func (p *publication) forward(layer *ingressLayer, raw []byte, repaired bool, he
 	}
 }
 
-// voicedLevel is the quietest RFC 6464 level, in -dBov, that counts as speech.
-// Room noise sits near 70 and silence at 127.
-const voicedLevel = 50
-
 // readAudioLevel copies a microphone packet's audio level for subscribers and
-// records the publisher as speaking when it is loud enough.
+// records the publisher as speaking when it carries speech.
 func (p *publication) readAudioLevel(layer *ingressLayer, header *rtp.Header, packet *rtpPacket) {
 	extension := header.GetExtension(layer.audioLevelID)
 	if len(extension) < 1 {
 		return
 	}
 	packet.audioLevel, packet.hasAudioLevel = extension[0], true
-	if extension[0]&0x7f <= voicedLevel {
+	if layer.speech.heard(extension[0], packet.arrival) {
 		p.session.lastVoiced.Store(packet.arrival)
 		p.markVoiced(packet)
 	}

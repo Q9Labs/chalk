@@ -181,11 +181,17 @@ func newMediaPeer(t *testing.T, through *link, browserRTX bool) *peer {
 
 // newPeerThrough is newMediaPeer, and without transport-wide feedback it is a client that
 // offers none: it answers without the TWCC extension and sends NACKs and receiver reports only.
-func newPeerThrough(t *testing.T, through net.PacketConn, browserRTX, transportWide bool) *peer {
+// audioExtensions are header extensions it offers for its microphone on top of those.
+func newPeerThrough(t *testing.T, through net.PacketConn, browserRTX, transportWide bool, audioExtensions ...string) *peer {
 	t.Helper()
 	engine := &webrtc.MediaEngine{}
 	if err := engine.RegisterDefaultCodecs(); err != nil {
 		t.Fatal(err)
+	}
+	for _, uri := range audioExtensions {
+		if err := engine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: uri}, webrtc.RTPCodecTypeAudio); err != nil {
+			t.Fatal(err)
+		}
 	}
 	registry := &interceptor.Registry{}
 	if browserRTX {
