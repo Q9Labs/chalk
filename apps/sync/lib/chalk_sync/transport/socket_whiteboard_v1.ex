@@ -137,6 +137,10 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
     Lifecycle.stop(state, 1012, "view owner restarted", :view_owner_restarted)
   end
 
+  defp handle_message(:whiteboard_server_draining, state) do
+    Lifecycle.stop(state, 1012, "server draining", :server_shutdown)
+  end
+
   defp handle_message(:whiteboard_authority_tick, state) do
     Process.send_after(self(), :whiteboard_authority_tick, Reads.poll_ms())
     {:ok, state}

@@ -195,6 +195,7 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   end
 
   def handle_cast(:drain, state) do
+    :ok = ChalkSync.WhiteboardV1.Fanout.drain(state.episode)
     state |> Outbound.drain_sockets() |> Subscribers.stop_if_empty()
   end
 
