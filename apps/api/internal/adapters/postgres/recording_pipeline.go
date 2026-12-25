@@ -26,7 +26,7 @@ import (
 
 type recordingPipelineQuerier interface {
 	GetRecordingCaptureCompletionIdentity(context.Context, pgtype.UUID) (pgtype.UUID, error)
-	ClaimRecordingJob(context.Context, sqlc.ClaimRecordingJobParams) (sqlc.ClaimRecordingJobRow, error)
+	recordingClaimQuerier
 	InsertRecordingClaimedEvent(context.Context, sqlc.InsertRecordingClaimedEventParams) error
 	LockRecordingJobClaimRequest(context.Context, string) error
 	captureProcessQuerier

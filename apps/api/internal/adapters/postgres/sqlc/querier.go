@@ -585,6 +585,9 @@ type Querier interface {
 	RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindowGrowthParams) error
 	// True when the worker beside a call's node now works through another process than the one that asks.
 	RecordingCaptureProcessReplaced(ctx context.Context, arg RecordingCaptureProcessReplacedParams) (bool, error)
+	// False means that no claim of this kind can return a job in the next within_seconds unless a job is written: none is
+	// pending and available by then, and this request was not answered with one before.
+	RecordingClaimIsDue(ctx context.Context, arg RecordingClaimIsDueParams) (bool, error)
 	// Only a binding marked revoked is permanent. A worker with no active row may be waiting for its
 	// bootstrap to activate, or for fresh readiness, and must keep retrying.
 	RecordingFleetWorkerRevoked(ctx context.Context, arg RecordingFleetWorkerRevokedParams) (bool, error)

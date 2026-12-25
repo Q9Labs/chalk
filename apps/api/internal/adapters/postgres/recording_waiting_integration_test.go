@@ -90,10 +90,7 @@ func passTime(t *testing.T, pool *pgxpool.Pool, elapsed time.Duration) {
 
 func claimNext(t *testing.T, repository postgres.RecordingPipelineRepository, recorder string) (recordingpipeline.Job, error) {
 	t.Helper()
-	return repository.Claim(t.Context(), recordingpipeline.ClaimInput{
-		ClaimRequestID: newCaptureRetryID(t), Kind: recordingpipeline.JobKindCapture, Owner: recorder,
-		LeaseToken: newCaptureRetryID(t).String(), LeaseFor: time.Hour, SupportsCompletionOnly: true,
-	})
+	return repository.Claim(t.Context(), captureClaim(t, recorder))
 }
 
 // leaveRecorder ends the recorder's hold on a claimed capture, for good when the class is over.

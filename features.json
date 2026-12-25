@@ -240,6 +240,7 @@
         "apps/api/internal/httpapi/recorder_fleet_demand_wait.go",
         "apps/api/internal/httpapi/imports_test.go",
         "apps/api/internal/httpapi/recorder_worker.go",
+        "apps/api/internal/httpapi/recorder_worker_claim.go",
         "apps/api/internal/httpapi/recorder_worker_process.go",
         "apps/api/internal/httpapi/recorder_worker_auth.go",
         "apps/api/internal/httpapi/recorder_worker_auth_test.go",
