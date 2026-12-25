@@ -61,6 +61,8 @@ export interface SpaceHeaderProps {
   onColorSchemeChange?: (colorScheme: "light" | "dark") => void;
   duration?: number;
   timeLeft?: number | null;
+  /** Replaces the timer drawn from `duration` and `timeLeft`, so a live call can pass one that ticks by itself. */
+  timer?: ReactNode;
   isRecording?: boolean;
   isTranscribing?: boolean;
   layout?: "grid" | "focus";
