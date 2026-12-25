@@ -265,8 +265,12 @@ defmodule ChalkSync.Episodes.Coordinator do
     :exit, _reason -> []
   end
 
-  @spec drain(pid()) :: :ok
-  def drain(coordinator), do: GenServer.cast(coordinator, :drain)
+  @doc "Closes the sockets of an Episode, after the given time."
+  @spec drain(pid(), non_neg_integer()) :: :ok
+  def drain(coordinator, after_ms \\ 0) do
+    Process.send_after(coordinator, :drain, after_ms)
+    :ok
+  end
 
   defp ensure_started(episode) do
     case whereis(episode) do

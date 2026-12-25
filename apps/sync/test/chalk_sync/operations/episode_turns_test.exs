@@ -6,16 +6,23 @@ defmodule ChalkSync.Operations.EpisodeTurnsTest do
   test "the Episodes of a stopping Sync leave one after the other" do
     test = self()
     episodes = for name <- [:first, :second, :third], do: episode(name, test)
+    started = System.monotonic_time(:millisecond)
     assert :ok = EpisodeTurns.run(episodes)
 
-    left = for name <- [:first, :second, :third], do: assert_receive({^name, _at}) |> elem(1)
-    for [one, next] <- Enum.chunk_every(left, 2, 1, :discard), do: assert(next - one >= 240)
+    # A turn never comes early, also on a machine that is busy with other things.
+    for {name, turn} <- [first: 0, second: 1, third: 2] do
+      assert_received {^name, at}
+      assert at - started >= turn * 250
+    end
   end
 
-  test "an Episode that ended in the meantime does not hold up the others" do
+  test "an Episode that ended in the meantime, or one that does not leave, holds up nobody" do
     gone = spawn(fn -> :ok end)
-    assert :ok = EpisodeTurns.run([gone, episode(:second, self())])
-    assert_receive {:second, _at}
+    stays = spawn_link(fn -> Process.sleep(:infinity) end)
+    assert :ok = EpisodeTurns.run([gone, stays, episode(:third, self())])
+
+    assert_received {:third, _at}
+    refute_received {:DOWN, _monitor, :process, _episode, _reason}
   end
 
   test "with many Episodes the turns move closer together, so all have left within five seconds" do
@@ -25,11 +32,10 @@ defmodule ChalkSync.Operations.EpisodeTurnsTest do
     for count <- 0..2_000, do: assert(count * EpisodeTurns.gap_ms(count) <= 5_000)
   end
 
-  # Stands where a Coordinator does and reports when it was told to let its sockets go.
+  # Stands where a Coordinator does: it reports when its turn came, and ends as one without sockets does.
   defp episode(name, test) do
     spawn_link(fn ->
-      receive do: ({:"$gen_cast", :drain} ->
-                     send(test, {name, System.monotonic_time(:millisecond)}))
+      receive do: (:drain -> send(test, {name, System.monotonic_time(:millisecond)}))
     end)
   end
 end
