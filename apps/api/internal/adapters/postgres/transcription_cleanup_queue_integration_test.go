@@ -165,7 +165,7 @@ func TestTheLastTwoSourceDeletionsCompletingTogetherDeleteTheSource(t *testing.T
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var waiting int
-		if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%recording_transcription_sources%'`).Scan(&waiting); err != nil {
+		if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%recording_transcription_sources%'`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting >= len(jobs) {

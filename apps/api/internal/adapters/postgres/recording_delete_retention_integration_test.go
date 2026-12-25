@@ -66,14 +66,14 @@ func TestRecordingDeleteDoesNotDeadlockTranscriptionRetention(t *testing.T) {
 		default:
 		}
 		var waiters int
-		if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query like '%LockRecordingTranscriptionSourceForDelete%'`).Scan(&waiters); err != nil {
+		if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%LockRecordingTranscriptionSourceForDelete%'`).Scan(&waiters); err != nil {
 			t.Fatalf("inspect transcription source lock waiters: %v", err)
 		}
 		if waiters > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			rows, _ := pool.Query(ctx, `select wait_event_type, coalesce(wait_event, ''), query from pg_stat_activity where pid <> pg_backend_pid() and state is not null`)
+			rows, _ := pool.Query(ctx, `select wait_event_type, coalesce(wait_event, ''), query from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and state is not null`)
 			defer rows.Close()
 			var activity string
 			for rows.Next() {
