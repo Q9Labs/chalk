@@ -108,10 +108,23 @@ func (r WebhookDispatchRepository) Claim(ctx context.Context, owner string, batc
 	if leaseSeconds < 1 {
 		leaseSeconds = 1
 	}
-	rows, err := sqlc.New(tx).ClaimWebhookDeliveries(ctx, sqlc.ClaimWebhookDeliveriesParams{BatchSize: int32(batch), LeaseToken: uuid(token), LeaseOwner: text(&owner), LeaseDurationSeconds: leaseSeconds})
+	queries := sqlc.New(tx)
+	targets, err := queries.LockDueWebhookTenants(ctx, int32(batch))
+	if err != nil {
+		return nil, fmt.Errorf("lock due webhook tenants: %w", err)
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	tenantIDs, endpointIDs := make([]pgtype.UUID, len(targets)), make([]pgtype.UUID, len(targets))
+	for index, target := range targets {
+		tenantIDs[index], endpointIDs[index] = target.TenantID, target.EndpointID
+	}
+	rows, err := queries.ClaimWebhookDeliveries(ctx, sqlc.ClaimWebhookDeliveriesParams{TenantIds: tenantIDs, EndpointIds: endpointIDs, BatchSize: int32(batch), LeaseToken: uuid(token), LeaseOwner: text(&owner), LeaseDurationSeconds: leaseSeconds})
 	if err != nil {
 		return nil, fmt.Errorf("claim webhook deliveries: %w", err)
 	}
+	claimedTenants := make([]pgtype.UUID, 0, len(rows))
 	claims := make([]webhooks.Claim, 0, len(rows))
 	for _, row := range rows {
 		attemptID, idErr := utilities.NewID()
@@ -136,9 +149,13 @@ func (r WebhookDispatchRepository) Claim(ctx context.Context, owner string, batc
 			return nil, err
 		}
 		claims = append(claims, claim)
+		claimedTenants = append(claimedTenants, row.TenantID)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+	if err := sqlc.New(r.pool).TouchClaimedWebhookTenants(ctx, claimedTenants); err != nil {
+		return claims, fmt.Errorf("reorder claimed webhook tenants: %w", err)
 	}
 	return claims, nil
 }
