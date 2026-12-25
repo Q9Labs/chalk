@@ -7,12 +7,15 @@ defmodule ChalkSync.TestWSClient do
   live in one test process.
   """
 
+  alias ChalkSync.Database.TransactionSettings
   alias Mint.HTTP
   alias Mint.WebSocket
 
   defstruct [:conn, :ref, :websocket, buffered: []]
 
-  @timeout 2_000
+  # Sync answers a command only after its transaction, which may take this long. A shorter wait fails a slow
+  # database as if Sync had said nothing.
+  @timeout TransactionSettings.transaction_timeout_ms() + 2_000
 
   def connect(port, path \\ "/v1/sync", options \\ []) do
     {transport_options, headers} =
