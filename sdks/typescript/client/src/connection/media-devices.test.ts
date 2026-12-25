@@ -69,16 +69,20 @@ describe("browser media devices after a refusal", () => {
 
 describe("screen share picker hints", () => {
   it("opens on tabs and lets Chrome move a tab share to another tab while still hiding the call's own tab", () => {
-    expect(displayMediaConstraints()).toEqual({ video: { displaySurface: "browser" }, audio: false, systemAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "include" });
+    expect(displayMediaConstraints()).toEqual({ video: { displaySurface: "browser", width: { max: 2560 }, height: { max: 1440 } }, audio: false, systemAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "include" });
   });
 
   it("opens on the surface the person picked", () => {
-    expect(displayMediaConstraints({ surface: "monitor" }).video).toEqual({ displaySurface: "monitor" });
+    expect(displayMediaConstraints({ surface: "monitor" }).video).toMatchObject({ displaySurface: "monitor" });
+  });
+
+  it.each(["browser", "window", "monitor"] as const)("captures a %s at 1440p at most", (surface) => {
+    expect(displayMediaConstraints({ surface }).video).toMatchObject({ width: { max: 2560 }, height: { max: 1440 } });
   });
 
   it("keeps tab switching when the person prefers a surface and shares its audio", () => {
     const hints = displayMediaConstraints({ surface: "browser", audio: true });
-    expect(hints.video).toEqual({ displaySurface: "browser" });
+    expect(hints.video).toMatchObject({ displaySurface: "browser" });
     expect(hints.audio).toEqual({ suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false });
     expect(hints.surfaceSwitching).toBe("include");
   });
