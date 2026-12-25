@@ -74,6 +74,15 @@ defmodule ChalkSync.Database do
   end
 
   @doc """
+  Options for a drawing or Stage read, which runs in the process that holds a person's WebSocket: two seconds, one
+  try. Without them it gets 15 seconds, and DBConnection runs a read that times out up to 3 more times. A shorter
+  limit fails reads that only wait their turn, and every timeout disconnects the connection the class shares.
+  `bounded_read` needs three times the round trips, too many for a read each person repeats every second.
+  """
+  @spec projection_read() :: keyword()
+  def projection_read, do: [log: nil, timeout: 2_000, checkout_retries: 0]
+
+  @doc """
   Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
   subscription is held and applied on connect (and again after every reconnect), so a database
   outage at boot never fails the caller.

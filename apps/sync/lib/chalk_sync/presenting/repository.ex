@@ -13,11 +13,12 @@ defmodule ChalkSync.Presenting.Repository do
   def read(identity) do
     connection = Database.connection(identity.episode)
     params = context(identity)
+    options = Database.projection_read()
 
     with {:ok, %{rows: rows}} <-
-           Postgrex.query(connection, Statements.state_sql(), params, log: nil),
+           Postgrex.query(connection, Statements.state_sql(), params, options),
          {:ok, %{rows: documents}} <-
-           Postgrex.query(connection, Statements.documents_sql(), params, log: nil) do
+           Postgrex.query(connection, Statements.documents_sql(), params, options) do
       revision =
         case rows do
           [[revision]] -> revision
