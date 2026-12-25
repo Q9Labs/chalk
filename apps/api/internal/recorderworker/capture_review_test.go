@@ -91,6 +91,7 @@ func wantNoneMissing(t *testing.T, name string, saved []uint64) {
 
 // A muted microphone's client may keep sending, so the packets after the mute must be absent and not only silent.
 func TestAMuteKeepsTheSoundBeforeItAndNothingAfter(t *testing.T) {
+	t.Parallel()
 	const lostBeforeAMute = 200 * time.Millisecond
 	for name, test := range map[string]struct {
 		slow    time.Duration // how late the answer about the mute is
@@ -147,6 +148,7 @@ func TestAMuteKeepsTheSoundBeforeItAndNothingAfter(t *testing.T) {
 // The questions about the plan are nearly all that a recording costs the database. At 0.47 ms each, one every three
 // seconds is 0.16 ms for a second of recording.
 func TestARecordingAsksAboutItsPlanOnceEveryThreeSeconds(t *testing.T) {
+	t.Parallel()
 	capture := startReviewedCapture(t)
 	before := capture.plans.asked()
 	time.Sleep(5 * time.Second)

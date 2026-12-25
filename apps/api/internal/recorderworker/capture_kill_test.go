@@ -143,6 +143,7 @@ func TestCaptureKillHelper(t *testing.T) {
 // against its committed checksum, in an unbroken sequence; the only other state is at most one upload that never
 // became an object; and what was lost is bounded by the bundle cadence plus one upload.
 func TestSIGKILLMidRecordingKeepsEveryCommittedBundle(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("records about 25 seconds of real-time speech")
 	}

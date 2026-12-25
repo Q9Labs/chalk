@@ -85,6 +85,7 @@ func processAnswer(t *testing.T, w http.ResponseWriter, response recorderprotoco
 }
 
 func TestARecorderRegistersThroughRefusalsAndLostAnswersAndEndsWhenReplaced(t *testing.T) {
+	t.Parallel()
 	var process string
 	control := processControl(t, func(w http.ResponseWriter, request *http.Request) {
 		if got := request.Header.Get(recorderprotocol.ProcessHeader); got != process {

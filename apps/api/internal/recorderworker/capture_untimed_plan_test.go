@@ -19,6 +19,7 @@ import (
 // After a rollback the API is of an earlier release and does not say when a track ended. The recording then misses
 // little before a mute and at its end, and still has nothing from after the mute, although the client goes on sending.
 func TestAnUntimedAPICostsLittleSoundAndStoresNoneAfterAMute(t *testing.T) {
+	t.Parallel()
 	const lostAtMost = 600 * time.Millisecond
 	for name, test := range map[string]struct {
 		rolledBack bool // in the middle of the recording

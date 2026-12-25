@@ -54,6 +54,7 @@ func (s *restartingStorage) Commit(ctx context.Context, input CaptureBundleCommi
 }
 
 func TestBundlesAreSavedThroughAnAPIRestart(t *testing.T) {
+	t.Parallel()
 	origin := time.UnixMilli(1000).UTC()
 	writer, saved := newCaptureTestWriter(t, origin)
 	storage := &restartingStorage{captureTestStorage: saved, refused: map[string]bool{}}

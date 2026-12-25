@@ -50,6 +50,7 @@ func silentTrackCall(t *testing.T, second string, call func(t *testing.T, rig *t
 // nothing for six minutes. The attempt goes on, and records the camera whenever
 // it starts and the first person who speaks after it.
 func TestCaptureOutlastsACameraThatSendsNothing(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, alice, camera captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		rig.plan(captureplan.StopStateRunning, camera)
 		rig.run()
@@ -68,6 +69,7 @@ func TestCaptureOutlastsACameraThatSendsNothing(t *testing.T) {
 // The same camera joins a Recording that already ran, just as its only speaker
 // mutes. What was recorded before stays, and the attempt goes on.
 func TestCaptureOutlastsASilentCameraThatJoinsWhileEverybodyIsMuted(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, alice, camera captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		rig.plan(captureplan.StopStateRunning, alice)
 		rig.run()
@@ -87,6 +89,7 @@ func TestCaptureOutlastsASilentCameraThatJoinsWhileEverybodyIsMuted(t *testing.T
 // Bob's microphone is on and sends nothing for six minutes. Alice was heard on this
 // connection, so it is alive, and Bob is recorded when his browser sends at last.
 func TestASilentMicrophoneEndsNoConnectionThatDelivered(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-microphone", func(t *testing.T, rig *tapTimingRig, alice, bob captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		rig.plan(captureplan.StopStateRunning, alice)
 		rig.run()
@@ -106,6 +109,7 @@ func TestASilentMicrophoneEndsNoConnectionThatDelivered(t *testing.T) {
 // A connection that is up but never delivered anything may be dead as a whole, so it
 // is replaced when a microphone is planned. Each attempt waits longer for it.
 func TestAConnectionThatDeliversNothingEndsWhenAMicrophoneIsPlanned(t *testing.T) {
+	t.Parallel()
 	for attempt, wait := range map[int]time.Duration{1: 3 * silentTrackWait, 4: 24 * silentTrackWait} {
 		silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, alice, camera captureplane.PulledCaptureTrack, _ func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 			rig.attempt.authority.AttemptCount = attempt
