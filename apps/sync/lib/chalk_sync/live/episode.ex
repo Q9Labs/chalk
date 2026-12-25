@@ -29,23 +29,7 @@ defmodule ChalkSync.Live.Episode do
     :focus_webhooks,
     :delivered_revision
   ]
-  defstruct [
-    :episode,
-    :connections,
-    :requests,
-    :screen_leases,
-    :media_observed_items,
-    :media_pauses,
-    :media_stops,
-    :media_items,
-    :media_observation_cursor,
-    :media_projection,
-    :presence_projection,
-    :connection_qualities,
-    :app_states,
-    :focus_webhooks,
-    :delivered_revision
-  ]
+  defstruct @enforce_keys
 
   @type t :: %__MODULE__{}
 
