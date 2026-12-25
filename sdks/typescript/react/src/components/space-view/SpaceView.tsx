@@ -3,7 +3,7 @@ import { commandFailure, type MediaCommandSource, type MediaCommandAction } from
 import { isDeviceAccessFailure } from "../device-access/model";
 import { DeviceAccessProvider, useDeviceAccess } from "../device-access/useDeviceAccess";
 import { mediaToggleTarget } from "../control-bar/media-toggle";
-import { callLimitMessage, type ChalkWhiteboardView, type ChatUploadFile, type ClientFailure } from "@q9labsai/chalk-client";
+import type { ChalkWhiteboardView, ChatUploadFile, ClientFailure } from "@q9labsai/chalk-client";
 import React, { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useCan, useCanDrawWhiteboard, useConnection, useMedia, useOffline, useParticipants, usePresenting, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { callDiagnostics } from "../space-header/call-diagnostics";
@@ -31,7 +31,6 @@ import { useSeenConnected } from "../../internal/useSeenConnected";
 import { useMediaNotice } from "./useMediaNotice";
 import { useMicrophoneNotice } from "./useMicrophoneNotice";
 import { useBoardNotices } from "./useBoardNotices";
-import { useCallCountdown } from "./useCallCountdown";
 import { useAnnotationHelperInstall } from "../screen-annotation/use-annotation-helper-install";
 import { useHostControls } from "./useHostControls";
 import { FocusNotice, FocusOwnStatus } from "../focus/FocusOwnStatus";
@@ -55,6 +54,7 @@ import { SpaceStage, type StageScreenAnnotation } from "../stage/SpaceStage";
 import { DRAWER_EXIT_MS, useDrawerPresence } from "./useDrawerPresence";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
 import { toggleCallFullscreen } from "./call-fullscreen";
+import { useTimeLimit, type CallTimeLimit } from "../time-limit/useTimeLimit";
 import { useSpaceViewPopOut } from "../call-pop-out/useSpaceViewPopOut";
 
 // The knock notice is not needed to start a call, so it loads when the first request arrives.
@@ -84,7 +84,7 @@ export interface SpaceViewWhiteboard {
 }
 
 export interface SpaceViewProps {
-  readonly timeLimit?: { readonly message: string; readonly action?: { readonly label: string; readonly onClick: () => void } };
+  readonly timeLimit?: CallTimeLimit;
   readonly colorScheme?: "light" | "dark";
   readonly onColorSchemeChange?: (colorScheme: "light" | "dark") => void;
   readonly spaceName: string;
@@ -179,7 +179,7 @@ export function SpaceView({
   const callLink = useCallLink(participantsSlice.roster.length <= 1, live, canManageAdmission);
   const canManageRecording = useCan("manageRecording");
   const episodeDuration = useEpisodeDuration();
-  const { countdown, limitWarning, dismissLimitWarning } = useCallCountdown(connection.episode?.deadline);
+  const limit = useTimeLimit(connection.episode?.deadline, timeLimit, () => playSound("time-limit"));
   const [uncontrolledLayout, setUncontrolledLayout] = useState<"grid" | "focus">(controlledLayout ?? "focus");
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [activePanel, setActivePanel] = useState<SpacePanel | null>(initialPanel);
@@ -306,10 +306,9 @@ export function SpaceView({
     onDismissCommandError?.();
   };
   const mediaNotice = useMediaNotice(failedMediaNotice(media.local, deviceAccessSnapshot.issues), (device) => void runCommand(() => (device === "microphone" ? client.media.setMicrophoneEnabled(true) : client.media.setCameraEnabled(true)), device, "start"));
-  const limitToast: Toast[] = limitWarning ? [{ id: limitWarning.id, type: limitWarning.minutes === 1 ? "error" : "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
   const audioPlaybackToasts = blockedAudioPlaybackToasts(media.audioPlayback.blocked, () => void client.media.resumeAudioPlayback().catch(() => undefined));
   const toasts: Toast[] = [
-    ...limitToast,
+    ...limit.toasts,
     ...callToasts.toasts.filter((toast) => !(typeof displayedCommandError === "object" && displayedCommandError && toast.failureCode === displayedCommandError.code)),
     ...(whiteboard?.isOpen ? boardToasts : []),
     ...commandToasts,
@@ -320,7 +319,7 @@ export function SpaceView({
     ...audioPlaybackToasts,
   ];
   const dismissToast = (id: string) => {
-    if (id.startsWith("time-limit-")) dismissLimitWarning();
+    if (id.startsWith("time-limit-")) limit.dismiss();
     else if (id === "space-command-error") dismissCommandError();
     else if (id === "offline-notice") setDismissedOfflineNotice(offline.notice ?? null);
     else if (id === microphoneNotice.id) microphoneNotice.dismiss();
@@ -332,7 +331,7 @@ export function SpaceView({
   const microphoneTarget = mediaToggleTarget(media.local.microphone.state, connection.status === "live");
   const cameraTarget = mediaToggleTarget(media.local.camera.state, connection.status === "live");
   const folded = toasts.filter((toast) => foldedNotices.includes(toast.id));
-  const popOut = useSpaceViewPopOut({ live, colorScheme, tiles, pinnedId, generatedAvatars, onLeave: leaveCall, reactionsEnabled: feature("reactions"), handRaiseEnabled: feature("handRaise"), runCommand });
+  const popOut = useSpaceViewPopOut({ live, colorScheme, tiles, pinnedId, generatedAvatars, onLeave: leaveCall, reactionsEnabled: feature("reactions"), handRaiseEnabled: feature("handRaise"), runCommand, timeLimit: limit.popOut });
   return (
     <ParticipantVolumeProvider>
       <BoardToastContext.Provider value={showBoardToast}>
@@ -376,7 +375,8 @@ export function SpaceView({
                     },
                   },
                   duration: episodeDuration,
-                  timeLeft: countdown.seconds,
+                  timeLeft: limit.seconds,
+                  timeControl: limit.chip,
                   isRecording: recording.current?.status === "recording",
                   layout: headerLayout,
                   onLayoutChange: updateLayout,
@@ -490,6 +490,7 @@ export function SpaceView({
                   <>
                     <LiveConnectionStatus phase={connectionPhase} onRejoin={onRejoin} onLeave={leaveCall} onReportProblem={onReportProblem && !reportUnavailableReason ? onOpenReportProblem : undefined} />
                     <FocusNotice focus={selfFocus} />
+                    {limit.bar}
                     {feature("admission") && canManageAdmission && participantsSlice.admissionQueue.length > 0 && activePanel !== "participants" ? (
                       <Suspense fallback={null}>
                         <KnockNotice hiddenIds={hiddenKnocks} onReview={() => setActivePanel(feature("participants") ? "participants" : "admission")} onHide={(ids) => setHiddenKnocks((current) => new Set([...current, ...ids]))} />
