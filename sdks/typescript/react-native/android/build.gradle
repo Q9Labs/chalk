@@ -43,6 +43,7 @@ dependencies {
   implementation(project(":cloudflare_react-native-webrtc"))
   implementation("com.cloudflare.realtimekit:webrtc-android:125.6422.07")
   testImplementation("junit:junit:4.13.2")
+  testImplementation("org.mockito:mockito-core:5.25.0")
 }
 
 def compatibilityClasses = layout.buildDirectory.dir("compatibility/classes")
