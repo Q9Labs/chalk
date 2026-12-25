@@ -190,9 +190,9 @@ export_database_url() {
       echo "CHALK_GATE_POSTGRES_MIGRATION_TARGET must be a numeric Goose version" >&2
       exit 2
     fi
-    (cd "${repository_root}/apps/api" && go tool goose -dir db/migrations postgres "${database_url}" up-to "${CHALK_GATE_POSTGRES_MIGRATION_TARGET}")
+    "${repository_root}/apps/api/scripts/goose.sh" -dir db/migrations postgres "${database_url}" up-to "${CHALK_GATE_POSTGRES_MIGRATION_TARGET}"
   else
-    (cd "${repository_root}/apps/api" && go tool goose -dir db/migrations postgres "${database_url}" up)
+    "${repository_root}/apps/api/scripts/goose.sh" -dir db/migrations postgres "${database_url}" up
   fi
 
   export CHALK_API_ENV=local
