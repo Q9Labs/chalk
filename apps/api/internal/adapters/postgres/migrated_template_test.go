@@ -2,8 +2,6 @@ package postgres_test
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -24,17 +22,6 @@ var template struct {
 	name string
 	drop func() error
 	err  error
-}
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if template.drop != nil {
-		if err := template.drop(); err != nil {
-			fmt.Fprintln(os.Stderr, "drop the template database:", err)
-			code = max(code, 1)
-		}
-	}
-	os.Exit(code)
 }
 
 // migratedTemplate returns the quoted name of the template, which the first caller creates.
