@@ -24,6 +24,22 @@ func (s Service) WithJobWake(wake JobWake) Service {
 	return s
 }
 
+func (s Service) Claim(ctx context.Context, input ClaimInput) (Job, error) {
+	if !claimableKind(input) {
+		return Job{}, ErrInvalidJobID
+	}
+	if input.ClaimRequestID.IsZero() {
+		return Job{}, ErrInvalidLease
+	}
+	if input.LeaseFor <= 0 || input.LeaseToken == "" || input.Owner == "" {
+		return Job{}, ErrInvalidLease
+	}
+	if s.jobWake != nil {
+		return s.claimWhenDue(ctx, input)
+	}
+	return s.repository.Claim(ctx, input)
+}
+
 // claimWhenDue asks for the job only when one is due, because an empty claim is a transaction of its own. It subscribes
 // before it looks, so a job that commits between the look and the wait still wakes it. A due job this worker may not
 // take, such as another node's capture, ends the wait: only time or that job decides when the worker may have it.
