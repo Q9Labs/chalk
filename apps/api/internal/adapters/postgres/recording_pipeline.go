@@ -482,13 +482,6 @@ func (r RecordingPipelineRepository) Claim(ctx context.Context, input recordingp
 	if input.ClaimRequestID.IsZero() || input.LeaseFor <= 0 || input.LeaseToken == "" || input.Owner == "" {
 		return recordingpipeline.Job{}, recordingpipeline.ErrInvalidLease
 	}
-	if r.queries != nil {
-		if replay, err := getClaimReplay(ctx, r.queries, input); err == nil {
-			return replay, nil
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return recordingpipeline.Job{}, err
-		}
-	}
 	if r.transactor == nil {
 		return recordingpipeline.Job{}, errors.New("recording claim transaction is unavailable")
 	}
