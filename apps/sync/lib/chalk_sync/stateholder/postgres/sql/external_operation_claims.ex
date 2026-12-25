@@ -10,6 +10,31 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.ExternalOperationClaims do
 
   def lease_seconds, do: @lease_seconds
 
+  @doc """
+  How long a known failure of the given attempt waits.
+
+  For half a minute the waits are at most 3 seconds, so an operation runs soon after an API restart.
+  Then they double up to the claim lease, so that 100 attempts still last about 86 minutes.
+  """
+  def retry_seconds(attempt_count) when attempt_count in 1..11, do: min(attempt_count, 3)
+
+  def retry_seconds(attempt_count) when attempt_count >= 12,
+    do: min(3 * Integer.pow(2, attempt_count - 11), @lease_seconds)
+
+  # Each claim below the 100th raises attempt_count, so the count proves that no other node has
+  # claimed the operation since. This only ever brings the next attempt closer.
+  def retry_operation_soon do
+    """
+    update sync_external_operations
+    set next_attempt_at = now() + make_interval(secs => $6)
+    where tenant_id = $1 and space_id = $2 and episode_id = $3
+      and external_operation_id = $4
+      and status = 'pending'
+      and attempt_count = $5
+      and next_attempt_at > now() + make_interval(secs => $6)
+    """
+  end
+
   def read_operation do
     """
     select #{ExternalOperationColumns.columns()}

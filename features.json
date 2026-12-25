@@ -943,6 +943,7 @@
         "apps/sync/test/chalk_sync/external_operation_claim_postgres_test.exs",
         "apps/sync/test/chalk_sync/work_wake_cadence_test.exs",
         "apps/sync/test/chalk_sync/work_wake_test.exs",
+        "apps/sync/test/chalk_sync/external_operation_retry_postgres_test.exs",
         "apps/sync/test/chalk_sync/external_operations_findings_test.exs",
         "apps/sync/test/chalk_sync/legacy_entry_postgres_test.exs",
         "apps/sync/test/chalk_sync/rolling_entry_postgres_test.exs",

@@ -6,6 +6,7 @@ defmodule ChalkSync.Stateholder.Postgres.Operations do
   require Logger
   alias ChalkSync.Database
   alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.Stateholder.ExternalOperation
   alias ChalkSync.Stateholder.Identity
   alias ChalkSync.Stateholder.Operation
   alias ChalkSync.Stateholder.OperationDecision
@@ -84,16 +85,22 @@ defmodule ChalkSync.Stateholder.Postgres.Operations do
   def claim_provider_operations(limit) when is_integer(limit) and limit in 1..64,
     do: claim_operation_rows(&ExternalOperationClaims.claim_provider_operations(&1, limit))
 
-  defp claim_operation_rows(claim) do
-    Database.guard(fn -> run_claim(claim) end, {:retryable, :dependency_unavailable})
+  defp claim_operation_rows(claim), do: run_guarded(claim)
+
+  def retry_operation_soon(%EpisodeKey{} = episode, %ExternalOperation{} = operation) do
+    run_guarded(&ExternalOperationClaims.retry_operation_soon(&1, episode, operation))
   end
 
-  defp run_claim(claim) do
+  defp run_guarded(change) do
+    Database.guard(fn -> run_background(change) end, {:retryable, :dependency_unavailable})
+  end
+
+  defp run_background(change) do
     case Postgrex.transaction(Database.connection_for(:background), fn connection ->
            Transaction.configure(connection)
-           claim.(connection)
+           change.(connection)
          end) do
-      {:ok, rows} -> {:ok, rows}
+      {:ok, result} -> {:ok, result}
       {:error, _reason} -> {:retryable, :dependency_unavailable}
     end
   end
