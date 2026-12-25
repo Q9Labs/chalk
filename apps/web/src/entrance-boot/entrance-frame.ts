@@ -12,7 +12,7 @@ export const ENTRANCE_STACKED_QUERY = "(max-width: 1023px)";
 export const ENTRANCE_TOUCHED = "data-touched";
 const NAME_FIELD_ID = "join-display-name";
 
-export const nameFieldIn = (root: ParentNode): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`#${NAME_FIELD_ID}`);
+export const nameFieldIn = (root: Pick<Document, "querySelector">): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`#${NAME_FIELD_ID}`);
 
 export type FrameName = { readonly name: string; readonly focused: boolean; readonly selection: readonly [number, number] };
 

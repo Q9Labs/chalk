@@ -1,4 +1,4 @@
-import postcss, { type Container, type Root } from "postcss";
+import postcss, { type AtRule, type Container, type Root } from "postcss";
 
 /** Whether a selector could reach something in the page. States such as `:hover` count as reachable, and so does any selector the parser does not know. */
 function couldMatch(page: Document, selector: string): boolean {
@@ -13,9 +13,8 @@ function couldMatch(page: Document, selector: string): boolean {
 export function frameCss(css: string, pages: readonly Document[]): string {
   const root = postcss.parse(css);
   root.walkComments((comment) => void comment.remove());
-  // The frame holds still. An animation would keep the browser drawing while it should be loading the app.
-  root.walkAtRules(/keyframes$/, (rule) => void rule.remove());
   root.walkRules((rule) => {
+    if (rule.parent?.type === "atrule" && /keyframes$/.test((rule.parent as AtRule).name)) return;
     rule.selectors = rule.selectors.filter((selector) => pages.some((page) => couldMatch(page, selector)));
     if (!rule.selector) rule.remove();
   });
@@ -23,7 +22,7 @@ export function frameCss(css: string, pages: readonly Document[]): string {
   return root.toString();
 }
 
-/** Drops the variables that neither the styles nor the markup's own style attributes refer to, until none is left: a variable is often used only by another one. */
+/** Drops the variables, animations and typed properties that neither the styles nor the markup's own style attributes refer to, until none is left: a variable is often used only by another one. */
 function dropUnused(root: Root, markup: string): void {
   for (let before = -1; before !== root.toString().length; ) {
     before = root.toString().length;
@@ -34,6 +33,9 @@ function dropUnused(root: Root, markup: string): void {
     });
     root.walkAtRules("property", (rule) => {
       if (!used.has(rule.params)) rule.remove();
+    });
+    root.walkAtRules(/keyframes$/, (rule) => {
+      if (!new RegExp(`animation(?:-name)?:[^;}]*\\b${rule.params}\\b`).test(text)) rule.remove();
     });
     root.walk((node) => {
       if ("nodes" in node && isEmpty(node as Container)) node.remove();

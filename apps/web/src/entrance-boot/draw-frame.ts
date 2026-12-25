@@ -36,11 +36,11 @@ function drawFrame(before: Element): void {
   if (!(template instanceof HTMLTemplateElement)) return;
   const frame = document.createElement("div");
   frame.id = ENTRANCE_FRAME_ID;
-  frame.append(template.content.cloneNode(true));
+  frame.appendChild(template.content.cloneNode(true));
   const theme = document.documentElement.getAttribute("data-chalk-theme") ?? "dark";
   for (const themed of frame.querySelectorAll("[data-chalk-theme]")) themed.setAttribute("data-chalk-theme", theme);
   if (!("setSinkId" in HTMLMediaElement.prototype)) frame.querySelector('[aria-label^="Speaker:"]')?.parentElement?.remove();
-  before.before(frame);
+  before.parentNode?.insertBefore(frame, before);
   const field = nameFieldIn(frame);
   if (field) fillName(frame, field);
   // The hint can be missing for a person who is signed in. The app sends them on; take the guest entrance away already.
