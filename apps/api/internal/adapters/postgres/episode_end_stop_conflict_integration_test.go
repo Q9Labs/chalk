@@ -102,8 +102,8 @@ func TestOtherStopDoesNotTakeOverManualStop(t *testing.T) {
 
 type nestedTransactor struct{ pgx.Tx }
 
-func (t nestedTransactor) BeginTx(ctx context.Context, _ pgx.TxOptions) (pgx.Tx, error) {
-	return t.Begin(ctx)
+func (t nestedTransactor) BeginTx(ctx context.Context, options pgx.TxOptions) (pgx.Tx, error) {
+	return postgres.BeginSavepoint(ctx, t.Tx, options)
 }
 
 // A failed empty-Episode end used to exclude its Episode from every later
