@@ -45,7 +45,7 @@ test("an infrastructure workspace path is classified on both pull requests and t
 });
 
 test("an edit to the production alert query runs the API gate, because an API test runs that query", () => {
-  for (const event of ["pull_request", "merge_group"]) assert.equal(jobs(["infrastructure/observability/production-alerts/state.sql"], event).api, true);
+  for (const event of ["pull_request", "merge_group"]) assert.ok(["state.sql", "recording-stalled.sql"].every((name) => jobs([`infrastructure/observability/production-alerts/${name}`], event).api));
 });
 
 test("the feature map is read only by the always-on feature-map lane, so editing it selects no more than that on every event", () => {

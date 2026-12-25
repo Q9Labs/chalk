@@ -29,6 +29,12 @@ job_demand as (
           or state = 'leased'
           or available_at <= sqlc.arg(observed_at)::timestamptz
       )
+      -- Past its reservation a capture that waits for a retry can only be finished, so it asks for no node before the stop.
+      and (kind <> 'capture' or state = 'leased' or exists (
+          select 1 from recording_pipelines pipeline
+          join recording_reservations reservation on reservation.id = pipeline.reservation_id
+          where pipeline.recording_id = recording_jobs.recording_id
+            and (pipeline.stop_requested_at is not null or reservation.ends_at > sqlc.arg(observed_at)::timestamptz)))
       and not (kind = 'capture' and recording_id in (select held.recording_id from held))
 ),
 preparation_demand as (

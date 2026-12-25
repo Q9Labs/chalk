@@ -14,7 +14,11 @@ func formatMessage(item *snapshot) {
 	if item.Rule == ruleSyncReadiness || item.Rule == ruleSFUReadiness || item.Rule == ruleRuntimeHealth || (item.Rule == ruleCertificateExpiry && item.Value > 0) {
 		item.Summary += " Latest readiness reason: " + item.Reason + "."
 	}
-	if item.Tenant != "" {
+	if item.Rule == ruleRecordingStalled {
+		if item.Tenant != "" {
+			item.Summary += " Recording: " + item.Tenant + "."
+		}
+	} else if item.Tenant != "" {
 		item.TenantName = safeTenantName(item.TenantName)
 		item.Summary = "Tenant: " + item.TenantName + ". " + item.Summary
 	}

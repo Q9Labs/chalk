@@ -40,6 +40,20 @@ func logRecoveredRecordingJob(ctx context.Context, job recordingpipeline.Job) {
 	}
 }
 
+// logSlowCaptureRetry tells operators that a running class is not being recorded: its capture used up its attempts in a row
+// without media and now tries once every few minutes.
+func logSlowCaptureRetry(ctx context.Context, job recordingpipeline.Job, slow bool) {
+	if !slow {
+		return
+	}
+	slog.WarnContext(ctx, "recording capture stores no media and retries slowly",
+		"event", "recording.capture_retries_slowly",
+		"tenant_id", job.TenantID.String(), "episode_id", job.EpisodeID.String(),
+		"recording_id", job.RecordingID.String(), "job_id", job.ID.String(),
+		"attempt_count", job.AttemptCount, "attempt_limit", job.AttemptLimit,
+		"fencing_generation", job.FencingGeneration, "available_at", job.AvailableAt)
+}
+
 func logExpiredRecordingReservation(ctx context.Context, reservation recordingpipeline.Reservation) {
 	slog.InfoContext(ctx, "recording reservation expiry committed",
 		"event", "recording.reservation_expired",

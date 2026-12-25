@@ -18,6 +18,11 @@ go run ./cmd/recording-recover \
   --reason 'Completion fault repaired'
 ```
 
+It also accepts a stopped Capture that ended before any completion attempt, as
+long as it stored media. Earlier releases ended a Capture on its tenth attempt,
+also in the middle of a class, and left its pieces behind. Such a Capture gets
+the three automatic completion attempts, and the Recording ends as `partial`.
+
 Use a fresh UUID for the first request. To replay after an uncertain response,
 keep the UUID, operator and reason unchanged: the replay succeeds without new
 work. A different request for the same Recording is refused, even if the first
@@ -26,8 +31,8 @@ budget.
 
 Recovery refuses an expired source, a missing object or a failed storage
 inspection. Every bundle must still exist at its recorded size and checksum.
-The source deadline is the stop-request time plus the Episode's Recording
-retention, and recovery never renews it. Raise `--timeout` for a long Recording
+The source deadline is the earlier of the stop request and the Capture's failure,
+plus the Episode's Recording retention, and recovery never renews it. Raise `--timeout` for a long Recording
 over a slow link.
 
 Success means the attempt is queued, not that completion worked. Follow the job
