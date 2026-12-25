@@ -11,49 +11,58 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
   alias ChalkSync.Telemetry
   alias ChalkSync.Transport.OutboundQueue
 
+  # Sockets at the same revision share one read. A room is usually all at one revision, and a read
+  # for each socket held the Coordinator so long in a large call that the sockets' own calls to it
+  # timed out and everyone was disconnected.
   def catch_up_live_sockets(state) do
-    {sockets, state} =
-      Enum.reduce(state.sockets, {%{}, state}, fn {socket, subscriber}, {kept, current_state} ->
-        case catch_up_live_socket(current_state, socket, subscriber) do
-          {:ok, next_subscriber, next_state} ->
-            {Map.put(kept, socket, next_subscriber), next_state}
+    {sockets, _pages} =
+      Enum.reduce(state.sockets, {%{}, %{}}, fn {socket, subscriber}, {kept, pages} ->
+        {page, pages} = catch_up_page(state, subscriber, pages)
+
+        case catch_up_live_socket(socket, subscriber, page) do
+          {:ok, next_subscriber} ->
+            {Map.put(kept, socket, next_subscriber), pages}
 
           {:error, reason} ->
             Subscribers.notify_reconnect(socket, reason, subscriber.acknowledged_revision)
             Subscribers.close_subscriber(subscriber)
-            {kept, current_state}
+            {kept, pages}
         end
       end)
 
     %{state | sockets: sockets}
   end
 
-  defp catch_up_live_socket(state, _socket, %{mode: :recovering} = subscriber) do
-    {:ok, subscriber, state}
+  defp catch_up_page(state, subscriber, pages) do
+    revision = subscriber.enqueued_revision
+
+    cond do
+      subscriber.mode == :recovering or revision >= state.target_revision or
+          not Subscribers.unsent_empty?(subscriber.queue) ->
+        {:not_needed, pages}
+
+      is_map_key(pages, revision) ->
+        {pages[revision], pages}
+
+      true ->
+        # A failed read is not kept, so it costs one socket its connection and the next reads again.
+        case Stateholder.recovery_page(state.episode, revision, state.target_revision) do
+          {:ok, _events} = page -> {page, Map.put(pages, revision, page)}
+          failed -> {failed, pages}
+        end
+    end
   end
 
-  defp catch_up_live_socket(state, socket, subscriber) do
-    with true <- subscriber.enqueued_revision < state.target_revision,
-         true <- Subscribers.unsent_empty?(subscriber.queue),
-         {:ok, [_ | _] = events} <-
-           Stateholder.recovery_page(
-             state.episode,
-             subscriber.enqueued_revision,
-             state.target_revision
-           ) do
-      case enqueue_catch_up_events(socket, subscriber, events) do
-        {:ok, next_subscriber} -> {:ok, next_subscriber, state}
-        {:error, reason} -> {:error, reason}
-      end
-    else
-      false -> {:ok, subscriber, state}
-      {:ok, []} -> {:error, :revision_gap}
-      {:error, reason} -> {:error, reason}
-      {:retryable, _reason} -> {:error, :dependency_unavailable}
-    end
-  rescue
-    ArgumentError -> {:error, :invalid_event}
-  end
+  defp catch_up_live_socket(_socket, subscriber, :not_needed), do: {:ok, subscriber}
+  defp catch_up_live_socket(_socket, _subscriber, {:ok, []}), do: {:error, :revision_gap}
+
+  defp catch_up_live_socket(socket, subscriber, {:ok, events}),
+    do: enqueue_catch_up_events(socket, subscriber, events)
+
+  defp catch_up_live_socket(_socket, _subscriber, {:error, reason}), do: {:error, reason}
+
+  defp catch_up_live_socket(_socket, _subscriber, {:retryable, _reason}),
+    do: {:error, :dependency_unavailable}
 
   defp enqueue_catch_up_events(socket, subscriber, events) do
     Enum.reduce_while(events, {:ok, subscriber}, fn event, {:ok, current} ->
@@ -65,6 +74,8 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
         {:drop, reason} -> {:halt, {:error, reason}}
       end
     end)
+  rescue
+    ArgumentError -> {:error, :invalid_event}
   end
 
   def deliver_event(state, event) do

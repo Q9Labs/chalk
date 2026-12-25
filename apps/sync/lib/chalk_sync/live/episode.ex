@@ -26,24 +26,10 @@ defmodule ChalkSync.Live.Episode do
     :presence_projection,
     :connection_qualities,
     :app_states,
-    :focus_webhooks
+    :focus_webhooks,
+    :delivered_revision
   ]
-  defstruct [
-    :episode,
-    :connections,
-    :requests,
-    :screen_leases,
-    :media_observed_items,
-    :media_pauses,
-    :media_stops,
-    :media_items,
-    :media_observation_cursor,
-    :media_projection,
-    :presence_projection,
-    :connection_qualities,
-    :app_states,
-    :focus_webhooks
-  ]
+  defstruct @enforce_keys
 
   @type t :: %__MODULE__{}
 
@@ -63,7 +49,8 @@ defmodule ChalkSync.Live.Episode do
       presence_projection: nil,
       connection_qualities: %{},
       app_states: %{},
-      focus_webhooks: %{}
+      focus_webhooks: %{},
+      delivered_revision: 0
     }
   end
 

@@ -11,16 +11,20 @@ defmodule ChalkSync.Live.Episode.Projections do
   defguard is_connection_quality(quality) when quality in @connection_qualities
 
   def presence_snapshot(state) do
-    with {:ok, items} <- presence_items(state) do
-      case reconcile_presence(state.presence_projection, items) do
-        {:ok, projection, frames} -> {:ok, %{state | presence_projection: projection}, frames}
-        {:error, reason} -> {:error, reason}
-      end
+    with {:ok, items, read_revision} <- presence_items(state),
+         {:ok, projection, frames} <-
+           reconcile_projection(:presence, state.presence_projection, items,
+             # Someone this read already misses may still be in every client's roster, because the
+             # event that takes them out is not sent yet. Shown as disconnected there, they would
+             # look like they are reconnecting, so they go out once that event has.
+             hold_departures: read_revision > state.delivered_revision
+           ) do
+      {:ok, %{state | presence_projection: projection}, frames}
     end
   end
 
   def replace_live_projections(state) do
-    with {:ok, items} <- presence_items(state),
+    with {:ok, items, _read_revision} <- presence_items(state),
          {:ok, media_projection, media_frame} <- Projection.replace(:media, state.media_items),
          {:ok, presence_projection, presence_frame} <-
            Projection.replace(:presence, items) do
@@ -34,34 +38,17 @@ defmodule ChalkSync.Live.Episode.Projections do
     end
   end
 
-  defp reconcile_presence(projection, items) do
-    ids = MapSet.new(items, & &1["participant_id"])
+  def reconcile_projection(stream, projection, items, options \\ [])
 
-    departed =
-      projection &&
-        Enum.any?(Projection.items(projection), &(not MapSet.member?(ids, &1["participant_id"])))
-
-    # Presence tombstones retain their old fields. Rotate on durable departure so
-    # initial/recovery snapshots cannot resurrect a departed seat's association.
-    if departed do
-      case Projection.replace(:presence, items) do
-        {:ok, next, frame} -> {:ok, next, [frame]}
-        error -> error
-      end
-    else
-      reconcile_projection(:presence, projection, items)
-    end
-  end
-
-  def reconcile_projection(stream, nil, items) do
+  def reconcile_projection(stream, nil, items, _options) do
     case Projection.replace(stream, items) do
       {:ok, projection, frame} -> {:ok, projection, [frame]}
       {:error, reason} -> {:error, reason}
     end
   end
 
-  def reconcile_projection(_stream, projection, items),
-    do: Projection.reconcile(projection, items)
+  def reconcile_projection(_stream, projection, items, options),
+    do: Projection.reconcile(projection, items, options)
 
   defp presence_items(state) do
     case Stateholder.participant_devices(state.episode) do
@@ -86,12 +73,15 @@ defmodule ChalkSync.Live.Episode.Projections do
            |> put_known("device_kind", seat.device_kind)
            |> put_known("connection_quality", seat_quality(state, seat))
            |> put_focus(state, seat)
-         end)}
+         end), read_revision(seats)}
 
       {:retryable, reason} ->
         {:error, reason}
     end
   end
+
+  defp read_revision([]), do: 0
+  defp read_revision([seat | _seats]), do: seat.control_revision
 
   defp put_focus(item, state, seat) do
     if seat.focus_enabled do

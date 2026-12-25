@@ -210,8 +210,10 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   def handle_info(:repair, state),
     do: state |> Delivery.repair() |> reschedule(:repair, @repair_interval_ms)
 
-  def handle_info(:repair_now, state),
-    do: state |> Delivery.repair() |> Subscribers.stop_if_empty()
+  def handle_info(:repair_now, state) do
+    forget_queued_repairs()
+    state |> Delivery.repair() |> Subscribers.stop_if_empty()
+  end
 
   def handle_info(:check_queues, state),
     do:
@@ -276,6 +278,16 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   def terminate(_reason, state) do
     # Withdraw synchronously before DOWN: Registry's automatic cleanup is asynchronous.
     Registry.unregister(ChalkSync.Episodes.Registry, EpisodeKey.authority_key(state.episode))
+  end
+
+  # One repair catches every socket up to the newest head, so it also answers the requests already
+  # waiting. Every acknowledgement can ask for one, and running each would hold a large call up.
+  defp forget_queued_repairs do
+    receive do
+      :repair_now -> forget_queued_repairs()
+    after
+      0 -> :ok
+    end
   end
 
   defp reschedule(state, message, interval_ms) do

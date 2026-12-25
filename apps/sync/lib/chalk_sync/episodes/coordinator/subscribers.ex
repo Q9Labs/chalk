@@ -13,8 +13,8 @@ defmodule ChalkSync.Episodes.Coordinator.Subscribers do
 
       {subscriber, sockets} ->
         close_subscriber(subscriber)
-        live = LiveFrames.unregister_live_socket(state.live, socket)
-        %{state | sockets: sockets, live: live}
+        state = %{state | sockets: sockets}
+        %{state | live: LiveFrames.unregister_live_socket(state, socket)}
     end
   end
 
