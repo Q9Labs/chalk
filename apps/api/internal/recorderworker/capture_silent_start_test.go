@@ -38,6 +38,7 @@ func (s *captureStarts) all() []CaptureReadyEvent {
 // A camera is on, sends nothing and is the only track. Nothing is recorded yet, so the Recording and its counted time
 // start with the first packet, whoever sends it.
 func TestARecordingOfSilentTracksStartsWithItsFirstPacket(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, alice, camera captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		starts := watchStarts(rig)
 		rig.plan(captureplan.StopStateRunning, camera)
@@ -61,6 +62,7 @@ func TestARecordingOfSilentTracksStartsWithItsFirstPacket(t *testing.T) {
 
 // The call ends before the API has confirmed the first packet. The Recording still starts with it and keeps all of it.
 func TestACallThatEndsBeforeItsFirstPacketIsConfirmedKeepsIt(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, alice, camera captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		starts := watchStarts(rig)
 		rig.plans.patient.Store(true)
@@ -87,6 +89,7 @@ func TestACallThatEndsBeforeItsFirstPacketIsConfirmedKeepsIt(t *testing.T) {
 // Once the silent camera is off, nobody has anything on, and such a Recording starts at once as it always did: only a
 // started one can be stopped by its host.
 func TestARecordingStartsWhenItsOnlySilentTrackLeaves(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, _, camera captureplane.PulledCaptureTrack, _ func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		starts := watchStarts(rig)
 		rig.plan(captureplan.StopStateRunning, camera)
@@ -103,6 +106,7 @@ func TestARecordingStartsWhenItsOnlySilentTrackLeaves(t *testing.T) {
 }
 
 func TestACaptureOfOnlySilentTracksStopsWithoutARecording(t *testing.T) {
+	t.Parallel()
 	silentTrackCall(t, "bob-camera", func(t *testing.T, rig *tapTimingRig, _, camera captureplane.PulledCaptureTrack, _ func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
 		starts := watchStarts(rig)
 		rig.plan(captureplan.StopStateRunning, camera)
@@ -118,6 +122,7 @@ func TestACaptureOfOnlySilentTracksStopsWithoutARecording(t *testing.T) {
 // A camera can stay silent for a whole class. The worker asks about the plan quickly only while the first media is
 // expected, and at the usual pace after that.
 func TestTheWorkerAsksAtTheUsualPaceWhileEveryTrackStaysSilent(t *testing.T) {
+	t.Parallel()
 	camera := tapTimingTrack(t, "0", "bob-camera")
 	rig := startTapTimingRig(t, CaptureAttemptConfig{InitialPlanWait: 100 * time.Millisecond, SilentTrackWait: silentTrackWait})
 	rig.plans.patient.Store(true)

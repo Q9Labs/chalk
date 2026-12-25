@@ -149,6 +149,7 @@ func (c heldCapture) wantUnbroken(t *testing.T, packets int) {
 }
 
 func TestACaptureKeepsRecordingWhileItsPiecesCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	capture := startHeldCapture(t)
 	capture.storage.away.Store(true)
 	time.Sleep(5 * time.Second) // longer than the first lease, and more than one piece
@@ -167,6 +168,7 @@ func TestACaptureKeepsRecordingWhileItsPiecesCannotBeSaved(t *testing.T) {
 }
 
 func TestAStopIsTakenWhilePiecesCannotBeSaved(t *testing.T) {
+	t.Parallel()
 	capture := startHeldCapture(t)
 	capture.storage.away.Store(true)
 	time.Sleep(3 * time.Second)
@@ -185,6 +187,7 @@ func TestAStopIsTakenWhilePiecesCannotBeSaved(t *testing.T) {
 }
 
 func TestMediaIsKeptWhileTheAPICannotConfirmThePlan(t *testing.T) {
+	t.Parallel()
 	capture := startHeldCapture(t)
 	capture.plans.away.Store(true)
 	time.Sleep(4 * time.Second)

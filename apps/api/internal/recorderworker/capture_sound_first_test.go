@@ -13,6 +13,7 @@ import (
 // An outage that the worker has no room for costs pictures and no sound, and one that it has room for costs nothing,
 // also when the next one follows at once. Either way sound and pictures are in step afterwards.
 func TestAnOutageCostsPicturesAndNoSound(t *testing.T) {
+	t.Parallel()
 	for name, outage := range map[string]struct {
 		away  time.Duration
 		times int

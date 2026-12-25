@@ -109,6 +109,7 @@ func (r *tapTimingRig) checkSettled(packets []tapTimingPacket, sends *tapTimingP
 // The network holds everything Bob sends in his first two seconds, so his first
 // packets arrive late and every later one on time.
 func TestTrackWhoseFirstPacketsComeLateIsMovedBack(t *testing.T) {
+	t.Parallel()
 	trackAheadCall(t, func(bob []*tapTimingPublication) {
 		time.Sleep(500 * time.Millisecond)
 		for _, send := range bob {
@@ -120,6 +121,7 @@ func TestTrackWhoseFirstPacketsComeLateIsMovedBack(t *testing.T) {
 
 // Bob's RTP clocks jump two seconds ahead by themselves.
 func TestTrackWhoseSenderClockJumpsAheadIsMovedBack(t *testing.T) {
+	t.Parallel()
 	trackAheadCall(t, func(bob []*tapTimingPublication) {
 		for _, send := range bob {
 			send.start()
@@ -136,6 +138,7 @@ func TestTrackWhoseSenderClockJumpsAheadIsMovedBack(t *testing.T) {
 // A queue on Bob's uplink delays him by 1.5 seconds for ten seconds. To the
 // recorder that looks like a clock that stood still, until the queue drains.
 func TestTrackDelayedByAnUplinkQueueIsMovedBack(t *testing.T) {
+	t.Parallel()
 	trackAheadCall(t, func(bob []*tapTimingPublication) {
 		for _, send := range bob {
 			send.delay = func(at time.Duration) time.Duration {

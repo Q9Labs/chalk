@@ -39,6 +39,7 @@ func outageAttempt(plans *outagePlans, leaseFor time.Duration) *PionCaptureAttem
 }
 
 func TestThePlanQuestionWaitsOutAnAPIRestartOnTheRenewedLease(t *testing.T) {
+	t.Parallel()
 	plans := &outagePlans{down: 2, err: TransportError{Err: errors.New("connection refused")}}
 	attempt := outageAttempt(plans, time.Minute)
 	go func() {
@@ -242,6 +243,7 @@ func TestReadinessStopsTheWorkerOnARejectedRefresh(t *testing.T) {
 }
 
 func TestPlanPollingWaitsOutAnAPIRestart(t *testing.T) {
+	t.Parallel()
 	plans := &outagePlans{down: 2, err: TransportError{Err: errors.New("connection refused")}}
 	ctx, cancel := context.WithCancel(context.Background())
 	events := make(chan capturePlanEvent)
@@ -259,6 +261,7 @@ func TestPlanPollingWaitsOutAnAPIRestart(t *testing.T) {
 }
 
 func TestAFaultThatOutlastsTheOutageLimitEndsTheWait(t *testing.T) {
+	t.Parallel()
 	attempt := outageAttempt(&outagePlans{}, time.Hour) // the heartbeat still reaches the API, so only this request is failing
 	clock := time.Now()
 	attempt.config.Now = func() time.Time { clock = clock.Add(outageLimit / 2); return clock }
