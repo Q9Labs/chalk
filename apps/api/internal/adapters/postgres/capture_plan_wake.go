@@ -9,13 +9,19 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 // CapturePlanWakeChannel carries an Episode or Recording ID after a commit changes a row a capture plan is built
 // from. The triggers that send it live in migration 20261209130000.
 const CapturePlanWakeChannel = "chalk_capture_plan"
+
+// recordingJobWakeChannel carries a job's kind after a commit writes a pending recording job. Its trigger lives in
+// migration 20261225060000.
+const recordingJobWakeChannel = "chalk_recording_job"
 
 const (
 	pgBouncerPort            = 6432
@@ -28,6 +34,7 @@ const (
 
 // CapturePlanWake holds one LISTEN connection per API process and fans each notification out to the plan waits of
 // that Episode or Recording, so concurrent waits never open connections of their own. It implements captureplan.Wake.
+// The same connection carries pending recording jobs to the claims waiting for one, as recordingpipeline.JobWake.
 //
 // LISTEN needs a session, and a transaction pooler such as PgBouncer hands the session to other clients between
 // statements. The wake therefore dials Postgres directly: the pool's own settings, with PlanetScale's PgBouncer port
@@ -71,15 +78,29 @@ func directConnConfig(pooled *pgx.ConnConfig) *pgx.ConnConfig {
 	return direct
 }
 
-func (w *CapturePlanWake) Subscribe(keys ...utilities.ID) (<-chan struct{}, func()) {
+func (w *CapturePlanWake) Subscribe(ids ...utilities.ID) (<-chan struct{}, func()) {
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		keys = append(keys, id.String())
+	}
+	return w.subscribe(keys...)
+}
+
+func (w *CapturePlanWake) SubscribeJobs(kind recordingpipeline.JobKind) (<-chan struct{}, func()) {
+	return w.subscribe(recordingJobWakeKey(string(kind)))
+}
+
+func recordingJobWakeKey(kind string) string { return recordingJobWakeChannel + ":" + kind }
+
+func (w *CapturePlanWake) subscribe(keys ...string) (<-chan struct{}, func()) {
 	signal := make(chan struct{}, 1)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, key := range keys {
-		waiters := w.subscribers[key.String()]
+		waiters := w.subscribers[key]
 		if waiters == nil {
 			waiters = map[chan struct{}]struct{}{}
-			w.subscribers[key.String()] = waiters
+			w.subscribers[key] = waiters
 		}
 		waiters[signal] = struct{}{}
 	}
@@ -87,9 +108,9 @@ func (w *CapturePlanWake) Subscribe(keys ...utilities.ID) (<-chan struct{}, func
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		for _, key := range keys {
-			delete(w.subscribers[key.String()], signal)
-			if len(w.subscribers[key.String()]) == 0 {
-				delete(w.subscribers, key.String())
+			delete(w.subscribers[key], signal)
+			if len(w.subscribers[key]) == 0 {
+				delete(w.subscribers, key)
 			}
 		}
 	}
@@ -139,8 +160,10 @@ func (w *CapturePlanWake) listen(ctx context.Context) (listened bool, err error)
 		defer cancel()
 		_ = conn.Close(closeCtx)
 	}()
-	if _, err := conn.Exec(ctx, "listen "+CapturePlanWakeChannel); err != nil {
-		return false, fmt.Errorf("listen: %w", err)
+	for _, channel := range []string{recordingJobWakeChannel, CapturePlanWakeChannel} {
+		if _, err := conn.Exec(ctx, "listen "+channel); err != nil {
+			return false, fmt.Errorf("listen: %w", err)
+		}
 	}
 	if err := w.probe(ctx, conn); err != nil {
 		return false, err
@@ -153,7 +176,7 @@ func (w *CapturePlanWake) listen(ctx context.Context) (listened bool, err error)
 		if err != nil {
 			return true, fmt.Errorf("wait for notification: %w", err)
 		}
-		w.deliver(notification.Payload)
+		w.deliver(notification)
 	}
 }
 
@@ -178,11 +201,15 @@ func (w *CapturePlanWake) probe(ctx context.Context, conn *pgx.Conn) error {
 		if notification.Payload == id.String() {
 			return nil
 		}
-		w.deliver(notification.Payload)
+		w.deliver(notification)
 	}
 }
 
-func (w *CapturePlanWake) deliver(key string) {
+func (w *CapturePlanWake) deliver(notification *pgconn.Notification) {
+	key := notification.Payload
+	if notification.Channel == recordingJobWakeChannel {
+		key = recordingJobWakeKey(key)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for waiter := range w.subscribers[key] {

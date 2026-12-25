@@ -2736,6 +2736,31 @@ func (q *Queries) LockRecordingJobClaimRequest(ctx context.Context, claimRequest
 	return err
 }
 
+const recordingClaimIsDue = `-- name: RecordingClaimIsDue :one
+select (exists (
+    select 1 from recording_jobs job
+    where job.kind = $1 and job.state = 'pending'
+      and job.available_at <= now() + make_interval(secs => $2::double precision)
+) or exists (
+    select 1 from recording_job_attempt_authorities authority where authority.claim_request_id = $3
+))::boolean as due
+`
+
+type RecordingClaimIsDueParams struct {
+	Kind           string      `json:"kind"`
+	WithinSeconds  float64     `json:"within_seconds"`
+	ClaimRequestID pgtype.UUID `json:"claim_request_id"`
+}
+
+// False means that no claim of this kind can return a job in the next within_seconds unless a job is written: none is
+// pending and available by then, and this request was not answered with one before.
+func (q *Queries) RecordingClaimIsDue(ctx context.Context, arg RecordingClaimIsDueParams) (bool, error) {
+	row := q.db.QueryRow(ctx, recordingClaimIsDue, arg.Kind, arg.WithinSeconds, arg.ClaimRequestID)
+	var due bool
+	err := row.Scan(&due)
+	return due, err
+}
+
 const recoverExpiredRecordingJobs = `-- name: RecoverExpiredRecordingJobs :many
 with completed_captures as materialized (
     -- Capture completion is durable even if the worker lost its stopped callback.

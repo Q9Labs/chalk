@@ -54,6 +54,9 @@ func (w *apiWiring) wireRecordingAuthorities() error {
 
 func (w *apiWiring) wireRecordingServices() {
 	w.recordingPipelineService = recordingpipeline.NewService(w.recordingPipelineRepository).WithCaptureEligibility(postgres.NewEpisodeBindings(w.pool).WithOwnCapture(w.ownCapture))
+	if w.capturePlanWake != nil {
+		w.recordingPipelineService = w.recordingPipelineService.WithJobWake(w.capturePlanWake)
+	}
 	if w.cfg.Capabilities.Recording {
 		recordingPreparations := postgres.NewRecordingPreparationRepository(w.pool).WithAdmissionLimits(w.cfg.RecordingAdmission).WithOwnCapture(w.ownCapture)
 		w.options.RecordingEntrance = recordingPreparations

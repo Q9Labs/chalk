@@ -433,6 +433,8 @@ type Repository interface {
 	RequestExport(ctx context.Context, input ExportInput, renderJobID utilities.ID) (Job, error)
 	RequestStop(ctx context.Context, tenantID, episodeID, recordingID, operationID utilities.ID) (Pipeline, error)
 	Claim(ctx context.Context, input ClaimInput) (Job, error)
+	// ClaimDue reports whether Claim could return a job within the given time without a new write to recording jobs.
+	ClaimDue(ctx context.Context, input ClaimInput, within time.Duration) (bool, error)
 	Heartbeat(ctx context.Context, input LeaseInput) (Job, error)
 	Complete(ctx context.Context, input LeaseInput) (Job, error)
 	CompleteCapture(ctx context.Context, input LeaseInput, renderJobID utilities.ID) (Job, error)

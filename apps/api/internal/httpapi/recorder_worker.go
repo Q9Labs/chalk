@@ -134,6 +134,10 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+			// A worker that drains hangs up on the claim it is waiting on.
+			if request.Context().Err() != nil {
+				return
+			}
 			writeRecorderWorkerError(w, err)
 			return
 		}

@@ -168,6 +168,12 @@ func capturePlanWakeFixture(t *testing.T) (*pgxpool.Pool, *postgres.CapturePlanW
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	return pool, runCapturePlanWake(t, pool), capturePlanWakeKeys{episode: episode, recording: fixture.recordingID}
+}
+
+// runCapturePlanWake returns a wake that listens until the test ends.
+func runCapturePlanWake(t *testing.T, pool *pgxpool.Pool) *postgres.CapturePlanWake {
+	t.Helper()
 	wake := postgres.NewCapturePlanWake(pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
@@ -180,7 +186,7 @@ func capturePlanWakeFixture(t *testing.T) (*pgxpool.Pool, *postgres.CapturePlanW
 		<-stopped
 	})
 	waitForCapturePlanWake(t, wake, 5*time.Second)
-	return pool, wake, capturePlanWakeKeys{episode: episode, recording: fixture.recordingID}
+	return wake
 }
 
 func waitForCapturePlanWake(t *testing.T, wake *postgres.CapturePlanWake, limit time.Duration) {
