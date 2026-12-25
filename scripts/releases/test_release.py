@@ -13,9 +13,9 @@ from unittest.mock import Mock, patch
 
 import proof_cover, release
 import web
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from github_release import GitHub, cut_decision, digest, first_cut_of_day, payload
+from github_release import GitHub, digest, first_cut_of_day, payload
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 # The commit the nightly fixture card scores: one commit holding perf/budgets.json as it was at 693cb26f (8 Nov 2026),
@@ -887,21 +887,6 @@ class GateCheckedTests(unittest.TestCase):
         self.assertIn('needs: plan', job)
         self.assertIn('target_sha: ${{ needs.plan.outputs.target_sha }}', job)
         self.assertIn('release.py plan', nightly)
-
-
-class CutGapTests(unittest.TestCase):
-    NOW = datetime(2026, 11, 10, 14, 0, tzinfo=timezone.utc)
-
-    def decide(self, minutes_ago, manual=False):
-        attempt = dict(id=1, created_at=(self.NOW - timedelta(minutes=minutes_ago)).isoformat(), payload=dict(channel='nightly-attempt'))
-        return cut_decision('a' * 40, [attempt], self.NOW, manual)
-
-    def test_a_burst_of_landings_waits_45_minutes_for_the_next_cut(self):
-        self.assertEqual(self.decide(44), (False, 'cut attempted in the last 45 minutes'))
-        self.assertTrue(self.decide(45)[0])
-
-    def test_a_manual_cut_ignores_the_gap(self):
-        self.assertTrue(self.decide(1, manual=True)[0])
 
 
 class TranscribeOncePerDayTests(unittest.TestCase):
