@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A media connection that is replaced while it is still being set up no longer leaves the call without sound and picture for up to 36 seconds. The fix comes with the client SDK.
+- The phone's media client hears Sync's notices, as the browser's does. When somebody leaves, or turns a microphone or camera on or off, the phone follows at once instead of at its next regular check, up to 15 seconds later. It also asks again for a picture or sound that stopped arriving, and sends its own microphone or camera again when the call has lost it.
 
 ## 6.6.5
 
