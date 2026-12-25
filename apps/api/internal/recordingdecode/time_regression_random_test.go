@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -95,6 +96,9 @@ func (randomTrackRunner) Run(_ context.Context, _ string, args ...string) ([]byt
 }
 
 func TestNoStoredTimesRefuseARecording(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the decoder syncs its files and folders before it publishes them, which Windows refuses, and it runs only on Linux recorders")
+	}
 	for _, codec := range []string{"opus", "h264", "vp8"} {
 		t.Run(codec, func(t *testing.T) {
 			t.Parallel()
