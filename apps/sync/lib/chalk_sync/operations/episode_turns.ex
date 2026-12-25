@@ -7,6 +7,7 @@ defmodule ChalkSync.Operations.EpisodeTurns do
 
   An Episode works as usual until its turn. Then its sockets close together, those of its board too. A command whose answer
   finds no socket any more still runs, and the client sends it again to the next Sync, which knows it by its ID.
+  An Episode somebody has joined at the next Sync does not wait for its turn (see `ChalkSync.Operations.Handover`).
 
   This happens only when Sync is asked to stop. One that is killed takes everybody with it at once.
   """

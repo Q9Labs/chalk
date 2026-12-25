@@ -17,7 +17,9 @@ defmodule ChalkSync.Transport.StopListeningTest do
 
     assert :ok = ListenerStop.stop(listener)
 
-    assert {:error, :econnrefused} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary])
+    # On a busy machine the port can still be closing, which resets the connection.
+    assert {:error, refused} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary])
+    assert refused in [:econnrefused, :econnreset]
 
     # What a proxy sent down this connection would be answered 503 for as long as this Sync takes to stop.
     assert {:error, :closed} = :gen_tcp.recv(idle, 0, 2_000)

@@ -15,6 +15,7 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
   alias ChalkSync.Database
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.Fanout.Collaboration.PostgresNotifications, as: CollaborationNotifications
+  alias ChalkSync.Operations.Handover
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.Postgres.SQL.Control, as: ControlSQL
   alias ChalkSync.Telemetry
@@ -23,6 +24,7 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
   @channel ControlSQL.head_channel()
   # Raised by an API migration, so this module is the only Sync reader of the name.
   @publication_channel "chalk_media_publications"
+  @handover_channel Handover.Notice.channel()
   @collaboration_channels [
     CollaborationNotifications.head_channel(),
     CollaborationNotifications.transient_channel()
@@ -50,6 +52,8 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
     listen_ref = Database.listen(notifications, @channel)
     publication_ref = Database.listen(notifications, @publication_channel)
 
+    handover_ref = Database.listen(notifications, @handover_channel)
+
     collaboration_refs =
       Map.new(@collaboration_channels, fn channel ->
         {Database.listen(notifications, channel), channel}
@@ -60,6 +64,7 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
        notifications: notifications,
        listen_ref: listen_ref,
        publication_ref: publication_ref,
+       handover_ref: handover_ref,
        collaboration_refs: collaboration_refs,
        received_count: 0,
        malformed_count: 0,
@@ -138,6 +143,18 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
         Logger.warning("discarded malformed space-action notification")
         {:noreply, %{state | malformed_count: state.malformed_count + 1}}
     end
+  end
+
+  def handle_info(
+        {:notification, notifications, handover_ref, @handover_channel, payload},
+        %{notifications: notifications, handover_ref: handover_ref} = state
+      ) do
+    case parse_publication_payload(payload) do
+      {:ok, episode} -> Handover.heard(episode)
+      :error -> Handover.heard(payload)
+    end
+
+    {:noreply, state}
   end
 
   defp parse_payload(payload) do

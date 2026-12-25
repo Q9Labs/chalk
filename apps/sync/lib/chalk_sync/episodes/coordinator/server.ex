@@ -10,7 +10,9 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   alias ChalkSync.Episodes.Coordinator.SocketRecovery.Pop
   alias ChalkSync.Episodes.Coordinator.Subscribers
   alias ChalkSync.Live.Episode, as: LiveEpisode
+  alias ChalkSync.Operations.Handover.Notice
   alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.Transport.CompanionSockets
 
   @repair_interval_ms 5000
   @queue_check_interval_ms 1000
@@ -18,6 +20,7 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
 
   @impl GenServer
   def init(episode) do
+    :ok = Notice.arrived(episode)
     Process.send_after(self(), :repair, @repair_interval_ms)
     Process.send_after(self(), :check_queues, @queue_check_interval_ms)
     Process.send_after(self(), :expire_live_requests, @queue_check_interval_ms)
@@ -204,7 +207,7 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
 
   @impl GenServer
   def handle_info(:drain, state) do
-    :ok = ChalkSync.WhiteboardV1.Fanout.drain(state.episode)
+    :ok = CompanionSockets.close(state.episode)
     state |> Outbound.drain_sockets() |> Subscribers.stop_if_empty()
   end
 

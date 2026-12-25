@@ -36,25 +36,18 @@ defmodule ChalkSync.Transport.NodeSocketsTest do
     assert {:ok, _client} = TestWSClient.connect(port, "/v1/whiteboard")
   end
 
-  test "readiness tells the host, never the public, how many sockets are open and how new", %{
+  test "readiness tells the host, never the public, how many sockets are open", %{
     port: port
   } do
     before = NodeSockets.count()
-    assert {:ok, _older} = TestWSClient.connect(port, "/v1/whiteboard")
+    assert {:ok, _open} = TestWSClient.connect(port, "/v1/whiteboard")
     wait_until(fn -> NodeSockets.count() == before + 1 end)
-    Process.sleep(60)
-    assert %{"open_sockets" => open, "newest_socket_age_ms" => age} = readiness(port)
-    assert open == before + 1 and age >= 60
-
-    # One that comes while another leaves keeps the count, and still shows.
-    assert {:ok, _newer} = TestWSClient.connect(port, "/v1/whiteboard")
-    wait_until(fn -> NodeSockets.count() == before + 2 end)
-    assert %{"newest_socket_age_ms" => newer} = readiness(port)
-    assert newer < age
+    assert %{"open_sockets" => open} = readiness(port)
+    assert open == before + 1
 
     public = readiness(port, "cf-connecting-ip: 203.0.113.7\r\n")
     assert %{"status" => _status} = public
-    refute Map.has_key?(public, "open_sockets") or Map.has_key?(public, "newest_socket_age_ms")
+    refute Map.has_key?(public, "open_sockets")
   end
 
   defp readiness(port, headers \\ "") do

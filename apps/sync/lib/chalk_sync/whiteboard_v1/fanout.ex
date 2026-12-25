@@ -28,11 +28,6 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
     :ok
   end
 
-  @doc "Closes the board sockets of an Episode that leaves this node, so that they move with it."
-  def drain(%EpisodeKey{} = episode) do
-    Enum.each(:pg.get_local_members(group(episode)), &send(&1, :whiteboard_server_draining))
-  end
-
   @doc "Payload for the access channel, notified in the transaction that changes who can draw."
   def access_payload(%EpisodeKey{} = episode),
     do: Enum.join([episode.tenant_id, episode.space_id, episode.episode_id], ":")

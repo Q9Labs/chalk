@@ -265,6 +265,12 @@ defmodule ChalkSync.Episodes.Coordinator do
     :exit, _reason -> []
   end
 
+  @doc "The Episodes this node serves."
+  @spec episodes() :: [EpisodeKey.t()]
+  def episodes do
+    Registry.select(ChalkSync.Episodes.Registry, [{{:_, :_, :"$1"}, [{:is_map, :"$1"}], [:"$1"]}])
+  end
+
   @doc "Closes the sockets of an Episode, after the given time."
   @spec drain(pid(), non_neg_integer()) :: :ok
   def drain(coordinator, after_ms \\ 0) do
@@ -287,6 +293,6 @@ defmodule ChalkSync.Episodes.Coordinator do
   end
 
   defp via(episode) do
-    {:via, Registry, {ChalkSync.Episodes.Registry, EpisodeKey.authority_key(episode)}}
+    {:via, Registry, {ChalkSync.Episodes.Registry, EpisodeKey.authority_key(episode), episode}}
   end
 end

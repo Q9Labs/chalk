@@ -66,8 +66,10 @@ defmodule ChalkSync.Application do
     :ok = ListenerStop.stop(@listener)
     :ok = ExternalOperationConsumer.rest()
     rested_by = System.monotonic_time(:millisecond) + @claimed_operations_limit_ms
+    :ok = ChalkSync.Operations.Handover.leave()
     :ok = ChalkSync.Operations.EpisodeTurns.run()
     _result = ChalkSync.Operations.begin_drain(3000)
+    :ok = ChalkSync.Transport.CompanionSockets.close_all()
     :ok = ExternalOperationConsumer.await_rested(rested_by)
     state
   end
