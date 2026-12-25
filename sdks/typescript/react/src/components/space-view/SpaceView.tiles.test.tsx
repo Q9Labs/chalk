@@ -57,8 +57,7 @@ function startCall(names: readonly string[] = ["me", "ada", "lin", "sam"]) {
     );
   return {
     update,
-    change: (id: string, fields: (one: Person) => Partial<Person>) =>
-      update((current) => ({ ...current, participants: { ...current.participants, roster: current.participants.roster.map((one) => (one.participantId === id ? { ...one, ...fields(one) } : one)) } })),
+    change: (id: string, fields: (one: Person) => Partial<Person>) => update((current) => ({ ...current, participants: { ...current.participants, roster: current.participants.roster.map((one) => (one.participantId === id ? { ...one, ...fields(one) } : one)) } })),
   };
 }
 
