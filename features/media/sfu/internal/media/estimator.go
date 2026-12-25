@@ -40,6 +40,10 @@ const (
 	ackedSlack   = 10_000                 // bits/s, so a near-silent transport may still grow
 
 	probeHold = 5 * time.Second // how long a probe's result stands in for acknowledged traffic
+	// thinRate and thinFor bound what counts as a thin link: an estimate under thinRate that congestion
+	// lowered within thinFor. Before the path has filled once, a low estimate only means little was sent.
+	thinRate = 1_000_000 // bits/s
+	thinFor  = 30 * time.Second
 	// probeFeedbackWait is how long a probe's verdict waits for feedback that
 	// may never come.
 	probeFeedbackWait = 500 * time.Millisecond
@@ -341,6 +345,11 @@ func (e *bandwidthEstimator) lossEnded() bool {
 	ended := e.lossCleared
 	e.lossCleared = false
 	return ended
+}
+
+// thin reports whether the path has lately filled at a low rate.
+func (e *bandwidthEstimator) thin(now int64) bool {
+	return e.estimate < thinRate && e.lastDecrease.at != 0 && now-e.lastDecrease.at < int64(thinFor)
 }
 
 // warm reports whether feedback has arrived yet.

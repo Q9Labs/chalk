@@ -37,6 +37,13 @@ const (
 	// raise shrinks as the queue drains, so the tail of a burst many times the pace's burst allowance waits
 	// longer, on any host: a new transport's 120 kB of keyframes at its first estimate takes about 130 ms.
 	queueTarget = 40 * time.Millisecond
+	// thinPaceFactor replaces paceFactor, and bounds what a backlog may add, on a link that has lately shown
+	// where it fills. Sending a burst faster than the link drains only moves it from this queue, which the
+	// voice passes, into the link's own, where the voice waits behind it and is dropped with it.
+	thinPaceFactor = 1.25
+	// backlogLimit is how long video may wait in the pacer before the allocator takes it as congestion. A
+	// thin link paced at its own rate loses nothing, so the wait is the only sign that the video does not fit.
+	backlogLimit = 500 * time.Millisecond
 	// repairShare bounds retransmissions to a share of the proven rate.
 	repairShare   = 0.25
 	minRepairRate = 100_000 // bits/s
@@ -191,8 +198,11 @@ func (t *transport) setRates(now int64) {
 	} else if !t.estimator.warm() {
 		proven = initialEstimate
 	}
-	t.pace = math.Max(paceFactor*proven, minPace)
-	t.pace = math.Max(t.pace, float64(t.queuedBytes)*8/queueTarget.Seconds())
+	factor, backlog := paceFactor, float64(t.queuedBytes)*8/queueTarget.Seconds()
+	if !t.reportBased && t.estimator.thin(now) {
+		factor, backlog = thinPaceFactor, math.Min(backlog, thinPaceFactor*t.estimator.current())
+	}
+	t.pace = math.Max(math.Max(factor*proven, minPace), backlog)
 	if t.probeID != 0 {
 		t.pace = math.Max(t.pace, 1.25*t.probeTarget)
 	}
@@ -631,7 +641,9 @@ type transportEstimate struct {
 	// lossy means the receiver reported heavy packet loss lately. The delivered
 	// share counts bytes, so a few large packets the receiver never reports can
 	// lower it on a path that loses no media; loss is the evidence of a full path.
-	lossy      bool
+	lossy bool
+	// backlogged means video has waited in the pacer longer than backlogLimit.
+	backlogged bool
 	probing    bool
 	probeReady bool // a probe may start now
 	// pressured means the node is stalled, so the estimate and the pacer's drops describe the node, not the path.
@@ -656,8 +668,15 @@ func (t *transport) estimate(now int64) transportEstimate {
 		feedback: t.feedback, congested: congested, probing: t.probeID != 0,
 		delivering: t.estimator.warm() && t.estimator.delivered(now) >= deliveredShare,
 		lossy:      t.estimator.lossy(now),
+		backlogged: t.backlogged(now),
 		probeReady: t.probeID == 0 && now >= t.probeNext && now >= t.pressureUntil && len(t.probeStreams) > 0 && t.queuedBytes == 0,
 	}
+}
+
+// backlogged reports whether the oldest queued video has waited longer than backlogLimit. The caller holds t.mu.
+func (t *transport) backlogged(now int64) bool {
+	queue := &t.queues[classVideo]
+	return !queue.empty() && now-queue.items[queue.head].queued > int64(backlogLimit)
 }
 
 // estimateReading is the estimator state that explains an allocator decision in a log line.
