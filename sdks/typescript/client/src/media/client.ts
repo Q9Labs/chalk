@@ -173,6 +173,8 @@ export class SFUClient implements ClientMediaPlane {
   #viewerLayerUpdating = false;
   #viewerLayerUpdateAt = Number.NEGATIVE_INFINITY;
   #syncPublications: readonly MediaPublication[] = [];
+  // Publications the latest listing marks as muted in place. They stay listed and held while Sync shows them off.
+  #mutedInPlace: ReadonlySet<string> = new Set();
   readonly #videoTiles: VideoTileSubscriptions;
   readonly #stopObservingVideoTiles: () => void;
   #videoTileWake: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -1179,6 +1181,7 @@ export class SFUClient implements ClientMediaPlane {
     await this.#retireDroppedReceivers(generation);
     const cursor = this.#nextRemotePublicationCursor(authoritative);
     if (cursor === null) return;
+    this.#mutedInPlace = new Set(authoritative.publications.filter((publication) => publication.paused).map((publication) => publication.publicationId));
     const inputRevision = this.#pulls.inputRevision;
     const advertised = this.#desiredRemotePublications(authoritative, cursor);
     this.#receiveHealth.roster(advertised.values());
@@ -2133,7 +2136,11 @@ export class SFUClient implements ClientMediaPlane {
     );
   }
   #heldTrackSyncShowsOff(): boolean {
-    return this.#syncPublications.some(({ participantId, source, enabled }) => !enabled && this.#remoteTracks.has(publicationKey({ participantId, source })));
+    // A microphone muted in place stays listed on purpose, so re-reading the listing would never drop it.
+    return this.#syncPublications.some((publication) => {
+      const held = publication.enabled ? undefined : this.#remoteTracks.get(publicationKey(publication));
+      return held !== undefined && !this.#mutedInPlace.has(held.publicationId);
+    });
   }
   #projectLocalPublications(): readonly MediaPublication[] {
     return [...this.#locals.tracks.values()].map((state) => ({
