@@ -5,6 +5,7 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
 
   alias ChalkSync.Live.Episode, as: LiveEpisode
   alias ChalkSync.Telemetry
+  alias ChalkSync.Transport.OutboundQueue
 
   def expire_live_requests_at(state, now_ms) do
     {live, deliveries} = LiveEpisode.expire_requests(state.live, now_ms)
@@ -47,7 +48,8 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
     |> Map.put("error_code", "dependency_unavailable")
   end
 
-  def unregister_live_socket(live, socket) do
+  def unregister_live_socket(state, socket) do
+    live = delivered_live(state)
     connection_count = map_size(live.connections)
     next = LiveEpisode.unregister(live, socket)
 
@@ -75,7 +77,7 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
   end
 
   def start_live_reconcile(state) do
-    snapshot = state.live
+    snapshot = delivered_live(state)
 
     task =
       Task.Supervisor.async_nolink(ChalkSync.CommandTaskSupervisor, fn ->
@@ -85,7 +87,11 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
         end
       end)
 
-    %{state | live_reconcile_task: %{pid: task.pid, ref: task.ref, live: snapshot}}
+    %{
+      state
+      | live: snapshot,
+        live_reconcile_task: %{pid: task.pid, ref: task.ref, live: snapshot}
+    }
   rescue
     _exception -> state
   catch
@@ -156,7 +162,7 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
 
   def set_connection_quality(state, socket, identity, quality) do
     with_live_socket(state, socket, identity, fn ->
-      case LiveEpisode.set_connection_quality(state.live, socket, quality) do
+      case LiveEpisode.set_connection_quality(delivered_live(state), socket, quality) do
         {:ok, live, frames} ->
           broadcast_live_frames(live, frames)
           {:reply, :ok, %{state | live: live}}
@@ -169,7 +175,7 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
 
   def set_app_state(state, socket, identity, app_state, windowed) do
     with_live_socket(state, socket, identity, fn ->
-      case LiveEpisode.set_app_state(state.live, socket, app_state, windowed) do
+      case LiveEpisode.set_app_state(delivered_live(state), socket, app_state, windowed) do
         {:ok, live, frames} ->
           broadcast_live_frames(live, frames)
           {:reply, :ok, %{state | live: live}}
@@ -178,6 +184,20 @@ defmodule ChalkSync.Episodes.Coordinator.LiveFrames do
           {:reply, {:error, reason}, state}
       end
     end)
+  end
+
+  # The live set with the revision every live socket has taken from its queue. A live frame sent now
+  # reaches each socket after the events up to there, so it decides who has visibly left.
+  defp delivered_live(state) do
+    delivered = for %{mode: :live} = live <- Map.values(state.sockets), do: taken_revision(live)
+    %{state.live | delivered_revision: Enum.min(delivered, fn -> 0 end)}
+  end
+
+  defp taken_revision(subscriber) do
+    case OutboundQueue.unsent?(subscriber.queue) do
+      {:ok, false} -> subscriber.enqueued_revision
+      _waiting -> subscriber.acknowledged_revision
+    end
   end
 
   defp with_live_socket(state, socket, identity, handle) do

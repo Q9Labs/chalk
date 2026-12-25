@@ -26,7 +26,8 @@ defmodule ChalkSync.Live.Episode do
     :presence_projection,
     :connection_qualities,
     :app_states,
-    :focus_webhooks
+    :focus_webhooks,
+    :delivered_revision
   ]
   defstruct [
     :episode,
@@ -42,7 +43,8 @@ defmodule ChalkSync.Live.Episode do
     :presence_projection,
     :connection_qualities,
     :app_states,
-    :focus_webhooks
+    :focus_webhooks,
+    :delivered_revision
   ]
 
   @type t :: %__MODULE__{}
@@ -63,7 +65,8 @@ defmodule ChalkSync.Live.Episode do
       presence_projection: nil,
       connection_qualities: %{},
       app_states: %{},
-      focus_webhooks: %{}
+      focus_webhooks: %{},
+      delivered_revision: 0
     }
   end
 

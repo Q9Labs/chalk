@@ -83,6 +83,11 @@ defmodule ChalkSync.Live.Projection do
     end
   end
 
+  @doc """
+  Moves a projection to `desired_items`, returning the frames that take a live client there: an event
+  for each change, or a snapshot when the projection is stale, full or mostly emptied. With
+  `hold_departures: true` an item missing from `desired_items` stays as it was, for a later call.
+  """
   @spec reconcile(t(), [map()], keyword()) :: {:ok, t(), [map()]} | {:error, atom()}
   def reconcile(%__MODULE__{} = projection, desired_items, options \\ [])
       when is_list(desired_items) do
@@ -91,11 +96,15 @@ defmodule ChalkSync.Live.Projection do
     case Validation.validate_items(projection.stream, desired_items) do
       :ok ->
         desired = Map.new(desired_items, &{Validation.item_key(projection.stream, &1), &1})
+        held = if Keyword.get(options, :hold_departures, false), do: projection.items, else: %{}
 
         case fresh(projection, now_ms) do
           :ok ->
-            changes = changes(projection, desired)
-            reconcile_changes(projection, desired_items, changes, options, now_ms)
+            desired = Map.merge(held, desired)
+
+            if rotate?(projection, desired),
+              do: rotate(projection, desired_items, options),
+              else: apply_changes(projection, desired, now_ms)
 
           {:error, :stale_projection} ->
             rotate(projection, desired_items, options)
@@ -104,13 +113,6 @@ defmodule ChalkSync.Live.Projection do
       {:error, reason} ->
         {:error, reason}
     end
-  end
-
-  @spec items(t()) :: [map()]
-  def items(%__MODULE__{} = projection) do
-    projection.items
-    |> Map.values()
-    |> Enum.sort_by(&Validation.item_key(projection.stream, &1))
   end
 
   defp fresh(projection, now_ms) do
@@ -167,27 +169,28 @@ defmodule ChalkSync.Live.Projection do
     |> Map.merge(%{"enabled" => false, "publication_id" => nil})
   end
 
+  # Someone who left keeps nothing but the fields every SDK requires, so a client that still holds
+  # this item when they rejoin cannot give the new seat the old identity, device or focus.
   defp tombstone(:presence, item) do
-    %{item | "state" => "disconnected", "speaking" => false, "active_speaker" => false}
-    |> Map.delete("connection_quality")
+    item
+    |> Map.take(["participant_id"])
+    |> Map.merge(%{"state" => "disconnected", "speaking" => false, "active_speaker" => false})
   end
 
-  defp reconcile_changes(projection, _desired_items, [], _options, _now_ms),
-    do: {:ok, projection, []}
+  defp rotate?(projection, desired) do
+    size = map_size(Map.merge(projection.items, desired))
+    remaining = map_size(desired)
 
-  defp reconcile_changes(projection, desired_items, changes, options, now_ms) do
-    limit = Map.fetch!(@limits, projection.stream)
-    new_keys = Enum.count(changes, fn {key, _item} -> not Map.has_key?(projection.items, key) end)
-
-    if map_size(projection.items) + new_keys > limit do
-      rotate(projection, desired_items, options)
-    else
-      apply_changes(projection, changes, now_ms)
-    end
+    # When more people left than stay, such as when the Episode ends, one snapshot of who is left is
+    # smaller than an event for each person who went.
+    size > Map.fetch!(@limits, projection.stream) or
+      (projection.stream == :presence and size - remaining > remaining)
   end
 
-  defp apply_changes(projection, changes, now_ms) do
-    Enum.reduce_while(changes, {:ok, projection, []}, fn {_key, item}, {:ok, current, frames} ->
+  defp apply_changes(projection, desired, now_ms) do
+    projection
+    |> changes(desired)
+    |> Enum.reduce_while({:ok, projection, []}, fn {_key, item}, {:ok, current, frames} ->
       frame = projection_event(current.stream, current.projection_id, current.sequence + 1, item)
 
       case apply_event(current, frame, now_ms) do
@@ -195,8 +198,18 @@ defmodule ChalkSync.Live.Projection do
         {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
-    |> reverse_frames()
+    |> applied(desired)
   end
+
+  # The clients that are live were told who left. The projection forgets them, so no later snapshot
+  # brings them back.
+  defp applied({:ok, %{stream: :presence} = projection, frames}, desired),
+    do: {:ok, %{projection | items: desired}, Enum.reverse(frames)}
+
+  defp applied({:ok, projection, frames}, _desired),
+    do: {:ok, projection, Enum.reverse(frames)}
+
+  defp applied(error, _desired), do: error
 
   defp rotate(projection, desired_items, options) do
     with {:ok, replacement, frame} <- replace(projection.stream, desired_items, options),
@@ -207,9 +220,6 @@ defmodule ChalkSync.Live.Projection do
       {:error, reason} -> {:error, reason}
     end
   end
-
-  defp reverse_frames({:ok, projection, frames}), do: {:ok, projection, Enum.reverse(frames)}
-  defp reverse_frames(error), do: error
 
   defp snapshot_frame(stream, projection_id, items) do
     %{

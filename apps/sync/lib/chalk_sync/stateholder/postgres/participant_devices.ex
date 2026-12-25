@@ -12,7 +12,7 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                select p.id, p.generation, p.identity_id, device.device_type, device.device_kind,
                  (seat->>'admission_revision')::bigint, p.capabilities, coalesce(i.kind, 'user'),
                  coalesce((e.config_snapshot->'focus'->>'enabled')::boolean, false),
-                 step.reason, allowance.id is not null
+                 step.reason, allowance.id is not null, control.control_revision
                from sync_episode_control control
                join episodes e on e.tenant_id=control.tenant_id and e.space_id=control.space_id
                  and e.id=control.episode_id
@@ -58,7 +58,8 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                                  identity_kind,
                                  focus_enabled,
                                  step_away_reason,
-                                 allowed
+                                 allowed,
+                                 control_revision
                                ] ->
                %{
                  participant_id: Scope.nullable_uuid(id),
@@ -71,7 +72,8 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                  identity_kind: identity_kind,
                  focus_enabled: focus_enabled,
                  step_away_reason: step_away_reason,
-                 focus_allowed: allowed
+                 focus_allowed: allowed,
+                 control_revision: control_revision
                }
              end)}
 
