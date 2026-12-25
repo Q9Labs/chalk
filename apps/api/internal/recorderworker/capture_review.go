@@ -158,6 +158,8 @@ func (a *PionCaptureAttempt) waitForPlan(ctx context.Context, afterRevision capt
 			answer.unchanged, answer.change.Untimed = true, errors.As(err, &none) && none.Untimed
 			return nil
 		}
+		// After a failure an API of an earlier release may answer. The next question is short, so that its answer soon says.
+		wait = min(wait, captureUntimedPlanWait)
 		return err
 	})
 	return answer, err
