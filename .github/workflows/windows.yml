@@ -57,7 +57,7 @@ env:
   PNPM_CONFIG_FETCH_RETRY_MINTIMEOUT: "10000"
 
 jobs:
-  # Five runners side by side; one runner took 23 minutes for the same steps. Each step names its part, and every step belongs to
+  # Four runners side by side; one runner took 23 minutes for the same steps. Each step names its part, and every step belongs to
   # exactly one. A turbo step still runs one task at a time (see Check types), so the parts are what makes this fast.
   windows:
     name: Windows ${{ matrix.part }}
@@ -68,7 +68,7 @@ jobs:
       # Every part reports, so one run shows every Windows break.
       fail-fast: false
       matrix:
-        part: [static, build, go, tests, packed-consumer]
+        part: [static, build, go, tests]
     defaults:
       run:
         shell: pwsh
@@ -88,6 +88,8 @@ jobs:
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: apps/api/go.mod
+          # Both parts would save under one key, and the first to finish wins. The Go part has the builds worth saving.
+          cache: ${{ matrix.part == 'go' }}
           cache-dependency-path: |
             apps/api/go.sum
             features/media/sfu/go.sum
@@ -154,21 +156,21 @@ jobs:
       # The packed web consumer test drives Chromium and fails in CI when the browser is missing.
       - name: Resolve Windows Playwright cache key
         id: playwright-key
-        if: matrix.part == 'packed-consumer'
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         run: |
           $version = (pnpm --dir sdks/typescript/client exec playwright --version).Trim().Split(" ")[-1]
           "key=playwright-$version-chromium-windows-$env:RUNNER_ARCH" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Cache Chromium for Windows
         id: playwright-cache
-        if: matrix.part == 'packed-consumer'
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/AppData/Local/ms-playwright
           key: ${{ steps.playwright-key.outputs.key }}
 
       - name: Install Chromium
-        if: matrix.part == 'packed-consumer' && steps.playwright-cache.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && matrix.part == 'build' && steps.playwright-cache.outputs.cache-hit != 'true' }}
         run: pnpm --dir sdks/typescript/client exec playwright install chromium
 
       # The two filters are each other's opposite, so a new package always lands in `tests`.
@@ -177,5 +179,5 @@ jobs:
         run: pnpm run test --filter=!@chalk/sdk-web-consumer-e2e
 
       - name: Test the packed web consumer in Chromium
-        if: matrix.part == 'packed-consumer'
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         run: pnpm run test --filter=@chalk/sdk-web-consumer-e2e
