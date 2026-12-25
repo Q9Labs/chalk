@@ -14,9 +14,9 @@ defmodule ChalkSync.Retention.CleanupWorker do
   """
 
   alias ChalkSync.Database.TransactionSettings
+  alias ChalkSync.Retention.CandidateSQL
   alias ChalkSync.Retention.CleanupWorker.Deletion
   alias ChalkSync.Retention.CleanupWorker.History
-  alias ChalkSync.Retention.SQL
 
   @retention_seconds 7 * 24 * 60 * 60
   @default_batch_size 4
@@ -35,6 +35,8 @@ defmodule ChalkSync.Retention.CleanupWorker do
 
     defstruct held: [],
               episodes: 0,
+              agent_episodes: 0,
+              lag_ms: 0,
               event_rows: 0,
               event_bytes: 0,
               receipt_rows: 0,
@@ -57,6 +59,8 @@ defmodule ChalkSync.Retention.CleanupWorker do
     @type t :: %__MODULE__{
             held: [{binary(), term()}],
             episodes: non_neg_integer(),
+            agent_episodes: non_neg_integer(),
+            lag_ms: non_neg_integer(),
             event_rows: non_neg_integer(),
             event_bytes: non_neg_integer(),
             receipt_rows: non_neg_integer(),
@@ -98,7 +102,7 @@ defmodule ChalkSync.Retention.CleanupWorker do
     Postgrex.transaction(connection, fn transaction ->
       Postgrex.query!(transaction, TransactionSettings.sql(:retention), [])
 
-      Postgrex.query!(transaction, SQL.claim_eligible_episodes(), [
+      Postgrex.query!(transaction, CandidateSQL.claim_eligible_episodes(), [
         cutoff,
         now,
         batch_size,
@@ -108,10 +112,17 @@ defmodule ChalkSync.Retention.CleanupWorker do
       |> Enum.reduce(%Result{}, fn row, result ->
         cleanup_in_savepoint(transaction, candidate(row), now, result)
       end)
-      |> tap(fn _result ->
-        _swept = Deletion.sweep_cleaned_agents(transaction, cutoff, batch_size)
-      end)
+      |> Map.put(
+        :agent_episodes,
+        Deletion.sweep_cleaned_agents(transaction, cutoff, batch_size)
+      )
+      |> Map.put(:lag_ms, cleanup_lag_ms(transaction, cutoff))
     end)
+  end
+
+  defp cleanup_lag_ms(transaction, cutoff) do
+    %{rows: [[lag_ms]]} = Postgrex.query!(transaction, CandidateSQL.cleanup_lag(), [cutoff])
+    lag_ms
   end
 
   defp cleanup_in_savepoint(transaction, candidate, now, result) do

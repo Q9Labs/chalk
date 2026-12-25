@@ -5,17 +5,20 @@ defmodule ChalkSync.AgentCards.RetentionSQL do
   def delete_card_responses, do: delete_rows("sync_agent_card_responses")
   def delete_cards, do: delete_rows("sync_agent_cards")
 
+  # Starts from the agent rows that are left, which are few, and not from every Episode cleaned so far.
   def cleaned_episodes do
     """
+    with leftover as materialized (
+      select tenant_id, episode_id from sync_agent_cards
+      union
+      select tenant_id, episode_id from sync_agent_private_messages
+    )
     select control.tenant_id, control.space_id, control.episode_id
-    from sync_episode_control control
+    from leftover
+    join sync_episode_control control on control.tenant_id = leftover.tenant_id and control.episode_id = leftover.episode_id
     join episodes episode on episode.tenant_id = control.tenant_id and episode.space_id = control.space_id and episode.id = control.episode_id
     where control.retention_cleaned_at is not null
       and episode.ended_at < $1
-      and (
-        exists (select 1 from sync_agent_cards agent_row where agent_row.tenant_id = control.tenant_id and agent_row.episode_id = control.episode_id)
-        or exists (select 1 from sync_agent_private_messages agent_row where agent_row.tenant_id = control.tenant_id and agent_row.episode_id = control.episode_id)
-      )
     order by control.retention_cleaned_at, control.tenant_id, control.episode_id
     limit $2
     for update of control skip locked
