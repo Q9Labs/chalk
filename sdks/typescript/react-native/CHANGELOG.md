@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An app that embeds the SDK ships about half the JavaScript: the client SDK no longer pulls in all of the `effect` library. Chalk's own app went from 10.7 MB to 5.1 MB (Android, minified).
+
 ## 6.6.11
 
 - A PDF or image presented on the Board shows in the app, with everything written on it. Before, app users saw an empty Board. The page follows the presenter's page turns, zoom and scrolling. Anyone can turn the page, pinch, drag or double-tap to look for themselves, and "Back to" the presenter follows again. Drawing on the file, presenting one and taking one down still need the web app (#2288).
