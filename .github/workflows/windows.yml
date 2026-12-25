@@ -57,11 +57,18 @@ env:
   PNPM_CONFIG_FETCH_RETRY_MINTIMEOUT: "10000"
 
 jobs:
+  # Four runners side by side; one runner took 23 minutes for the same steps. Each step names its part, and every step belongs to
+  # exactly one. A turbo step still runs one task at a time (see Check types), so the parts are what makes this fast.
   windows:
-    name: Windows
+    name: Windows ${{ matrix.part }}
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
+    strategy:
+      # Every part reports, so one run shows every Windows break.
+      fail-fast: false
+      matrix:
+        part: [static, build, go, tests]
     defaults:
       run:
         shell: pwsh
@@ -69,46 +76,53 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          # Only the fast gate compares with the base branch.
+          fetch-depth: ${{ matrix.part == 'static' && '0' || '1' }}
 
+      # The Go part runs no JavaScript.
       - uses: ./.github/actions/setup-js
+        if: matrix.part != 'go'
 
       - name: Set up Go
+        if: matrix.part == 'static' || matrix.part == 'go'
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: apps/api/go.mod
+          # Both parts would save under one key, and the first to finish wins. The Go part has the builds worth saving.
+          cache: ${{ matrix.part == 'go' }}
           cache-dependency-path: |
             apps/api/go.sum
             features/media/sfu/go.sum
 
       # Every step runs even when an earlier one failed, so one run reports every Windows break.
       - name: Test native Windows dev orchestration
+        if: matrix.part == 'static'
         run: node --test scripts/dev/*.test.mjs
 
       # One task at a time, like Build below: starting all 18 packages' type checks at once (each pnpm.CMD, cmd, node and tsc-rs with
       # its own console) exhausts the runner service's desktop heap. Then a task dies at start with 0xC0000142 and every later step
       # fails the same way. The same burst is the likeliest cause of turbo stopping with exit 1, no task error and no summary.
       - name: Check types
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'static' }}
         run: pnpm run check-types --concurrency=1
 
       # Lint type-checks each package against its dependencies' built output, so the build comes first.
       # One task at a time: the web, whiteboard and React Native builds each run `tsc --build` over the client's declarations, so together they race on its build info, and parallel Metro and tsup runs can exhaust a Windows runner's desktop heap (exit 0xC0000142).
       - name: Build
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         run: pnpm run build --concurrency=1
 
       - name: Lint
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         run: pnpm run lint
 
       - name: Check formatting
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'static' }}
         run: pnpm run format:check
 
       # The pre-commit hook runs this on staged files; CI has none, so it checks the files the change touched.
       - name: Run the fast gate
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'static' }}
         run: pnpm run gate:fast -- --base "$env:GATE_BASE_REF"
         env:
           GATE_BASE_REF: ${{ format('origin/{0}', github.base_ref || 'master') }}
@@ -116,11 +130,11 @@ jobs:
           GATE_ALLOW_EMPTY: "1"
 
       - name: Check generated files
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'static' }}
         run: pnpm run check:generated
 
       - name: Build, vet and test the API
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'go' }}
         working-directory: apps/api
         # pwsh stops only on the last native command, so these three run in bash, which stops at the first failure.
         shell: bash
@@ -130,7 +144,7 @@ jobs:
           go test -short ./...
 
       - name: Build, vet and test the SFU
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'go' }}
         working-directory: features/media/sfu
         # pwsh stops only on the last native command, so these three run in bash, which stops at the first failure.
         shell: bash
@@ -142,23 +156,28 @@ jobs:
       # The packed web consumer test drives Chromium and fails in CI when the browser is missing.
       - name: Resolve Windows Playwright cache key
         id: playwright-key
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         run: |
           $version = (pnpm --dir sdks/typescript/client exec playwright --version).Trim().Split(" ")[-1]
           "key=playwright-$version-chromium-windows-$env:RUNNER_ARCH" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Cache Chromium for Windows
         id: playwright-cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'build' }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/AppData/Local/ms-playwright
           key: ${{ steps.playwright-key.outputs.key }}
 
       - name: Install Chromium
-        if: ${{ !cancelled() && steps.playwright-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && matrix.part == 'build' && steps.playwright-cache.outputs.cache-hit != 'true' }}
         run: pnpm --dir sdks/typescript/client exec playwright install chromium
 
+      # The two filters are each other's opposite, so a new package always lands in `tests`.
       - name: Run unit tests
-        if: ${{ !cancelled() }}
-        run: pnpm run test
+        if: matrix.part == 'tests'
+        run: pnpm run test --filter=!@chalk/sdk-web-consumer-e2e
+
+      - name: Test the packed web consumer in Chromium
+        if: ${{ !cancelled() && matrix.part == 'build' }}
+        run: pnpm run test --filter=@chalk/sdk-web-consumer-e2e
