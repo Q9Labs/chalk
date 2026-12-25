@@ -6,9 +6,11 @@
 // --fast is the pre-commit profile: it selects quick lanes from the staged diff.
 // Everything else, including the generated-files check, runs in the Gate workflow on the pull request, or via pnpm run gate.
 // --local sizes lanes and workers to the machine, down to one at a time on a small one; a variable that is already set wins.
+// It also waits for other local gates on the machine (turns.mjs). The pre-commit profile and named lanes never wait.
 import path from "node:path";
 import { repositoryRoot } from "../lib/repository.mjs";
 import { localWorkers, runCommand } from "../lib/platform.mjs";
+import { takesTurns, waitForTurn } from "./turns.mjs";
 
 const args = process.argv.slice(2);
 const local = args[0] === "--local";
@@ -23,6 +25,8 @@ if (local) {
   childEnvironment.VITEST_MAX_WORKERS ||= workers;
   childEnvironment.ERL_FLAGS ||= "+S 1:1";
   childEnvironment.GATE_LANE_CONCURRENCY ||= workers;
+  if (takesTurns(args)) waitForTurn();
+  childEnvironment.CHALK_GATE_TURNS ||= "held";
 }
 // q9gate and the other workspace tools live in node_modules/.bin, which pnpm adds to PATH only inside `pnpm run`.
 const pathKey = Object.keys(childEnvironment).find((key) => key.toLowerCase() === "path") ?? "PATH";
