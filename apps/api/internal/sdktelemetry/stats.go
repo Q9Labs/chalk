@@ -44,6 +44,9 @@ type TrackWindow struct {
 	// AudioEnergy is the energy that arrived in the window in thousandths of the
 	// browser's totalAudioEnergy unit: it tells silence from speech, and carries no audio.
 	AudioEnergy *int64 `json:"audio_energy,omitempty"`
+	// RaisedEnergy is the energy that was played, in the same unit, when the SDK raised a
+	// faint voice. It is absent when the voice played as it arrived.
+	RaisedEnergy *int64 `json:"raised_energy,omitempty"`
 	Playout     string `json:"playout,omitempty"`
 }
 

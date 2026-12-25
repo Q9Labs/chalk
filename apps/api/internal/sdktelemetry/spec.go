@@ -154,7 +154,7 @@ func FieldEnum(field string) []string {
 // at all. A stats window longer than MaxWindowMS is a gap window, which Check bounds alone.
 func FieldRange(field string) (low, high float64, numeric bool) {
 	switch field {
-	case "seq", "next_seq", "from", "to", "elapsed_ms", "attempt", "duration_ms", "outage_ms", "heartbeat_gap_ms", "dropped", "audio_energy":
+	case "seq", "next_seq", "from", "to", "elapsed_ms", "attempt", "duration_ms", "outage_ms", "heartbeat_gap_ms", "dropped", "audio_energy", "raised_energy":
 		return 0, MaxMilliseconds, true
 	case "window_ms":
 		return 1, MaxMilliseconds, true

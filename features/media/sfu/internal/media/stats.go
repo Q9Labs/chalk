@@ -245,11 +245,15 @@ func (s *Session) traceIngress(mid string, p *publication, now int64, final bool
 	if !final && !due(&p.statsPackets, &p.statsIdle, stats.packets) {
 		return
 	}
-	s.trail(slog.LevelInfo, EventMediaIngress, "source", p.source, "media_kind", p.kind.String(), "mid", mid,
+	attrs := []any{"source", p.source, "media_kind", p.kind.String(), "mid", mid,
 		"packets", stats.packets, "bytes", stats.bytes, "lost", stats.lost, "repaired", stats.repaired,
 		"nack_requested", stats.nackRequested, "keyframe_repairs", stats.keyframeRepairs, "pli_sent", stats.keyframeRequests,
 		"jitter_ms", round2(stats.jitterMs), "bitrate_bps", int64(stats.bitrate),
-		"layers", stats.layers, "layers_active", stats.layersActive, "held", p.held.Load(), "final", final)
+		"layers", stats.layers, "layers_active", stats.layersActive, "held", p.held.Load(), "final", final}
+	if level, spoke := p.voiceLevel(); spoke {
+		attrs = append(attrs, "voice_dbov", level)
+	}
+	s.trail(slog.LevelInfo, EventMediaIngress, attrs...)
 }
 
 func (s *Session) traceDownlink(subscribed []*subscription, now int64, final bool) {

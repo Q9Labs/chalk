@@ -67,6 +67,7 @@ type ingressLayer struct {
 	tallied  layerTallies  // the control loop's
 	// audioLevelID is the negotiated RFC 6464 extension ID of a microphone, or 0.
 	audioLevelID uint8
+	voice        voiceLevel
 	// redPayloadType is the publisher's RED, or 0 when it negotiated plain Opus only.
 	redPayloadType uint8
 

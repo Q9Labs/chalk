@@ -1853,6 +1853,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
                     mid: Schema.String.check(Schema.isMinLength(1), Schema.isPattern(new RegExp("^[0-9A-Za-z_-]{1,16}$"))),
                     packets: Schema.optional(Schema.NullOr(Schema.Number)),
                     playout: Schema.optional(Schema.Literals(["playing", "paused", "no_element", "unknown"])),
+                    raised_energy: Schema.optional(Schema.NullOr(Schema.Number)),
                   }),
                 ).check(Schema.isMaxLength(32)),
               ),

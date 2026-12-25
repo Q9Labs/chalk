@@ -129,7 +129,7 @@ func TestTelemetryLogsOneRowPerEventStampedFromTheCredential(t *testing.T) {
 	f := newTelemetryFixture(t)
 	body := `{"version":1,"client_session_id":"` + telemetrySession + `","events":[
 		{"type":"space_join_span","seq":0,"elapsed_ms":1,"step":"join","outcome":"started"},
-		{"type":"call_stats","seq":1,"elapsed_ms":30000,"stats":{"window_ms":30000,"connection_type":"udp","rtt_ms":40,"tracks":[{"mid":"1","kind":"audio","packets":900,"lost":3,"audio_energy":1200,"playout":"playing"}]}},
+		{"type":"call_stats","seq":1,"elapsed_ms":30000,"stats":{"window_ms":30000,"connection_type":"udp","rtt_ms":40,"tracks":[{"mid":"1","kind":"audio","packets":900,"lost":3,"audio_energy":1200,"raised_energy":96000,"playout":"playing"}]}},
 		{"type":"recovery_attempt","seq":2,"elapsed_ms":31000,"mechanism":"ice_restart","outage_ms":4000,"free_text":"hello"},
 		{"type":"call_ended","seq":3,"elapsed_ms":60000,"end_reason":"left"}]}`
 	recorder := f.post("/telemetry", body)

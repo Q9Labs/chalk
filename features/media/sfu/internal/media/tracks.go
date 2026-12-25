@@ -204,6 +204,7 @@ func (p *publication) readAudioLevel(layer *ingressLayer, header *rtp.Header, pa
 		return
 	}
 	packet.audioLevel, packet.hasAudioLevel = extension[0], true
+	layer.voice.add(extension[0])
 	if extension[0]&0x7f <= voicedLevel {
 		p.session.lastVoiced.Store(packet.arrival)
 		p.markVoiced(packet)

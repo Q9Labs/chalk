@@ -21493,6 +21493,11 @@
                           "playout": {
                             "enum": ["playing", "paused", "no_element", "unknown"],
                             "type": "string"
+                          },
+                          "raised_energy": {
+                            "maximum": 2147483647,
+                            "minimum": 0,
+                            "type": ["integer", "null"]
                           }
                         },
                         "required": ["kind", "mid"],

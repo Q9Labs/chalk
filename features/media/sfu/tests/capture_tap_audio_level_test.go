@@ -44,7 +44,7 @@ func TestCaptureTapCarriesMicrophoneAudioLevel(t *testing.T) {
 	if err := protocol.WriteCaptureTapFrame(client, start...); err != nil {
 		t.Fatal(err)
 	}
-	stop := publishLevelledMicrophone(t, svc, publisherConn)
+	stop := publishLevelledMicrophone(t, svc, publisherConn, func(int) byte { return captureTapTestAudioLevel })
 	defer stop()
 
 	reader := protocol.NewCaptureTapFrameReader(client)
@@ -69,8 +69,8 @@ func TestCaptureTapCarriesMicrophoneAudioLevel(t *testing.T) {
 }
 
 // publishLevelledMicrophone publishes one Opus track whose packets carry the
-// negotiated RFC 6464 extension, as browsers do.
-func publishLevelledMicrophone(t *testing.T, svc *service, conn string) func() {
+// negotiated RFC 6464 extension, as browsers do. level gives the byte of each packet.
+func publishLevelledMicrophone(t *testing.T, svc *service, conn string, level func(index int) byte) func() {
 	t.Helper()
 	engine := &webrtc.MediaEngine{}
 	if err := engine.RegisterDefaultCodecs(); err != nil {
@@ -136,7 +136,7 @@ func publishLevelledMicrophone(t *testing.T, svc *service, conn string) func() {
 				Header:  rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: uint16(firstSequence + index), Timestamp: uint32(index * 960), Marker: true},
 				Payload: payloadFor('a', index),
 			}
-			if err := packet.Header.SetExtensionWithProfile(uint8(levelID), []byte{captureTapTestAudioLevel}, rtp.ExtensionProfileOneByte); err != nil {
+			if err := packet.Header.SetExtensionWithProfile(uint8(levelID), []byte{level(index)}, rtp.ExtensionProfileOneByte); err != nil {
 				return
 			}
 			if err := audio.WriteRTP(packet); err != nil {

@@ -74,7 +74,7 @@ var FieldSources = map[string]FieldSource{
 	"probing": Number, "host_pressure": Number, "acked_bps": Number, "loss_share": Number, "lossy": Number,
 	"trend": Enum, "decrease_cause": Enum, "decrease_ago_ms": Number, "decrease_from_bps": Number,
 	"decrease_to_bps": Number, "decrease_acked_bps": Number,
-	"unmute_seq": Number, "since_unmute_ms": Number, "since_voiced_ms": Number,
+	"voice_dbov": Number, "unmute_seq": Number, "since_unmute_ms": Number, "since_voiced_ms": Number,
 }
 
 // IDFields name who and where an event happened. Every event may carry them.
@@ -114,7 +114,7 @@ var EventFields = map[string][]string{
 	EventControlFailed:       {"operation", "status", "code", "detail"},
 	EventMediaIngress: {
 		"source", "media_kind", "mid", "packets", "bytes", "lost", "repaired", "nack_requested", "keyframe_repairs",
-		"pli_sent", "jitter_ms", "bitrate_bps", "layers", "layers_active", "held", "final",
+		"pli_sent", "jitter_ms", "bitrate_bps", "layers", "layers_active", "held", "final", "voice_dbov",
 	},
 	EventMediaEgress: {
 		"media_kind", "subscriptions", "paused_subscriptions", "high_layer", "low_layer", "pli_received", "fir_received",

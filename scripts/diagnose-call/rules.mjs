@@ -7,6 +7,7 @@ import { qualityFindings, senderUplinkCause, viewerLinkClean, viewerLinkCause } 
 import { clientReports } from "./reports.mjs";
 import { attr, flag, number, participantHash } from "./rows.mjs";
 import { sessions } from "./sessions.mjs";
+import { faintVoice } from "./faint.mjs";
 import { publisherSilent } from "./silent.mjs";
 import { unmuteFindings } from "./unmute.mjs";
 
@@ -258,6 +259,7 @@ export function findingsOf(call, thresholds) {
     ...sessions(call),
     ...mediaSilence(call, thresholds),
     ...publisherSilent(call, thresholds),
+    ...faintVoice(call),
     ...lowBitrate(call, thresholds),
     ...qualityFindings(call, thresholds),
     ...unmuteFindings(call, thresholds),

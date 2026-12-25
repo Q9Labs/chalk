@@ -3228,6 +3228,7 @@ export interface components {
             packets?: number | null;
             /** @enum {string} */
             playout?: "playing" | "paused" | "no_element" | "unknown";
+            raised_energy?: number | null;
           }[];
           window_ms: number;
         } | null;
