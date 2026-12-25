@@ -97,7 +97,7 @@ defmodule ChalkSync.Transport.Router do
   end
 
   defp upgrade_annotation_helper(conn) do
-    ip = SocketContext.request(conn).client_ip
+    ip = SocketContext.client_ip(conn)
 
     case DirectLimits.admit_upgrade(ip) do
       :ok ->
@@ -116,12 +116,11 @@ defmodule ChalkSync.Transport.Router do
   end
 
   defp upgrade_sync(conn) do
-    connection_attributes = SocketContext.request(conn)
-
-    case admit_direct(conn, connection_attributes.client_ip) do
+    case admit_direct(conn, SocketContext.client_ip(conn)) do
       {:ok, direct} ->
         observability = ChalkSync.Observability.context(conn.req_headers)
         conn = fetch_query_params(conn)
+        connection_attributes = SocketContext.request(conn)
         # Previous Sync ignores this query; hello itself must stay unchanged for it.
         entry_confirmation = conn.query_params["entry_confirmation"] == "1"
 

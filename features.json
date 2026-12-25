@@ -932,6 +932,7 @@
         "apps/sync/lib/chalk_sync/uuid.ex",
         "apps/sync/mix.exs",
         "apps/sync/mix.lock",
+        "apps/sync/osv-scanner.toml",
         "apps/sync/size-baseline.txt",
         "apps/sync/scripts",
         "apps/sync/test/chalk_sync/database_connection_options_test.exs",
