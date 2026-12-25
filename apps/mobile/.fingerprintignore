@@ -1,8 +1,12 @@
 # Mobile CI compares this fingerprint to decide whether to compile both native apps. The React Native SDK is
 # autolinked from its package root, so Expo hashes the whole package. Its TypeScript and built JavaScript reach the
 # app only through the Metro bundle, which the gate's build lane exports for iOS and Android. Its native code,
-# podspec, package.json and embedded whiteboard assets stay in the fingerprint.
+# podspec, package.json and embedded whiteboard assets stay in the fingerprint. Its documents and its test and type-check
+# settings reach neither the app nor the bundle.
+../../sdks/typescript/react-native/*.md
 ../../sdks/typescript/react-native/dist/**/*
 ../../sdks/typescript/react-native/src/**/*
 ../../sdks/typescript/react-native/test/**/*
+../../sdks/typescript/react-native/tsconfig*.json
 ../../sdks/typescript/react-native/tsconfig.tsbuildinfo
+../../sdks/typescript/react-native/vitest.config.ts
