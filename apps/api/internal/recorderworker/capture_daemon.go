@@ -461,7 +461,7 @@ func (d *CaptureDaemon) reportAttemptFailure(ctx context.Context, lease recordin
 	if cause == nil {
 		cause = errors.New("capture attempt failed without a cause")
 	}
-	availableAt := d.config.Now().UTC().Add(captureRetryDelay(d.config.AttemptRetryDelay, lease.AttemptCount))
+	availableAt := captureRetryAt(d.config.Now().UTC(), captureRetryDelay(d.config.AttemptRetryDelay, lease.AttemptCount), cause)
 	_, reportErr := d.control.Fail(ctx, captureFailureInput(lease, availableAt, cause))
 	if reportErr != nil {
 		return fmt.Errorf("report recorder capture failure: %w", errors.Join(cause, reportErr))
