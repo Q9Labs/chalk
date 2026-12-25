@@ -85,14 +85,10 @@ class ChatControllerRuntime implements ChatControllerEffects {
       Effect.flatMap(({ clientMessageId, attachments }) => {
         const message = { text: input.text, attachments, clientMessageId };
         const report = reportChatSend(this.#connection, () => this.#ports, message);
-        const command = this.#connection.runCommand(({ sync }) => foreign(() => (report.attempted(), sync.sendChatMessage(message))));
         const show = (status: PendingChatSend["status"], error: PendingChatSend["error"] = null) => this.#upsertPending(clientMessageId, input.text, attachments, status, error);
-        const sendNow = () => Effect.sync(() => show("sending")).pipe(Effect.andThen(command));
+        const sendNow = () => Effect.sync(() => show("sending")).pipe(Effect.andThen(this.#connection.runCommand(({ sync }) => foreign(() => (report.attempted(), sync.sendChatMessage(message))))));
         let held = false;
-        const sent = deliver(this.#offline, { kind: "chat_message", ...message }, sendNow, () => {
-          held = true;
-          show("queued");
-        }).pipe(
+        const sent = deliver(this.#offline, { kind: "chat_message", ...message }, sendNow, () => ((held = true), show("queued"))).pipe(
           Effect.map(chatMessageFor),
           Effect.tap(() => Effect.sync(() => this.#removePending(clientMessageId))),
           Effect.map((message) => this.#observeMessage(message, false)),
