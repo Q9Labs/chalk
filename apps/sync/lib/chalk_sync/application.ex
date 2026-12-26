@@ -11,6 +11,7 @@ defmodule ChalkSync.Application do
   alias ChalkSync.ProviderBridge.Config, as: ProviderBridgeConfig
   alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.Transport.ListenerStop
+  alias ChalkSync.Transport.Socket.ChatWrites
   @http_listener ChalkSync.Transport.Listener
   # The turns and the drain take as long at worst, so nobody waits for this. Most operations take less than a second.
   @claimed_operations_limit_ms 8_000
@@ -39,6 +40,7 @@ defmodule ChalkSync.Application do
         whiteboard_authority_child(),
         whiteboard_views_child(),
         collaboration_fanout_child(),
+        ChatWrites.supervisor_child(),
         {ChalkSync.AgentCards.RateLimit, []},
         {ChalkSync.AgentCards.Fanout, []},
         agents_notifications_child(),
