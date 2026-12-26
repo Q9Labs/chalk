@@ -252,6 +252,8 @@ type Querier interface {
 	GetRecordingCapturePlanSource(ctx context.Context, arg GetRecordingCapturePlanSourceParams) (GetRecordingCapturePlanSourceRow, error)
 	GetRecordingCaptureSignalingAuthority(ctx context.Context, arg GetRecordingCaptureSignalingAuthorityParams) (GetRecordingCaptureSignalingAuthorityRow, error)
 	GetRecordingCompletionRecovery(ctx context.Context, arg GetRecordingCompletionRecoveryParams) (RecordingCompletionRecovery, error)
+	// Names the first rule that refuses the recording, or nothing when it can be recovered. A recording has one capture job,
+	// so a job that has failed for good means that no recorder works on it.
 	GetRecordingCompletionRecoveryCandidate(ctx context.Context, arg GetRecordingCompletionRecoveryCandidateParams) (GetRecordingCompletionRecoveryCandidateRow, error)
 	GetRecordingDataKey(ctx context.Context, arg GetRecordingDataKeyParams) (RecordingDataKey, error)
 	GetRecordingDeleteWriteDrain(ctx context.Context, arg GetRecordingDeleteWriteDrainParams) (pgtype.Timestamptz, error)
