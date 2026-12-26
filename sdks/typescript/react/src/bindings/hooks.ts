@@ -93,12 +93,22 @@ export type UseChatResult = Omit<ChatSlice, "messages"> & { readonly messages: r
 
 export function useChat(): UseChatResult {
   const chat = useSnapshotSlice(selectChat);
-  const self = useSelf();
-  const client = useSpaceClient();
-  return useMemo(
-    () => ({ ...chat, react: client.chat.react, messages: chat.messages.map((message) => ({ ...message, reactions: (message.reactions ?? []).map((reaction) => ({ ...reaction, isMine: self.participantId !== null && reaction.participantIds.includes(self.participantId) })) })) }),
-    [chat, client, self.participantId],
-  );
+  const { participantId } = useSelf();
+  const { react } = useSpaceClient().chat;
+  // The store keeps a message's identity until that message changes, and so does this view of it: a new message or reaction leaves every other object as it was.
+  const viewed = useMemo(() => {
+    const views = new WeakMap<ChatMessage, ReactChatMessage>();
+    return (message: ChatMessage): ReactChatMessage => {
+      let view = views.get(message);
+      if (!view) {
+        view = { ...message, reactions: (message.reactions ?? []).map((reaction) => ({ ...reaction, isMine: participantId !== null && reaction.participantIds.includes(participantId) })) };
+        views.set(message, view);
+      }
+      return view;
+    };
+  }, [participantId]);
+  const messages = useMemo(() => chat.messages.map(viewed), [chat.messages, viewed]);
+  return useMemo(() => ({ ...chat, react, messages }), [chat, react, messages]);
 }
 
 /** Actions held while the connection recovers, and whether the user still has to decide about them. */

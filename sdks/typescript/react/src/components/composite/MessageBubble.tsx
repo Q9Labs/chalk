@@ -1,4 +1,4 @@
-import { CHALK_REACTIONS, type ChatMessage, type ChatReactionInput, type ChatAttachment, type ChatReadReceipt } from "@q9labsai/chalk-client";
+import { CHALK_REACTIONS, type ChatMessage, type ChatReactionInput, type ChatAttachment } from "@q9labsai/chalk-client";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon } from "../../utils/icons";
 import { cn } from "../../utils/cn";
@@ -29,7 +29,6 @@ export interface MessageBubbleProps {
   isLastInGroup?: boolean;
   status?: "queued" | "pending" | "sent" | "read";
   attachments?: readonly ChatAttachment[];
-  readBy?: readonly ChatReadReceipt[];
   participantNames?: Readonly<Record<string, string>>;
   onResolveAttachmentUrl?: (attachmentId: string) => Promise<string>;
   onOpenAttachmentOnStage?: (attachment: ChatAttachment) => Promise<void>;
@@ -56,7 +55,6 @@ export const MessageBubble = React.memo<MessageBubbleProps>(
     isLastInGroup = true,
     status = "sent",
     attachments = [],
-    readBy = [],
     participantNames = {},
     onResolveAttachmentUrl,
     onOpenAttachmentOnStage,
@@ -284,7 +282,7 @@ export const MessageBubble = React.memo<MessageBubbleProps>(
               {reactionError}
             </p>
           ) : null}
-          {isLocal && isLastInGroup ? <span className="call-message-status">{status === "queued" ? "Queued · sends when you’re back online" : status === "pending" ? "Sending…" : status === "read" || readBy.length > 0 ? "Read" : "Sent"}</span> : null}
+          {isLocal && isLastInGroup ? <span className="call-message-status">{status === "queued" ? "Queued · sends when you’re back online" : status === "pending" ? "Sending…" : status === "read" ? "Read" : "Sent"}</span> : null}
         </div>
         <dialog
           ref={viewer}
