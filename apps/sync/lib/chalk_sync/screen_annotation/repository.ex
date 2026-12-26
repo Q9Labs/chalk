@@ -29,7 +29,7 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
 
     params = Store.context(identity)
 
-    case Postgrex.query(connection, SQL.episode_status(), params, Database.projection_read()) do
+    case Database.projection_read(connection, SQL.episode_status(), params) do
       {:ok, %{rows: [["ended"]]}} -> "episode_ended"
       _ -> "share_ended"
     end
