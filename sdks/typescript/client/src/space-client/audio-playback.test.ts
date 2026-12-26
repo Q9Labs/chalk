@@ -39,7 +39,7 @@ function blockedCall() {
 it("resumes blocked call audio on the person's first tap or key anywhere, then stops listening", async () => {
   const { page, listening, element, attempts, playback, allow } = blockedCall();
   expect(playback.snapshot.blocked).toBe(true);
-  expect([...listening].sort()).toEqual(["keydown", "pointerdown", "pointerup"]);
+  expect([...listening].sort()).toEqual(["click", "keydown", "pointerdown", "pointerup"]);
 
   // A gesture the browser does not count yet leaves the audio blocked and the listeners in place.
   page.dispatchEvent(new Event("pointerdown"));
@@ -57,7 +57,53 @@ it("resumes blocked call audio on the person's first tap or key anywhere, then s
 
 it("removes the gesture listeners when the call closes while audio is still blocked", () => {
   const { listening, playback } = blockedCall();
-  expect(listening.size).toBe(3);
+  expect(listening.size).toBe(4);
   playback.dispose();
   expect(listening.size).toBe(0);
+});
+
+// The "Sound is off" notice covers a tile. Were it gone before the tap's click, the click would open that tile's Pin sheet.
+it("stays blocked until the click of the tap that brought the sound back is over", async () => {
+  const { page, element, playback, allow } = blockedCall();
+  allow();
+  page.dispatchEvent(new Event("pointerup"));
+  await vi.waitFor(() => expect(element.paused).toBe(false));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(playback.snapshot.blocked).toBe(true);
+
+  let duringClick: boolean | undefined;
+  page.addEventListener("click", () => (duringClick = playback.snapshot.blocked));
+  page.dispatchEvent(new Event("click"));
+  expect(duringClick).toBe(true);
+  await vi.waitFor(() => expect(playback.snapshot.blocked).toBe(false), { timeout: 100 });
+});
+
+it("reports the sound back soon after a tap that never becomes a click", async () => {
+  const { page, playback, allow } = blockedCall();
+  allow();
+  page.dispatchEvent(new Event("pointerup"));
+  await vi.waitFor(() => expect(playback.snapshot.blocked).toBe(false));
+});
+
+it("resumes a silenced chime on the next tap without ever reporting the sound as off", async () => {
+  const page = new EventTarget();
+  vi.stubGlobal("document", page);
+  const reported: boolean[] = [];
+  const playback: AudioPlayback = new AudioPlayback({
+    observeElement: () => ({ played: () => undefined, detach: () => undefined }),
+    changed: () => reported.push(playback.snapshot.blocked),
+  });
+  const context = Object.assign(new EventTarget(), {
+    state: "suspended",
+    resume: async () => {
+      context.state = "running";
+      context.dispatchEvent(new Event("statechange"));
+    },
+  });
+  playback.observeAudioContext(context as unknown as AudioContext);
+  expect(playback.snapshot.blocked).toBe(false);
+
+  page.dispatchEvent(new Event("pointerup"));
+  await vi.waitFor(() => expect(context.state).toBe("running"));
+  expect(reported).not.toContain(true);
 });

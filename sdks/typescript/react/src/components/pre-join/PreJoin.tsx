@@ -90,6 +90,7 @@ function NameField({ displayName, onChange, joining }: { readonly displayName: s
       <label htmlFor="join-display-name" className="text-(length:--type-body-sm) font-semibold">
         Your name
       </label>
+      {/* 16px or more: iOS Safari zooms the page into a smaller field and stays zoomed after the join. */}
       <input
         id="join-display-name"
         autoComplete="name"
@@ -97,7 +98,7 @@ function NameField({ displayName, onChange, joining }: { readonly displayName: s
         readOnly={joining}
         value={displayName}
         onChange={(event) => onChange(event.target.value)}
-        className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-body-lg) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
+        className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-lead) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
       />
     </>
   );

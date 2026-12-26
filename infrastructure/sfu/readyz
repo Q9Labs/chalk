@@ -6,9 +6,9 @@
 # The control port accepts only the API host's address, so every other caller reaches it the way
 # deploy does. Needs the same private directory and SSH key as deploy. A draining node answers 503; its body prints too.
 # It adds `captureWorker`, the capture worker beside the SFU: whether one is installed, the unit's state and last
-# exit status (78 is a worker the control plane revoked, down on purpose), and while it runs the revision of the
-# running container's image and the SHA-256 of the identity deploy started it with, and whether the running SFU opens the
-# capture tap (`sfuCaptureTap`). It is null when the node cannot say.
+# exit status (78 is a worker the control plane revoked, down on purpose), the revision of its build whether or not it runs
+# (empty when the image cannot be read), while it runs the SHA-256 of the identity deploy started it with, and whether the
+# running SFU opens the capture tap (`sfuCaptureTap`). It is null when the node cannot say.
 set -euo pipefail
 
 usage="usage: readyz <staging|production|bench> <node address>"
@@ -39,12 +39,15 @@ podman container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' ch
 [ -f "$unit" ] || { echo "{\"installed\":false,\"sfuCaptureTap\":${tap}}"; exit 0; }
 state="$(systemctl --user -M chalk-sfu@ is-active chalk-recorder-capture 2>/dev/null)"
 status="$(systemctl --user -M chalk-sfu@ show --property ExecMainStatus --value chalk-recorder-capture 2>/dev/null)"
-revision="" certificate=""
+image="" certificate=""
 if [ "$state" = active ]; then
   # The running container's image, not the unit's: a deploy writes the unit before it restarts the worker.
-  revision="$(podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "$(podman container inspect --format '{{.Image}}' chalk-recorder-capture 2>/dev/null)" 2>/dev/null)"
+  image="$(podman container inspect --format '{{.Image}}' chalk-recorder-capture 2>/dev/null)"
   certificate="$(cat /home/chalk-sfu/.config/chalk-sfu/capture-worker.sha256 2>/dev/null)"
 fi
+# A worker that does not run, also for the seconds between two restarts, has the build its unit starts next.
+[ -n "$image" ] || image="$(sed -n 's/^Image=//p' "$unit")"
+revision="$(podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)"
 printf '{"installed":true,"revision":"%s","state":"%s","exitStatus":%d,"certificate":"%s","sfuCaptureTap":%s}\n' "${revision//[^0-9a-z]/}" "${state//[^a-z-]/}" "${status//[^0-9]/}" "${certificate//[^0-9a-f]/}" "$tap"
 WORKER
 )"

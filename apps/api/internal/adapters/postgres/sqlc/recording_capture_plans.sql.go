@@ -50,6 +50,69 @@ func (q *Queries) GetLatestRecordingCapturePlan(ctx context.Context, planHandle 
 	return i, err
 }
 
+const getRecordingCapturePlanEntries = `-- name: GetRecordingCapturePlanEntries :many
+select entry.id,
+    coalesce(entry.account_id, entry.identity_id) as identity,
+    lease.expires_at as last_seen,
+    -- A lease lasts 120 seconds. Sync closes a socket that did not renew for 90, or sent nothing for 100.
+    (entry.status not in ('joining', 'active') or coalesce(lease.expires_at < clock_timestamp() + interval '20 seconds', false))::boolean as gone,
+    coalesce(recording.metadata->'participants_left_out' @> to_jsonb(entry.id::text), false)::boolean as noted
+from recordings recording
+join participants entry
+  on entry.tenant_id = recording.tenant_id
+ and entry.space_id = recording.space_id
+ and entry.episode_id = recording.episode_id
+left join participant_presence_leases lease
+  on lease.tenant_id = entry.tenant_id
+ and lease.space_id = entry.space_id
+ and lease.episode_id = entry.episode_id
+ and lease.participant_id = entry.id
+ and lease.generation = entry.generation
+where recording.id = $1
+  and entry.id = any($2::uuid[])
+`
+
+type GetRecordingCapturePlanEntriesParams struct {
+	RecordingID    pgtype.UUID   `json:"recording_id"`
+	ParticipantIds []pgtype.UUID `json:"participant_ids"`
+}
+
+type GetRecordingCapturePlanEntriesRow struct {
+	ID       pgtype.UUID        `json:"id"`
+	Identity pgtype.UUID        `json:"identity"`
+	LastSeen pgtype.Timestamptz `json:"last_seen"`
+	Gone     bool               `json:"gone"`
+	Noted    bool               `json:"noted"`
+}
+
+// Who a person is and when they were last seen decide who keeps a place. Read only for a class with more entries than a
+// plan holds, because the plan source is the recorder's most frequent read.
+func (q *Queries) GetRecordingCapturePlanEntries(ctx context.Context, arg GetRecordingCapturePlanEntriesParams) ([]GetRecordingCapturePlanEntriesRow, error) {
+	rows, err := q.db.Query(ctx, getRecordingCapturePlanEntries, arg.RecordingID, arg.ParticipantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetRecordingCapturePlanEntriesRow
+	for rows.Next() {
+		var i GetRecordingCapturePlanEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Identity,
+			&i.LastSeen,
+			&i.Gone,
+			&i.Noted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRecordingCapturePlanForCommand = `-- name: GetRecordingCapturePlanForCommand :one
 select plan_handle, revision, job_id, attempt_count, fencing_generation,
     capture_epoch, envelope_digest, tenant_id, space_id, episode_id,
@@ -368,6 +431,103 @@ func (q *Queries) InsertRecordingCapturePlan(ctx context.Context, arg InsertReco
 	return i, err
 }
 
+const listRecordingCaptureTrackEndings = `-- name: ListRecordingCaptureTrackEndings :many
+select ending.publication_id,
+    ceil(extract(epoch from clock_timestamp() - ending.ended_at) * 1000000)::bigint as ended_microseconds_ago
+from (
+    select (held.value->>'publication_id')::text as publication_id,
+        least(
+            (select pause.created_at from sync_media_pauses pause
+             where pause.tenant_id = $1 and pause.episode_id = $2
+               and pause.participant_id = (held.value->>'participant_id')::uuid
+               and pause.source = held.value->>'source'
+               and pause.publication_id = held.value->>'publication_id'),
+            (select fence.created_at from sync_publication_fences fence
+             where fence.tenant_id = $1 and fence.episode_id = $2
+               and fence.participant_id = (held.value->>'participant_id')::uuid
+               and fence.source = held.value->>'source'),
+            (select retired.created_at from recording_capture_retired_publications retired
+             where retired.tenant_id = $1 and retired.episode_id = $2
+               and retired.publication_id = held.value->>'publication_id'),
+            -- The end of the call marks everyone as left at a time of its own; the recording's stop below is the one that counts.
+            (select participant.left_at from participants participant
+             where participant.tenant_id = $1 and participant.episode_id = $2
+               and participant.id = (held.value->>'participant_id')::uuid
+               and participant.status = 'left' and participant.last_left_reason is distinct from 'episode_ended'),
+            -- The first report after the last one that had the track on. A track can go off and on again between two reads
+            -- of the plan, and that earlier time is not when it ended.
+            (select report.created_at
+             from (
+                 select observation.incarnation, observation.sequence from provider_operation_observations observation
+                 where observation.tenant_id = $1 and observation.episode_id = $2
+                   and (observation.incarnation, observation.sequence) >= ($3::bigint, $4::bigint)
+                   and exists (
+                       select 1 from jsonb_array_elements(observation.publications) as publication(value)
+                       where publication.value->>'publication_id' = held.value->>'publication_id'
+                         and (publication.value->>'enabled')::boolean
+                   )
+                 order by observation.incarnation desc, observation.sequence desc
+                 limit 1
+             ) last_on
+             join provider_operation_observations report
+               on report.tenant_id = $1 and report.episode_id = $2
+              and (report.incarnation, report.sequence) > (last_on.incarnation, last_on.sequence)
+             order by report.incarnation, report.sequence
+             limit 1),
+            (select least(pipeline.stop_requested_at, reservation.ends_at) from recording_pipelines pipeline
+             join recording_reservations reservation on reservation.id = pipeline.reservation_id
+             where pipeline.recording_id = $5 and $6::boolean)
+        ) as ended_at
+    from jsonb_array_elements($7::jsonb) as held(value)
+) ending
+where ending.ended_at is not null
+`
+
+type ListRecordingCaptureTrackEndingsParams struct {
+	TenantID            pgtype.UUID `json:"tenant_id"`
+	EpisodeID           pgtype.UUID `json:"episode_id"`
+	ProviderIncarnation int64       `json:"provider_incarnation"`
+	ProviderSequence    int64       `json:"provider_sequence"`
+	RecordingID         pgtype.UUID `json:"recording_id"`
+	Stopped             bool        `json:"stopped"`
+	Held                []byte      `json:"held"`
+}
+
+type ListRecordingCaptureTrackEndingsRow struct {
+	PublicationID        string `json:"publication_id"`
+	EndedMicrosecondsAgo int64  `json:"ended_microseconds_ago"`
+}
+
+// How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
+// explains the removal wins, and a track without one is left out.
+func (q *Queries) ListRecordingCaptureTrackEndings(ctx context.Context, arg ListRecordingCaptureTrackEndingsParams) ([]ListRecordingCaptureTrackEndingsRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingCaptureTrackEndings,
+		arg.TenantID,
+		arg.EpisodeID,
+		arg.ProviderIncarnation,
+		arg.ProviderSequence,
+		arg.RecordingID,
+		arg.Stopped,
+		arg.Held,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecordingCaptureTrackEndingsRow
+	for rows.Next() {
+		var i ListRecordingCaptureTrackEndingsRow
+		if err := rows.Scan(&i.PublicationID, &i.EndedMicrosecondsAgo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockRecordingCapturePlanHandle = `-- name: LockRecordingCapturePlanHandle :exec
 select pg_advisory_xact_lock(hashtextextended($1::text, 2))
 `
@@ -383,6 +543,35 @@ select id from recording_jobs where id = $1 for update
 
 func (q *Queries) LockRecordingCapturePlanJob(ctx context.Context, jobID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockRecordingCapturePlanJob, jobID)
+	return err
+}
+
+const noteRecordingParticipantsLeftOut = `-- name: NoteRecordingParticipantsLeftOut :exec
+update recordings
+set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('participants_left_out', (
+        select jsonb_agg(listed.id order by listed.id)
+        from (
+            select jsonb_array_elements_text(coalesce(metadata->'participants_left_out', '[]'::jsonb)) as id
+            union
+            select unnest($1::text[])
+        ) listed
+    )),
+    updated_at = now()
+where id = (
+    select recording.id from recordings recording
+    where recording.id = $2 and recording.status <> 'deleted'
+    for no key update skip locked
+)
+`
+
+type NoteRecordingParticipantsLeftOutParams struct {
+	ParticipantIds []string    `json:"participant_ids"`
+	RecordingID    pgtype.UUID `json:"recording_id"`
+}
+
+// Adds to the list. It never waits for the row: whoever stays out is noted again at the recorder's next read.
+func (q *Queries) NoteRecordingParticipantsLeftOut(ctx context.Context, arg NoteRecordingParticipantsLeftOutParams) error {
+	_, err := q.db.Exec(ctx, noteRecordingParticipantsLeftOut, arg.ParticipantIds, arg.RecordingID)
 	return err
 }
 

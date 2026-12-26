@@ -34,12 +34,14 @@ func openStateFixture(t *testing.T, retentionSeconds int) (context.Context, *pgx
 	t.Cleanup(func() { conn.Exec(ctx, "DROP SCHEMA "+ident+" CASCADE") })
 	setup := `SET search_path TO ` + ident + `;
 		CREATE TABLE tenants(id uuid PRIMARY KEY, name text NOT NULL);
-		CREATE TABLE episodes(id uuid PRIMARY KEY, config_snapshot jsonb NOT NULL DEFAULT '{}');
-		CREATE TABLE recording_pipelines(recording_id uuid PRIMARY KEY, tenant_id uuid NOT NULL, capture_completed_at timestamptz);
+		CREATE TABLE episodes(id uuid PRIMARY KEY, config_snapshot jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'active');
+		CREATE TABLE sync_publication_grant_reservations(tenant_id uuid NOT NULL, episode_id uuid NOT NULL, status text NOT NULL, control_revision bigint, completed_at timestamptz);
+		CREATE TABLE recording_pipelines(recording_id uuid PRIMARY KEY, tenant_id uuid NOT NULL, capture_completed_at timestamptz, stop_requested_at timestamptz);
 		CREATE TABLE recording_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, state text NOT NULL,
 			tenant_id uuid NOT NULL, recording_id uuid NOT NULL, episode_id uuid NOT NULL, error_code text, error_detail text,
-			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now());
-		CREATE TABLE sync_recordings(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL);
+			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now(),
+			attempt_count integer NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now());
+		CREATE TABLE sync_recordings(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL, failure_code text, completed_at timestamptz);
 		CREATE TABLE artifact_jobs(transcript_id uuid, state text NOT NULL, error_code text);
 		CREATE TABLE transcriptions(id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL,
 			updated_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), source_expires_at timestamptz);

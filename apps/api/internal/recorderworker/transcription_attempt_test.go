@@ -95,7 +95,7 @@ func newMicrophoneTranscriptionFixture(t *testing.T, durationMS int64, version s
 		}
 		// Capture closes the final bundle at the frozen end even when its last
 		// packet runs past it.
-		startMS, endMS := half[0].RecordingRelativeMilliseconds, min(half[len(half)-1].RecordingRelativeMilliseconds+20, durationMS)
+		startMS, endMS := half[0].RecordingRelativeMilliseconds, min(lastStoredMS(half)+20, durationMS)
 		bundle := recordingbundle.Bundle{
 			Version: version,
 			Manifest: recordingbundle.Manifest{

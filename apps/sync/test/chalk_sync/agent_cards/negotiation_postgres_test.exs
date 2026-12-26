@@ -3,8 +3,7 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
 
   alias ChalkSync.AgentCards
   alias ChalkSync.AgentCards.Fanout
-  alias ChalkSync.SyncPostgres
-  alias ChalkSync.TestProcess
+  alias ChalkSync.StuckDatabase
   alias ChalkSync.TestWSClient, as: Client
   alias ChalkSync.Transport.Socket.Agents, as: SocketAgents
   alias ChalkSync.UUID
@@ -82,31 +81,7 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
          port: port,
          first: first
        } do
-    blocker = SyncPostgres.start_connections(database_url(), 1) |> hd()
-    parent = self()
-
-    lock =
-      Task.async(fn ->
-        Postgrex.transaction(
-          blocker,
-          fn connection ->
-            Postgrex.query!(
-              connection,
-              "lock table sync_agent_cards in access exclusive mode",
-              []
-            )
-
-            send(parent, :cards_locked)
-
-            receive do
-              :release -> :ok
-            end
-          end,
-          timeout: 30_000
-        )
-      end)
-
-    assert_receive :cards_locked
+    unlock = StuckDatabase.lock_table("sync_agent_cards")
 
     {:ok, client} = Client.connect(port, "/v1/sync?agents=1")
     client = hello(client, first)
@@ -122,13 +97,29 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
     client = send_frame(client, %{"type" => "ping"})
     assert {:json, %{"type" => "pong"}, client} = recv_type(client, "pong")
 
-    send(lock.pid, :release)
-    Task.await(lock)
+    unlock.()
     # The retry runs every two seconds, so the snapshot lands within a few once the table is free.
     {snapshot, client} = agent_snapshot(client, 6_000)
     assert %{"type" => "agents_snapshot", "cards" => []} = snapshot
     Client.close_tcp(client)
-    TestProcess.stop(blocker)
+  end
+
+  test "a cards read that finds the database stuck holds the call for one try of a second", %{
+    first: first
+  } do
+    state = %{agents: true, identity: first, observability: nil}
+
+    for table <- ["sync_agent_cards", "sync_agent_card_responses", "sync_agent_private_messages"] do
+      {held, result} = StuckDatabase.held(table, fn -> SocketAgents.resync(state, :enter) end)
+      assert {:ok, %{agents_resync_failures: 1} = failed} = result
+      assert held in 900..1_899, "#{table}: the read held the socket for #{held} ms"
+
+      assert_receive {:agents_resync, :enter}, 2_100
+      assert {:push, [{:text, snapshot}], _state} = SocketAgents.resync(failed, :enter)
+      assert %{"type" => "agents_snapshot"} = JSON.decode!(snapshot)
+    end
+
+    assert :ok = Fanout.unsubscribe(first.episode)
   end
 
   test "a resync re-reads and pushes a fresh snapshot in the socket process", %{

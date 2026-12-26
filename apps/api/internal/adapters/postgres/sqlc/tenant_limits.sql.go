@@ -28,10 +28,14 @@ select
     coalesce(sum(greatest(0, extract(epoch from (
         least($1::timestamptz, r.ends_at,
             coalesce(p.capture_completed_at, case when r.state <> 'reserved' then r.updated_at end, $1::timestamptz))
-        - coalesce(p.capture_ready_at, r.starts_at, r.created_at)
+        - p.capture_ready_at
     )))) filter (
-        where coalesce(p.capture_ready_at, r.starts_at, r.created_at) >= $2::timestamptz
-          and coalesce(p.capture_ready_at, r.starts_at, r.created_at) < $2::timestamptz + interval '24 hours'
+        -- A class that waits for a recorder has recorded nothing yet, and may never do so.
+        where p.capture_ready_at >= $2::timestamptz
+          and p.capture_ready_at < $2::timestamptz + interval '24 hours'
+          -- A recording that failed without a piece of media recorded nothing either, also once it is deleted.
+          and (p.state not in ('terminal_failure', 'deleted') or exists (
+              select 1 from recording_bundles b where b.recording_id = p.recording_id and b.codec <> 'gap'))
     ), 0)::double precision as recording_seconds
 from recording_reservations r
 join recording_pipelines p on p.recording_id = r.recording_id and p.tenant_id = r.tenant_id

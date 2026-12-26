@@ -1,6 +1,7 @@
 defmodule ChalkSync.Transport.Socket.Evidence do
   @moduledoc """
-  The kernel records of a participant's v1 socket: when its seat went live in Sync and why the socket closed.
+  The kernel records of a participant's v1 socket: when its seat went live in Sync, why the socket closed, and which
+  annotation commands Sync refused.
 
   `ChalkSync.Obs.EvidenceSink` puts them in the Episode's telemetry outbox, so the API relay delivers them to the
   same Axiom dataset as the client's records and a reader can line up a seat's joins and drops on both sides. A
@@ -8,6 +9,7 @@ defmodule ChalkSync.Transport.Socket.Evidence do
   """
 
   alias ChalkSync.Obs
+  alias ChalkSync.ScreenAnnotation.Protocol
   alias ChalkSync.Stateholder.Identity
   alias ChalkSync.Transport.Socket.Lifecycle
   alias ChalkSync.Transport.SocketClose
@@ -16,6 +18,9 @@ defmodule ChalkSync.Transport.Socket.Evidence do
     hello_timeout dependency_unavailable delivery_failure direct_limit permission_denied protocol_error invalid_token
     invalid_acknowledgement overloaded view_owner_restarted terminal_recovery ack_timeout)
   @phases ~w(awaiting_hello awaiting_attachment recovering live terminal draining)
+
+  # A client may retry a refused command many times a second, and each record is a Postgres insert.
+  @rejection_interval_ms 10_000
 
   @spec live(map()) :: :ok
   def live(%{identity: %Identity{} = identity} = state) do
@@ -44,6 +49,47 @@ defmodule ChalkSync.Transport.Socket.Evidence do
   end
 
   def closed(_state, _reason), do: :ok
+
+  @doc """
+  Records an annotation command Sync refused, from its receipt. The same refusal of the same command on this socket is
+  recorded once per #{div(@rejection_interval_ms, 1_000)} seconds. The record never holds the mark.
+  """
+  @spec annotation_receipt(map(), String.t(), map(), map()) :: map()
+  def annotation_receipt(
+        %{identity: %Identity{} = identity} = state,
+        surface,
+        %{"command" => %{"kind" => command}} = frame,
+        %{"kind" => "rejected", "reason" => reason}
+      ) do
+    now = System.monotonic_time(:millisecond)
+    recorded = Map.get(state, :annotation_rejections, %{})
+    key = {surface, command, reason}
+
+    if now - Map.get(recorded, key, now - @rejection_interval_ms) >= @rejection_interval_ms do
+      fields =
+        identity
+        |> seat(state)
+        |> Map.merge(%{
+          annotation_surface: surface,
+          annotation_command: command,
+          annotation_failure: reason
+        })
+        |> put_present(:layer_id, frame["layer_id"])
+        |> put_present(:operation_skew_ms, operation_skew_ms(reason, frame))
+
+      Obs.fact("sync.annotation.rejected", fields)
+      Map.put(state, :annotation_rejections, Map.put(recorded, key, now))
+    else
+      state
+    end
+  end
+
+  def annotation_receipt(state, _surface, _frame, _receipt), do: state
+
+  defp operation_skew_ms("invalid_target", %{"operation_id" => id}),
+    do: Protocol.operation_skew_ms(id, System.system_time(:millisecond))
+
+  defp operation_skew_ms(_reason, _frame), do: nil
 
   defp seat(identity, state) do
     %{

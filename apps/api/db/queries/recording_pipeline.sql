@@ -23,11 +23,9 @@ with existing as (
         updated_at = now()
     from locked_capacity
     where recording_capacity.id = 1
-      -- Storage retains the prior bound so grandfathered reservations can drain;
-      -- these predicates are the launch policy for new admission.
-      and locked_capacity.reserved_episodes + sqlc.arg(episode_count)::integer <= coalesce(nullif(sqlc.arg(recording_cap)::integer, 0), 10)
-      and locked_capacity.reserved_participants + sqlc.arg(participant_count)::integer <= coalesce(nullif(sqlc.arg(participant_cap)::integer, 0), 100)
-      and locked_capacity.reserved_input_bitrate_bps + sqlc.arg(input_bitrate_bps)::bigint <= coalesce(nullif(sqlc.arg(bitrate_cap_bps)::bigint, 0), 40000000)
+      and locked_capacity.reserved_episodes + sqlc.arg(episode_count)::integer <= sqlc.arg(recording_cap)::integer
+      and locked_capacity.reserved_participants + sqlc.arg(participant_count)::integer <= sqlc.arg(participant_cap)::integer
+      and locked_capacity.reserved_input_bitrate_bps + sqlc.arg(input_bitrate_bps)::bigint <= sqlc.arg(bitrate_cap_bps)::bigint
       and exists (
           select 1 from episodes
           where episodes.tenant_id = sqlc.arg(tenant_id)
@@ -274,7 +272,7 @@ with claimant as (
     where worker_id::text = sqlc.arg(lease_owner)::text
 ), candidate as (
     select recording_jobs.id, recovery.source_expires_at as recovery_expires_at,
-        (recording_jobs.kind = 'capture' and recording_capture_completion_available(recording_jobs.recording_id))::boolean as completion_only,
+        (recording_jobs.kind = 'capture' and recording_capture_finishable(recording_jobs.recording_id))::boolean as completion_only,
         (case when recording_jobs.kind = 'transcription'
                 then recording_transcription_source_expires_at(recording_jobs.recording_id, recording_pipelines.capture_completed_at, episodes.config_snapshot)
                 else recording_pipelines.capture_completed_at +
@@ -287,15 +285,13 @@ with claimant as (
         and recordings.tenant_id = recording_jobs.tenant_id
         and recordings.status <> 'deleted'
     join episodes on episodes.id = recording_jobs.episode_id
-    left join recording_completion_recoveries recovery
-      on recovery.job_id = recording_jobs.id
-     and recovery.fencing_generation = recording_jobs.fencing_generation
-     and recovery.source_expires_at > clock_timestamp()
-     and exists (select 1 from recording_bundles where recording_id = recording_jobs.recording_id)
-     and exists (select 1 from recording_data_keys where recording_id = recording_jobs.recording_id
-                 and capture_epoch = recording_pipelines.capture_epoch)
+    left join recording_completion_recoveries recovery on recovery.job_id = recording_jobs.id
+    -- An operator's recovery opens one attempt past the three.
     cross join lateral (
-        select case when recording_jobs.kind = 'capture' then recording_capture_completion_attempts(recording_jobs.id) else 0 end as attempts
+        select recording_jobs.kind = 'capture' and (recording_capture_completion_attempts(recording_jobs.id) < 3
+            or (recovery.fencing_generation = recording_jobs.fencing_generation
+                and exists (select 1 from recording_bundles where recording_id = recording_jobs.recording_id)
+                and recording_capture_finish_epoch(recording_jobs.recording_id) is not null)) as attempt_left
     ) completion
     -- Transcription preparation runs inside the API, so a render worker claims render jobs only.
     where recording_jobs.kind = sqlc.arg(kind)
@@ -310,17 +306,18 @@ with claimant as (
       and (recording_jobs.kind not in ('render', 'transcription') or
           coalesce((select max(history.retried_at) from recording_job_failure_history history where history.job_id = recording_jobs.id), recording_jobs.created_at) + sqlc.arg(maximum_render_seconds)::integer * interval '1 second' > clock_timestamp())
       and recording_jobs.available_at <= now()
-      -- A colocated worker takes only the captures of its own node, and retries one it failed until it
-      -- has run three attempts. Everyone else leaves a capture to the colocated worker for the grace
-      -- while that worker is healthy and may still retry it.
+      and (recovery.job_id is null or recovery.source_expires_at > clock_timestamp())
+      -- A colocated worker takes only the captures of its own node, and retries one it failed until three
+      -- of its attempts failed within ten minutes. Everyone else leaves a capture to it for the grace while it is healthy, has a
+      -- slot free for that capture and may still retry it.
       and (recording_jobs.kind <> 'capture' or case
           when exists (select 1 from claimant)
               then sqlc.arg(colocated_grace_seconds)::integer > 0
                   and episodes.config_snapshot->'media_plane_binding'->>'provider' = 'chalk_sfu'
                   and episodes.config_snapshot->'media_plane_binding'->>'node' = (select sfu_node from claimant)
                   and recording_capture_colocated_retry_open(recording_jobs.id)
-          else not (sqlc.arg(colocated_grace_seconds)::integer > 0
-                  and recording_capture_held_colocated(recording_jobs.recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+          else recording_jobs.recording_id not in (
+              select held.recording_id from recording_captures_held_colocated(sqlc.arg(colocated_grace_seconds)::integer) as held(recording_id))
           end)
       -- A capture takes a recorder slot only once someone in the call publishes media through the media plane (#1910).
       -- Anonymous public Spaces join and never connect, and each used to hold a slot for its whole linger. Until the
@@ -333,20 +330,22 @@ with claimant as (
           where published.tenant_id = recording_jobs.tenant_id and published.episode_id = recording_jobs.episode_id
             and published.status = 'confirmed' and published.control_revision is not null))
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or sqlc.arg(supports_completion_only)::boolean)
-      and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or (completion.attempts < 3 or recovery.job_id is not null))
-      and (recording_jobs.attempt_count < recording_jobs.attempt_limit or
-          (recording_jobs.kind = 'capture' and (completion.attempts < 3 or recovery.job_id is not null) and
-           recording_capture_completion_available(recording_jobs.recording_id)))
+      and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or completion.attempt_left)
+      -- A capture has no last attempt while the class runs: past its limit it only retries more slowly.
+      and (recording_jobs.kind = 'capture' or recording_jobs.attempt_count < recording_jobs.attempt_limit)
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_operation_id is null or
-          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_completion_available(recording_jobs.recording_id)))
+          (completion.attempt_left and recording_capture_finishable(recording_jobs.recording_id)))
       and (recording_jobs.kind <> 'capture' or
           (recording_reservations.state = 'reserved' and recording_reservations.ends_at > now()) or
-          ((completion.attempts < 3 or recovery.job_id is not null) and recording_capture_completion_available(recording_jobs.recording_id)))
+          (completion.attempt_left and recording_capture_finishable(recording_jobs.recording_id)))
       and ((recording_jobs.kind = 'capture' and recording_pipelines.state in ('reserved', 'retryable_failure'))
         or (recording_jobs.kind = 'transcription' and recording_pipelines.capture_completed_at is not null
             and recording_pipelines.state <> 'deleted')
         or (recording_jobs.kind = 'render' and recording_pipelines.state in ('render_queued', 'retryable_failure')))
-    order by recording_jobs.priority desc, recording_jobs.available_at, recording_jobs.id
+    -- Captures go to the class that has waited longest. Every capture is available from the epoch, so available_at says
+    -- nothing about its turn, and a class whose recorder died keeps its place ahead of younger ones.
+    order by recording_jobs.priority desc,
+        case when recording_jobs.kind = 'capture' then recording_jobs.created_at else recording_jobs.available_at end, recording_jobs.id
     for update of recording_jobs, recording_pipelines skip locked
     limit 1
 ), leased as (
@@ -380,7 +379,8 @@ with claimant as (
             when leased.kind = 'render' then 'rendering'
             else recording_pipelines.state
         end,
-        capture_epoch = case when leased.kind = 'capture' and not leased.completion_only then capture_epoch + 1 else capture_epoch end,
+        capture_epoch = case when leased.kind <> 'capture' then capture_epoch when not leased.completion_only then capture_epoch + 1
+            else coalesce(recording_capture_finish_epoch(leased.recording_id), capture_epoch) end,
         updated_at = now()
     from leased
     where recording_pipelines.recording_id = leased.recording_id
@@ -477,8 +477,7 @@ set lease_expires_at = case when recording_jobs.kind in ('render', 'transcriptio
          where pipelines.recording_id = recording_jobs.recording_id))
         else least(sqlc.arg(lease_expires_at)::timestamptz,
             (select recovery.source_expires_at from recording_completion_recoveries recovery
-             where recovery.job_id = recording_jobs.id
-               and recovery.fencing_generation + 1 = recording_jobs.fencing_generation),
+             where recovery.job_id = recording_jobs.id),
             (select case when (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is true
                          then recording_capture_salvage_deadline(recording_jobs.recording_id) end
              from recording_job_attempt_authorities authority
@@ -497,7 +496,7 @@ where recording_jobs.id = sqlc.arg(id)
       where authority.job_id = recording_jobs.id
         and authority.kind = recording_jobs.kind
         and ((convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
-             or recording_capture_completion_available(recording_jobs.recording_id))
+             or recording_capture_finishable(recording_jobs.recording_id))
         and (recording_jobs.kind not in ('render', 'transcription') or
             (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'hard_deadline')::timestamptz > clock_timestamp())
         and authority.attempt_count = sqlc.arg(attempt_count)
@@ -726,7 +725,7 @@ select selected.id as recording_id,
     case
         when selected.has_artifact and selected.artifact_expires_at <= clock_timestamp() then 'recording_expired'
         when selected.has_artifact or (selected.recording_status = 'completed' and selected.storage_key is not null) then ''
-        when selected.recording_failure_code = 'nothing_to_record' then 'nothing_to_record'
+        when selected.recording_failure_code in ('nothing_to_record', 'no_recorder_free') then selected.recording_failure_code
         when selected.capture_completed_at is null and (selected.pipeline_state = 'terminal_failure' or selected.recording_status = 'failed') then coalesce(selected.capture_error_code, 'capture_failed')
         when selected.capture_completed_at is null then ''
         when selected.source_expires_at <= clock_timestamp() then 'recording_source_expired'
@@ -737,6 +736,7 @@ select selected.id as recording_id,
         when selected.has_artifact and selected.artifact_expires_at <= clock_timestamp() then 'The recording has expired.'
         when selected.has_artifact or (selected.recording_status = 'completed' and selected.storage_key is not null) then ''
         when selected.recording_failure_code = 'nothing_to_record' then 'Nobody had a microphone, camera or screen on, so there was nothing to record.'
+        when selected.recording_failure_code = 'no_recorder_free' then 'The call ended before a recorder was free, so nothing was recorded.'
         when selected.capture_completed_at is null and (selected.pipeline_state = 'terminal_failure' or selected.recording_status = 'failed') then 'The recording capture did not complete.'
         when selected.capture_completed_at is null then ''
         when selected.source_expires_at <= clock_timestamp() or export_job.error_code = 'recording_source_expired' then 'The recording source expired before rendering completed.'
@@ -799,7 +799,7 @@ where jobs.id = sqlc.arg(job_id);
 -- still salvage, because nobody flushed the tail.
 with completion_eligibility as materialized (
     select jobs.id,
-        recording_capture_completion_available(jobs.recording_id) as completion_available,
+        recording_capture_finishable(jobs.recording_id) as completion_available,
         (recording_capture_stop_confirmed(jobs.recording_id) or (
             exists (
                 select 1 from recording_job_attempt_authorities authority
@@ -885,6 +885,8 @@ with completion_eligibility as materialized (
     where eligibility.completion_available and not eligibility.stop_confirmed
     returning event_id
 ), reservation as (
+    -- A completion that waited out a fault of the API gave its place back earlier, so what follows a finished capture
+    -- must not depend on this release.
     select recording_pipelines.recording_id, recording_reservations.id,
         recording_reservations.participant_count, recording_reservations.input_bitrate_bps
     from pipeline
@@ -915,8 +917,7 @@ with completion_eligibility as materialized (
         sqlc.arg(payload_schema_version), 'pending', sqlc.arg(priority), now(), sqlc.arg(attempt_limit)
     from completed
     join tenants on tenants.id = completed.tenant_id
-    where exists (select 1 from reservation_release)
-      and tenants.recording_render_mode = 'automatic'
+    where tenants.recording_render_mode = 'automatic'
     on conflict (recording_id, kind) do nothing
     returning *
 ), render_journey as (
@@ -943,8 +944,7 @@ with completion_eligibility as materialized (
         sqlc.arg(priority), now(), sqlc.arg(attempt_limit)
     from completed
     join episodes on episodes.id = completed.episode_id
-    where exists (select 1 from reservation_release)
-      and sqlc.arg(transcription_enabled)::boolean
+    where sqlc.arg(transcription_enabled)::boolean
       and episodes.config_snapshot -> 'artifact_policy' -> 'transcription' ->> 'mode' in ('automatic', 'on_demand')
     on conflict (recording_id, kind) do nothing
 ), source_cleanup_objects as (
@@ -995,10 +995,15 @@ where recording_publish_completed_capture_stop(pipeline.recording_id, sqlc.narg(
 -- name: FailRecordingJob :one
 with failure_policy as (
     select jobs.id,
-        (jobs.kind = 'capture' and ((sqlc.narg(error_code)::text in ('capture_completion_failed', 'capture_stop_publication_failed')
+        (jobs.kind = 'capture' and ((sqlc.narg(error_code)::text in ('capture_completion_failed', 'capture_completion_unavailable', 'capture_stop_publication_failed')
          and pipelines.stop_requested_at is not null)
-         or recording_capture_completion_available(jobs.recording_id)))::boolean as completion_failure,
+         or recording_capture_finishable(jobs.recording_id)))::boolean as completion_failure,
         case when jobs.kind = 'capture' then recording_capture_completion_attempts(jobs.id) else 0 end as completion_attempts,
+        -- The capture is not at fault, so this attempt counts toward no limit.
+        (jobs.kind = 'capture' and (sqlc.narg(error_code)::text is not distinct from 'capture_stop_publication_failed'
+         or (sqlc.narg(error_code)::text is not distinct from 'capture_completion_unavailable'
+             and recording_capture_completion_retry_open(jobs.recording_id))))::boolean as uncounted,
+        recording_capture_slow_retry_at(jobs.id) as slow_retry_at,
         sqlc.arg(terminal)::boolean as forced_terminal
     from recording_jobs jobs
     left join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
@@ -1006,14 +1011,14 @@ with failure_policy as (
 ), failed as (
     update recording_jobs
     set state = case when failure_policy.forced_terminal then 'terminal_failure' when failure_policy.completion_failure then
-            case when failure_policy.completion_attempts >= 3 and sqlc.narg(error_code)::text is distinct from 'capture_stop_publication_failed' then 'terminal_failure' else 'pending' end
-        when attempt_count >= attempt_limit then 'terminal_failure' else 'pending' end,
-        available_at = sqlc.arg(available_at),
+            case when failure_policy.completion_attempts >= 3 and not failure_policy.uncounted then 'terminal_failure' else 'pending' end
+        when kind <> 'capture' and attempt_count >= attempt_limit then 'terminal_failure' else 'pending' end,
+        available_at = greatest(sqlc.arg(available_at), failure_policy.slow_retry_at),
         lease_token = null, lease_owner = null, lease_expires_at = null,
         error_code = sqlc.arg(error_code), error_detail = sqlc.arg(error_detail),
         terminal_at = case when failure_policy.forced_terminal then now() when failure_policy.completion_failure then
-            case when failure_policy.completion_attempts >= 3 and sqlc.narg(error_code)::text is distinct from 'capture_stop_publication_failed' then now() else null end
-            when attempt_count >= attempt_limit then now() else null end,
+            case when failure_policy.completion_attempts >= 3 and not failure_policy.uncounted then now() else null end
+            when kind <> 'capture' and attempt_count >= attempt_limit then now() else null end,
         updated_at = now()
     from failure_policy
     where recording_jobs.id = failure_policy.id
@@ -1046,8 +1051,9 @@ with failure_policy as (
     on conflict do nothing
 ), publication_failure as (
     insert into recording_capture_publication_failures(job_id, attempt_count, fencing_generation)
-    select id, attempt_count, fencing_generation from failed
-    where kind = 'capture' and sqlc.narg(error_code)::text = 'capture_stop_publication_failed'
+    select failed.id, failed.attempt_count, failed.fencing_generation from failed
+    join failure_policy on failure_policy.id = failed.id
+    where failure_policy.uncounted
     on conflict do nothing
 ), pipeline as (
     update recording_pipelines
@@ -1094,7 +1100,8 @@ with failure_policy as (
     from pipeline
     join recording_pipelines on recording_pipelines.recording_id = pipeline.recording_id
     join recording_reservations on recording_reservations.id = recording_pipelines.reservation_id
-    where pipeline.job_state = 'terminal_failure'
+    -- Completion records nothing, so a day of retries must not hold a place among the running recordings.
+    where (pipeline.job_state = 'terminal_failure' or (select completion_failure and uncounted from failure_policy))
       and recording_reservations.state = 'reserved'
 ), capacity_release as (
     update recording_capacity
@@ -1114,7 +1121,8 @@ with failure_policy as (
 select failed.id, failed.tenant_id, failed.episode_id, failed.recording_id, failed.kind, failed.idempotency_key,
     failed.payload_schema_version, failed.state, failed.priority, failed.available_at, failed.attempt_count,
     failed.attempt_limit, failed.lease_token, failed.lease_owner, failed.lease_expires_at, failed.fencing_generation,
-    failed.error_code, failed.error_detail, failed.terminal_at, failed.updated_at, failed.created_at
+    failed.error_code, failed.error_detail, failed.terminal_at, failed.updated_at, failed.created_at,
+    (failed.state = 'pending' and (select slow_retry_at is not null from failure_policy))::boolean as retries_slowly
 from failed cross join (select count(*) from reservation_release) released;
 
 -- name: RelinquishCaptureRecordingJob :one
@@ -1254,8 +1262,12 @@ with completed_captures as materialized (
         jobs.kind in ('render', 'transcription') and
             coalesce((select max(history.retried_at) from recording_job_failure_history history where history.job_id = jobs.id), jobs.created_at) + sqlc.arg(maximum_render_seconds)::integer * interval '1 second' <= clock_timestamp() as execution_deadline_reached,
         (jobs.kind = 'capture' and pipelines.stop_requested_at is not null)::boolean as capture_stopped,
-        (jobs.kind = 'capture' and recording_capture_completion_available(jobs.recording_id))::boolean as completion_only,
-        case when jobs.kind = 'capture' then recording_capture_completion_attempts(jobs.id) else 0 end as completion_attempts
+        (jobs.kind = 'capture' and recording_capture_finishable(jobs.recording_id))::boolean as completion_only,
+        case when jobs.kind = 'capture' then recording_capture_completion_attempts(jobs.id) else 0 end as completion_attempts,
+        -- The worker lost touch with the API while it completed, or died; the stored capture is not at fault.
+        (jobs.kind = 'capture' and jobs.state = 'leased' and recording_capture_finishable(jobs.recording_id)
+            and recording_capture_completion_retry_open(jobs.recording_id))::boolean as uncounted,
+        recording_capture_slow_retry_at(jobs.id) as slow_retry_at
     from recording_jobs jobs
     join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
     join episodes on episodes.id = jobs.episode_id
@@ -1274,17 +1286,21 @@ with completed_captures as materialized (
                where recovery.job_id = jobs.id and recovery.fencing_generation = jobs.fencing_generation
                  and recovery.source_expires_at > clock_timestamp()
                  and exists (select 1 from recording_bundles where recording_id = jobs.recording_id)
-                 and exists (select 1 from recording_data_keys where recording_id = jobs.recording_id
-                             and capture_epoch = pipelines.capture_epoch)
+                 and recording_capture_finish_epoch(jobs.recording_id) is not null
            ))
     for update of jobs skip locked
 ), recovered as (
     update recording_jobs
-    set state = case when (attempt_count >= attempt_limit and not expired.completion_only) or expired.source_expired or expired.execution_deadline_reached or
-            (expired.capture_stopped and (not expired.completion_only or expired.completion_attempts >= 3)) then 'terminal_failure' else 'pending' end,
-        available_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null,
-        terminal_at = case when (attempt_count >= attempt_limit and not expired.completion_only) or expired.source_expired or expired.execution_deadline_reached or
-            (expired.capture_stopped and (not expired.completion_only or expired.completion_attempts >= 3)) then now() else null end,
+    set state = case when (kind <> 'capture' and attempt_count >= attempt_limit) or expired.source_expired or expired.execution_deadline_reached or
+            (expired.capture_stopped and (not expired.completion_only or (expired.completion_attempts >= 3 and not expired.uncounted))) then 'terminal_failure' else 'pending' end,
+        -- A completion that waits out a fault of the API keeps its own retry time. The first loss is retried at once, each later one waits a minute longer.
+        available_at = case when expired.prior_state = 'pending' and exists (
+                select 1 from recording_capture_publication_failures failure where failure.job_id = expired.id and failure.attempt_count = recording_jobs.attempt_count
+                    and failure.fencing_generation = recording_jobs.fencing_generation) then available_at
+            else greatest(expired.slow_retry_at, now() + case when expired.uncounted then least((select count(*) from recording_capture_publication_failures failure where failure.job_id = expired.id), 10) else 0 end * interval '1 minute') end,
+        lease_token = null, lease_owner = null, lease_expires_at = null,
+        terminal_at = case when (kind <> 'capture' and attempt_count >= attempt_limit) or expired.source_expired or expired.execution_deadline_reached or
+            (expired.capture_stopped and (not expired.completion_only or (expired.completion_attempts >= 3 and not expired.uncounted))) then now() else null end,
         error_code = case when expired.source_expired then 'recording_source_expired' when expired.execution_deadline_reached then 'render_deadline_exceeded'
             when expired.completion_only and expired.prior_state = 'leased' then 'capture_completion_expired'
             when expired.completion_only then coalesce(error_code, 'capture_completion_expired')
@@ -1318,14 +1334,23 @@ with completed_captures as materialized (
     where expired.prior_state = 'leased' and recovered.attempt_count > 0 and recovered.fencing_generation > 0
       and expired.prior_lease_owner is not null and expired.prior_lease_owner <> ''
     on conflict do nothing
+), uncounted_attempt as (
+    insert into recording_capture_publication_failures(job_id, attempt_count, fencing_generation)
+    select recovered.id, recovered.attempt_count, recovered.fencing_generation from recovered
+    join expired on expired.id = recovered.id
+    where expired.uncounted
+      and exists (select 1 from recording_job_attempt_authorities authority where authority.job_id = recovered.id
+                  and authority.attempt_count = recovered.attempt_count and authority.fencing_generation = recovered.fencing_generation)
+    on conflict do nothing
 ), pipeline as (
     update recording_pipelines
     set state = case when recovered.state = 'terminal_failure' then 'terminal_failure' else 'retryable_failure' end,
         updated_at = now()
     from recovered
+    join expired on expired.id = recovered.id
     where recording_pipelines.recording_id = recovered.recording_id
       and recovered.kind <> 'transcription'
-    returning recording_pipelines.recording_id, recovered.state as job_state
+    returning recording_pipelines.recording_id, recovered.state as job_state, expired.uncounted
 ), recovered_transcription_allocation_cleanup as (
     insert into transcription_cleanup_jobs (
         id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
@@ -1360,7 +1385,9 @@ with completed_captures as materialized (
     from pipeline
     join recording_pipelines on recording_pipelines.recording_id = pipeline.recording_id
     join recording_reservations on recording_reservations.id = recording_pipelines.reservation_id
-    where pipeline.job_state = 'terminal_failure' and recording_reservations.state = 'reserved'
+    where (pipeline.job_state = 'terminal_failure'
+           or pipeline.uncounted)
+      and recording_reservations.state = 'reserved'
 ), capacity_release as (
     update recording_capacity
     set reserved_episodes = reserved_episodes - (select count(*) from reservation),
@@ -1380,7 +1407,8 @@ select recovered.id, recovered.tenant_id, recovered.episode_id, recovered.record
     recovered.idempotency_key, recovered.payload_schema_version, recovered.state, recovered.priority,
     recovered.available_at, recovered.attempt_count, recovered.attempt_limit, recovered.lease_token,
     recovered.lease_owner, recovered.lease_expires_at, recovered.fencing_generation, recovered.error_code,
-    recovered.error_detail, recovered.terminal_at, recovered.updated_at, recovered.created_at
+    recovered.error_detail, recovered.terminal_at, recovered.updated_at, recovered.created_at,
+    (recovered.state = 'pending' and exists (select 1 from expired where expired.id = recovered.id and expired.slow_retry_at is not null))::boolean as retries_slowly
 from recovered cross join (select count(*) from reservation_release) released;
 
 -- name: ListRecordingDeadLetters :many
@@ -1420,23 +1448,10 @@ with expired_annotations as (
     join recording_jobs on recording_jobs.recording_id = recording_reservations.recording_id
         and recording_jobs.kind = 'capture'
     join episodes on episodes.id = recording_reservations.episode_id
-    cross join lateral (
-        select min(published.completed_at) as first_at
-        from sync_publication_grant_reservations published
-        where published.tenant_id = recording_reservations.tenant_id
-          and published.episode_id = recording_reservations.episode_id
-          and published.status = 'confirmed' and published.control_revision is not null
-    ) publication
     where recording_reservations.state = 'reserved'
-      -- An automatic recording's capture is claimable only after the first publication (#1910), so the 10 minutes a
-      -- recorder gets to claim it count from then. A live call nobody publishes in yet keeps its reservation until the
-      -- call ends or the reservation's own end passes, after which no claim could start it.
-      and (recording_reservations.ends_at <= sqlc.arg(now) or
-           case when episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' is distinct from 'automatic'
-                    then coalesce(recording_reservations.starts_at, recording_reservations.created_at) + interval '10 minutes' <= sqlc.arg(now)
-                when publication.first_at is null then episodes.status <> 'active'
-                else greatest(coalesce(recording_reservations.starts_at, recording_reservations.created_at), publication.first_at)
-                    + interval '10 minutes' <= sqlc.arg(now) end)
+      -- A class waits for a recorder as long as it runs, and one whose end failed runs again. Only a finished end, or
+      -- the reservation's own end, after which no claim could start it, gives the place back.
+      and (recording_reservations.ends_at <= sqlc.arg(now) or episodes.status = 'ended')
       and recording_pipelines.state = 'reserved'
       and recording_jobs.state = 'pending'
       and recording_jobs.attempt_count = 0
@@ -1588,6 +1603,7 @@ with authorized as (
             and authority.lease_token = sqlc.arg(lease_token)
             and authority.lease_owner = sqlc.arg(lease_owner)
       )
+    for share of recording_jobs
 )
 insert into recording_bundles (
     id, tenant_id, recording_id, capture_job_id, sequence_number, fencing_generation,

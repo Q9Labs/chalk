@@ -119,8 +119,7 @@ func (r RecordingLifecycleRepository) publish(ctx context.Context, authority rec
 			return recordinglifecycle.Publication{}, recordingLifecycleRepositoryError("record capture duration limit", err)
 		}
 	}
-	// Episode end already publishes the stopped state in Sync. A fresh capture
-	// authority may acknowledge that state without creating another operation.
+	// Episode end already publishes the stopped state in Sync. A fresh capture authority may acknowledge it without an operation.
 	if operationName == recordingCaptureStoppedOperation && authorityRow.EpisodeStopApplied {
 		if err := transaction.Commit(ctx); err != nil {
 			return recordinglifecycle.Publication{}, recordingLifecycleRepositoryError("commit episode stop acknowledgment", err)
@@ -158,7 +157,7 @@ func (r RecordingLifecycleRepository) publish(ctx context.Context, authority rec
 		return recordinglifecycle.Publication{}, err
 	}
 	fingerprint := lifecycleRequestFingerprint(payload, occurredAt, noPublisher)
-	if !lifecycleStatusAllowsNewOperation(authorityRow.RecordingStatus, operationName) && !(deadlineStop && (authorityRow.RecordingStatus == "starting" || authorityRow.RecordingStatus == "recording")) {
+	if !lifecycleStatusAllows(authorityRow, operationName) && !(deadlineStop && (authorityRow.RecordingStatus == "starting" || authorityRow.RecordingStatus == "recording")) {
 		return recordinglifecycle.Publication{}, fmt.Errorf("recording status %q rejects %s: %w", authorityRow.RecordingStatus, operationName, recordinglifecycle.ErrAuthorityMismatch)
 	}
 	var webhookMetric webhookCommitMetric
@@ -177,12 +176,13 @@ func (r RecordingLifecycleRepository) publish(ctx context.Context, authority rec
 		if err := freezeRecordingPresentationSource(ctx, queries, ids, authority.CaptureEpoch, occurredAt); err != nil {
 			return recordinglifecycle.Publication{}, err
 		}
-	}
-	if operationName == recordingCaptureReadyOperation {
 		webhookMetric, err = produceRecordingWebhook(ctx, transaction, id(ids.tenantID), id(ids.recordingID), "started", occurredAt, "")
 		if err != nil {
 			return recordinglifecycle.Publication{}, err
 		}
+	}
+	if authorityRow.EpisodeStopApplied {
+		return recordinglifecycle.Publication{}, commitReadyAfterEpisodeEnd(ctx, transaction, webhookMetric)
 	}
 	journey, err := recordingLifecycleJourneyFromContext(ctx)
 	if err != nil {
@@ -271,11 +271,11 @@ func lifecycleOperationID(row sqlc.LockRecordingCaptureLifecycleAuthorityRow, op
 	return utilities.IDFromBytes(row.StopExternalOperationID.Bytes).String(), nil
 }
 
-func lifecycleStatusAllowsNewOperation(recordingStatus, operationName string) bool {
+func lifecycleStatusAllows(row sqlc.LockRecordingCaptureLifecycleAuthorityRow, operationName string) bool {
 	if operationName == recordingCaptureReadyOperation {
-		return recordingStatus == "starting"
+		return row.RecordingStatus == "starting" || row.EpisodeStopApplied
 	}
-	return recordingStatus == "stopping"
+	return row.RecordingStatus == "stopping"
 }
 
 type readyPayload struct {

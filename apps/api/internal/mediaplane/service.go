@@ -51,19 +51,6 @@ type EnsureEpisodeInput struct {
 	Metadata   map[string]string
 }
 
-type CreateJoinInput struct {
-	Provider              Provider
-	Scope                 Scope
-	Episode               Episode
-	ParticipantName       string
-	ExternalParticipantID string
-	ParticipantPreset     string
-	Metadata              map[string]string
-	// AllowRelay lets the media plane hand out relay (TURN) credentials. Only
-	// callers attributable to an authenticated owner set it.
-	AllowRelay bool
-}
-
 type ResumeJoinInput struct {
 	Provider              Provider
 	Scope                 Scope
@@ -153,6 +140,8 @@ type Join struct {
 	ClientPayload  map[string]any
 	ExpiresAt      time.Time
 	Metadata       map[string]string
+	// HandsOutUnused reports a call server that gives a repeated create the connection nobody has used yet.
+	HandsOutUnused bool
 }
 
 type Usage struct {

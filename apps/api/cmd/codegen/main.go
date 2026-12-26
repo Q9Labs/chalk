@@ -657,6 +657,11 @@ func applyFieldConstraints(schema map[string]any, schemaName string, fieldName s
 		schema[lengthUnitExtension] = codePointLengthUnit
 	}
 	applyAdmissionFieldConstraints(schema, request, schemaName, fieldName)
+	if schemaName == "CreateEpisodeRequest" && fieldName == "country" {
+		schema["description"] = "Where the Episode's people are, as an ISO 3166-1 alpha-2 code such as SA or GB, so it starts on the media node nearest them. " +
+			"Alpha-3 codes, English names and KSA, UAE, UK and USA are accepted too. Only a Tenant API key or service principal can set it; a browser session's is ignored. " +
+			"An empty value, XX and T1 mean no country, and an unrecognized value is logged and ignored, never rejected."
+	}
 	if fieldName == "email" {
 		schema["format"] = "email"
 	}
@@ -696,7 +701,8 @@ func applyFieldConstraints(schema map[string]any, schemaName string, fieldName s
 
 func requestFieldAllowsEmpty(schemaName string, fieldName string) bool {
 	return (schemaName == "RequestTranscriptRequest" && fieldName == "language") ||
-		(schemaName == "ProblemReportRequest" && fieldName == "diagnostics")
+		(schemaName == "ProblemReportRequest" && fieldName == "diagnostics") ||
+		(schemaName == "CreateEpisodeRequest" && fieldName == "country")
 }
 
 func jsonFieldName(field reflect.StructField) (string, bool) {

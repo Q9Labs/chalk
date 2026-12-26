@@ -2,9 +2,21 @@ defmodule ChalkSync.Transport.SocketContext do
   @moduledoc "Bounded request and verified identity fields for socket lifecycle evidence."
   alias ChalkSync.Observability
   alias ChalkSync.Stateholder.Identity
-  alias Plug.Conn.Query
 
+  @doc "The request's fields. The query is decoded here only when the route has not decoded it yet."
   def request(conn) do
+    agent = conn |> Plug.Conn.get_req_header("user-agent") |> List.first()
+
+    %{
+      client_ip: client_ip(conn),
+      user_agent: if(agent && String.valid?(agent), do: String.slice(agent, 0, 512)),
+      close_code: nil
+    }
+    |> Map.merge(client_build(conn))
+  end
+
+  @doc "The person's address, read without decoding the query, so a limit on it comes first."
+  def client_ip(conn) do
     edge_ip = conn |> Plug.Conn.get_req_header("cf-connecting-ip") |> List.first()
 
     ip =
@@ -13,14 +25,7 @@ defmodule ChalkSync.Transport.SocketContext do
         _unknown -> conn.remote_ip
       end
 
-    agent = conn |> Plug.Conn.get_req_header("user-agent") |> List.first()
-
-    %{
-      client_ip: ip |> :inet.ntoa() |> to_string(),
-      user_agent: if(agent && String.valid?(agent), do: String.slice(agent, 0, 512)),
-      close_code: nil
-    }
-    |> Map.merge(client_build(conn.query_string))
+    ip |> :inet.ntoa() |> to_string()
   end
 
   # A native SDK names its host app and versions in the entry query, since its User-Agent is bare
@@ -28,8 +33,8 @@ defmodule ChalkSync.Transport.SocketContext do
   @client_build ~w(host_app_id app_version sdk_version)a
   @client_value ~r/\A[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/
 
-  def client_build(query_string) do
-    query = Query.decode(query_string || "", %{}, true)
+  defp client_build(conn) do
+    query = Plug.Conn.fetch_query_params(conn).query_params
 
     for field <- @client_build,
         value = query[Atom.to_string(field)],

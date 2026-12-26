@@ -82,6 +82,17 @@ export function makeJoinAttempt(input: { readonly telemetry: TelemetryOutbox | u
   };
 }
 
+/**
+ * The step an attempt stopped at: the one that failed, else the newest still running, not the outer join span a failure ends after it.
+ * The capture runs beside the other steps, so the last one to end is not where the attempt was waiting.
+ */
+function stoppedAt(steps: readonly ConnectionJoinTraceEvent[]): ConnectionJoinTraceEvent["step"] {
+  const ended = new Set(steps.filter((span) => span.outcome !== "started").map((span) => span.spanId));
+  const newestFirst = [...steps].reverse();
+  const stopped = newestFirst.find((span) => span.outcome === "failed") ?? newestFirst.find((span) => !ended.has(span.spanId)) ?? newestFirst[0];
+  return stopped?.step ?? "join";
+}
+
 /** Why, who and at which step a join attempt that never went live gave out. */
 function abandonment(cause: Cause.Cause<ConnectionLifecycleFailure>, leftByLeave: LeaveInitiator | null, trace: readonly ConnectionJoinTraceEvent[], startedAt: number) {
   // Only a Leave or the client's own teardown interrupts a join, so an interrupt no Leave named is close().
@@ -89,8 +100,7 @@ function abandonment(cause: Cause.Cause<ConnectionLifecycleFailure>, leftByLeave
   const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
   return {
     abandon_reason: leftBy === "close" ? leftBy : leftBy ? "leave" : "failed",
-    // The last step this attempt ended, not the outer join span a failure ends after it.
-    join_step: trace.reduce((step, span) => (span.step !== "join" && span.timestamp >= startedAt ? span.step : step), "join"),
+    join_step: stoppedAt(trace.filter((span) => span.step !== "join" && span.timestamp >= startedAt)),
     ...(leftBy ? { leave_initiator: leftBy } : failure && { code: failure.code }),
   } as const;
 }

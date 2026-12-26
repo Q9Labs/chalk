@@ -31,6 +31,17 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationClaims do
     end)
   end
 
+  def retry_operation_soon(connection, %EpisodeKey{} = episode, operation) do
+    seconds = SQL.retry_seconds(operation.attempt_count)
+
+    params =
+      Scope.episode(episode) ++
+        [UUID.dump!(operation.external_operation_id), operation.attempt_count, seconds]
+
+    Postgrex.query!(connection, SQL.retry_operation_soon(), params, timeout: 2_000)
+    seconds
+  end
+
   def read_operation(%EpisodeKey{} = episode, external_operation_id)
       when is_binary(external_operation_id) do
     case UUID.dump(external_operation_id) do

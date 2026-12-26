@@ -100,6 +100,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #connectStartedAt: number | null = null;
   #connectAttemptCount = 0;
   readonly #closes = new V1SocketCloseLog();
+  #welcomedSocket: V1Socket | null = null;
   #lastHeartbeatReplyAt: number | null = null;
   #extensions = v1NegotiatedExtensions();
   #focusCleanup: (() => void) | null = null;
@@ -474,7 +475,7 @@ export class V1SyncClient implements V1CollaborationClient {
     }
     const connectionGeneration = ++this.#connectionGeneration;
     this.#socket = socket;
-    const token = prefetchDialToken(() => this.#options.token());
+    const token = prefetchDialToken(() => this.#options.token(this.#closes.seatTurnedAway));
     this.#dial.start(
       this.#clock(),
       () => {
@@ -514,6 +515,7 @@ export class V1SyncClient implements V1CollaborationClient {
       ...(this.#lastHeartbeatReplyAt === null ? {} : { heartbeat_gap_ms: this.#now() - this.#lastHeartbeatReplyAt }),
     });
     this.#closes.record(event, this.#started, socket === this.#socket && this.#phase.phase === "live");
+    if (socket === this.#socket && this.#opened && socket !== this.#welcomedSocket && event.code !== CLIENT_RESTART_CLOSE_CODE) this.#closes.turnedAway(event);
     if (socket === this.#socket && this.#dialing) {
       this.#connectFailure = { ...this.#connectDiagnostic(), closeCode: event.code, closeReason: safeSyncCloseReason(event.reason) };
       this.#emit();
@@ -697,6 +699,8 @@ export class V1SyncClient implements V1CollaborationClient {
   async #welcome(frame: ServerFrame<"welcome">): Promise<void> {
     if (this.#phase.phase !== "recovering" || this.#recovery) throw new V1ReplicaError("unexpected welcome");
     this.#baggageHelloSocket = null;
+    this.#welcomedSocket = this.#socket;
+    this.#closes.welcomed();
     this.#collaborationState.acceptWelcome(frame);
     this.#extensions = v1NegotiatedExtensions(frame);
     this.agents.welcomed(this.#extensions.agents);

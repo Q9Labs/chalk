@@ -253,6 +253,7 @@ func newCapturePlanWakeID(t *testing.T) utilities.ID {
 }
 
 type capturePlanReconcileCounter struct {
+	captureplan.Repository
 	reconciles atomic.Int64
 	found      atomic.Bool
 }

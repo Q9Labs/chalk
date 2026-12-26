@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "0c02a77bc0cf"
+  @schema_ver "5bff6a4afcfd"
 
   @events %{
     "client.call_ended" => %{
@@ -301,6 +301,35 @@ defmodule ChalkSync.Obs.Registry do
         }
       }
     },
+    "sync.annotation.rejected" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "episode_id" => %{
+          "required" => true
+        },
+        "participant_id" => %{
+          "required" => true
+        },
+        "annotation_surface" => %{
+          "required" => true
+        },
+        "annotation_command" => %{
+          "required" => true
+        },
+        "annotation_failure" => %{
+          "required" => true
+        },
+        "layer_id" => %{
+          "required" => false
+        },
+        "operation_skew_ms" => %{
+          "required" => false
+        }
+      }
+    },
     "sync.episode.ended" => %{
       "kind" => "fact",
       "dataset" => "lifecycle",
@@ -428,6 +457,24 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "trail",
       "required" => false,
       "values" => nil
+    },
+    "annotation_command" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["bind", "commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"]
+    },
+    "annotation_failure" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict"]
+    },
+    "annotation_surface" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["screen", "document"]
     },
     "app_build" => %{
       "type" => "string",
@@ -735,6 +782,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => true,
       "values" => ["op", "transition", "decision", "surface", "fact"]
     },
+    "layer_id" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "leave_initiator" => %{
       "type" => "enum",
       "group" => "event",
@@ -798,6 +851,12 @@ defmodule ChalkSync.Obs.Registry do
     "op_id" => %{
       "type" => "id",
       "group" => "record",
+      "required" => false,
+      "values" => nil
+    },
+    "operation_skew_ms" => %{
+      "type" => "int",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },

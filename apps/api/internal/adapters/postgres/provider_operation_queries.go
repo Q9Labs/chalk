@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/mediapublications"
 	"github.com/q9labs/chalk/apps/api/internal/provideroperations"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 type providerOperationDBTX interface {
@@ -38,8 +39,8 @@ type providerOperationQuerier interface {
 	InsertProviderObservation(context.Context, insertProviderObservationParams) (providerOperationObservationRow, error)
 	GetProviderObservation(context.Context, getProviderObservationParams) (providerOperationObservationRow, error)
 	LatestProviderObservation(context.Context, providerObservationIdentityParams) (providerOperationObservationRow, error)
-	ListProviderObservations(context.Context, listProviderObservationsParams) ([]providerOperationObservationRow, error)
 	ListPublicationParticipants(context.Context, providerObservationIdentityParams) ([]mediapublications.PublicationParticipant, error)
+	SettledPublicationOwners(context.Context, providerObservationIdentityParams, []pgtype.UUID) ([]utilities.ID, error)
 }
 
 type providerOperationReceiptRow struct {

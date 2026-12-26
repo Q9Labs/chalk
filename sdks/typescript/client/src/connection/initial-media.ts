@@ -13,6 +13,12 @@ export type InitialMedia = (
   }>,
 ) => Effect.Effect<MediaStream, unknown>;
 
+/** Captures straight from the devices, for a connection no media controller drives. */
+export const captureFrom =
+  (devices: ConnectionMediaDevices): InitialMedia =>
+  ({ microphone, camera }) =>
+    Effect.tryPromise({ try: () => (microphone || camera ? devices.getUserMedia({ audio: microphone, video: camera }) : Promise.resolve(streamFromTracks([]))), catch: (cause) => cause });
+
 /** A failing release is reported but does not replace the Leave or join failure that is already being handled. */
 export function releaseLocalTracks(devices: ConnectionMediaDevices, tracks: readonly MediaStreamTrack[]): Effect.Effect<void> {
   return Effect.try({

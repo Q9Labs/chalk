@@ -2,7 +2,7 @@ import { Chalk, type ScreenAnnotationSetup, type SpaceLayout } from "@q9labsai/c
 import type { SpaceSnapshot } from "@q9labsai/chalk-client";
 import { useEffect, useState } from "react";
 import { readThemePreference, persistThemePreference } from "../lib/theme";
-import { SELF_NAME, SPACE_NAME, createCallStateClient, type BoardFixture, type CallStateClient } from "./fixtures";
+import { SELF_NAME, SPACE_NAME, createCallStateClient, galleryLimit, type BoardFixture, type CallStateClient } from "./fixtures";
 
 export function Live({
   snapshot,
@@ -53,6 +53,7 @@ export function Live({
         spaceName={spaceName}
         layout={layout}
         screenAnnotation={annotation}
+        timeLimit={galleryLimit() === null ? undefined : new URLSearchParams(location.search).get("as") === "guest" ? { message: "The host can extend this call." } : { message: "Need more time?", action: { label: "Add 30 min", onClick: () => undefined, addsTime: true } }}
         onLeft={() => undefined}
         onHome={() => undefined}
       />
@@ -60,8 +61,9 @@ export function Live({
   );
 }
 
-/** Recording that has just started: the call opens with the start still pending, then the recording confirms. */
-export function RecordingStarts({ snapshot }: { readonly snapshot: SpaceSnapshot }) {
-  const starting = { ...snapshot, recording: { ...snapshot.recording, current: { recordingId: "rec-1", status: "starting" as const, failureCode: null } } };
-  return <Live snapshot={starting} step={(client) => client.updateSnapshot(() => snapshot)} />;
+/** Recording that has just started: the call opens with the start still pending, then the recording confirms. With `waits` it stays pending. `automatic` gives it the version 5 id of a recording nobody started by hand. */
+export function RecordingStarts({ snapshot, waits = false, automatic = false }: { readonly snapshot: SpaceSnapshot; readonly waits?: boolean; readonly automatic?: boolean }) {
+  const recordingId = automatic ? "6f1c2f0e-3b7a-5c1d-9e42-0a1b2c3d4e5f" : "rec-1";
+  const starting = { ...snapshot, recording: { ...snapshot.recording, current: { recordingId, status: "starting" as const, failureCode: null } } };
+  return <Live snapshot={starting} step={waits ? undefined : (client) => client.updateSnapshot(() => snapshot)} />;
 }

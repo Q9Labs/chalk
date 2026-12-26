@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/recorderfleet"
+	"github.com/q9labs/chalk/apps/api/internal/recorderprotocol"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
 	"github.com/q9labs/chalk/apps/api/internal/workerresources"
@@ -235,6 +236,11 @@ func (v *BoundWorkerVerifier) Verify(request *http.Request) (workeridentity.Iden
 	identity, err := v.base.Verify(request)
 	if err != nil {
 		return workeridentity.Identity{}, err
+	}
+	if value := request.Header.Get(recorderprotocol.ProcessHeader); value != "" {
+		if identity.ProcessID, err = utilities.ParseID(value); err != nil {
+			return identity, workeridentity.ErrInvalidIdentity
+		}
 	}
 	// From here the certificate is verified, so the identity is returned with an authorization error
 	// for the caller to log. Callers must still treat any error as a rejection.

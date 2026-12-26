@@ -14,6 +14,11 @@ import (
 // requested cursor and must not hold a transaction while the caller waits.
 type Repository interface {
 	Reconcile(context.Context, WaitInput) (Plan, error)
+	// Held returns the plan of the revision the worker has.
+	Held(context.Context, WaitInput) (Plan, error)
+	// EndedAgo returns how long ago each removed track of held stopped being allowed. stopped says the capture was asked
+	// to stop, which ends every track. A track that nothing in the database explains is left out.
+	EndedAgo(ctx context.Context, held Plan, removed []TrackSnapshot, stopped bool) (map[PublicationReference]time.Duration, error)
 }
 
 // WorkerLease carries the lease fence that remains valid for the wait.
@@ -98,8 +103,8 @@ type Wake interface {
 }
 
 // WakeFallback bounds how long a waiter trusts the Wake before it reconciles anyway, so a writer that sends no
-// notification still converges.
-const WakeFallback = 2 * time.Second
+// notification still converges. A question that waits longer than this reads the database a second time.
+const WakeFallback = 3 * time.Second
 
 // Service validates worker authority and waits against a Repository for a newer plan. It contains no database
 // transaction or provider state.
@@ -120,17 +125,18 @@ func NewService(repository Repository, wake Wake) Service {
 // Wake reports a change (or every poll interval while it is not listening) until MaxWait, the lease expires, or the
 // context ends. It subscribes before the first reconcile, so a commit that lands between a read and the wait still
 // wakes it. A wait that runs to its deadline while the Wake listened and saw nothing returns ErrWaitTimeout without a
-// last reconcile: nothing the plan reads has changed, and the worker's next wait reconciles first anyway.
-func (s Service) Wait(ctx context.Context, input WaitInput) (Plan, error) {
+// last reconcile: nothing the plan reads has changed, and the worker's next wait reconciles first anyway. So
+// ErrWaitTimeout tells the worker that the plan it holds still stood when the API took up its request, and nothing later.
+func (s Service) Wait(ctx context.Context, input WaitInput) (Change, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if s.repository == nil {
-		return Plan{}, ErrRepositoryUnavailable
+		return Change{}, ErrRepositoryUnavailable
 	}
 	now := s.nowUTC()
 	if err := input.Validate(now); err != nil {
-		return Plan{}, err
+		return Change{}, err
 	}
 	deadline := now.Add(input.MaxWait)
 	if input.LeaseExpiresAt.Before(deadline) {
@@ -145,14 +151,18 @@ func (s Service) Wait(ctx context.Context, input WaitInput) (Plan, error) {
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return Plan{}, err
+			return Change{}, err
 		}
-		plan, err := s.reconcile(ctx, input)
+		change, outdated, err := s.read(ctx, input, now)
+		if outdated {
+			// Once only: a track may have no record at all, and then stays out of Ended.
+			change, _, err = s.read(ctx, input, now)
+		}
 		if !errors.Is(err, ErrNoChange) {
-			return plan, err
+			return change, err
 		}
 		if err := s.sleep(ctx, input.LeaseExpiresAt, deadline, woken); err != nil {
-			return Plan{}, err
+			return Change{}, err
 		}
 	}
 }

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
@@ -57,6 +58,20 @@ class TemplateTest(unittest.TestCase):
         self.assertIn(f"ufw allow {TABLE['ports']['mediaTcp']}/tcp", rendered)
         self.assertIn(f"ufw allow proto tcp from 203.0.113.5/32 to any port {TABLE['ports']['control']}", rendered)
         self.assertIn('ufw allow proto tcp from 198.51.100.7/32 to any port 22', rendered)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'systemd-analyze exists only on Linux')
+    def test_systemd_knows_every_key_of_every_unit(self):
+        """systemd ignores a key it does not know in that section, so a start limit under [Service] looks set and is not."""
+        units = subprocess.check_output(['git', '-C', str(REPO), 'ls-files', 'infrastructure/*.container', 'infrastructure/*.container.in', 'infrastructure/*.service', 'infrastructure/*.service.in'], text=True).split()
+        self.assertIn('infrastructure/sfu/chalk-sfu.container.in', units)
+        for unit in units:
+            with self.subTest(unit), tempfile.TemporaryDirectory() as directory:
+                # Quadlet copies the sections systemd reads and turns [Container] into the command.
+                sections = re.split(r'^(?=\[)', re.sub(r'__[A-Z_]+__', '1', (REPO / unit).read_text()), flags=re.M)
+                path = Path(directory, 'unit.service')
+                path.write_text(''.join(section for section in sections if section.startswith(('[Unit]', '[Service]', '[Install]'))))
+                said = subprocess.run(['systemd-analyze', 'verify', str(path)], capture_output=True, text=True, timeout=60)
+                self.assertNotIn('Unknown', said.stdout + said.stderr)
 
 
 
@@ -121,6 +136,7 @@ class DeployBranchesTest(DeployHarness):
         capture_memory = int(TABLE['sizes'][next(iter(TABLE['sizes']))]['capture']['memory'].removesuffix('m'))
         self.assertIn(f'MemoryHigh={capture_memory * 9 // 10}M', unit)
         self.assertIn('OOMScoreAdjust=1000', unit)
+        self.assertIn('\nCPUWeight=', unit.split('[Service]')[1], 'the call server comes first only by the weight of its unit')
         self.assertIn('PodmanArgs=--oom-score-adj=1000', unit)
         certs = self.read('certs-calls')
         self.assertIn(f'{environment} capture-worker sfu-1', certs)
@@ -233,6 +249,8 @@ class DeployBranchesTest(DeployHarness):
         installed = self.installed()
         self.assertIn('CHALK_RECORDER_CONTROL_PLANE_URL=https://api.example.test', installed['.config/chalk-sfu/capture.env'])
         self.assertIn('Secret=chalk-sfu-otlp-trace-headers', installed['.config/containers/systemd/chalk-recorder-capture.container'])
+        for unit in ('chalk-sfu', 'chalk-recorder-capture'):
+            self.assertIn('\nStartLimitIntervalSec=0\n', installed[f'.config/containers/systemd/{unit}.container'].split('[Container]')[0], f'systemd must never give up on {unit}')
         self.assert_capture_tap(sfu_on=True, worker_on=True)
 
 

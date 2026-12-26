@@ -52,6 +52,7 @@ func classify(err error) problem {
 		{errDrainIncarnation, problem{http.StatusPreconditionFailed, protocol.CodeOperationConflict}},
 		{media.ErrInvalidRequest, problem{http.StatusBadRequest, protocol.CodeInvalidRequest}},
 		{media.ErrSessionGone, problem{http.StatusNotFound, protocol.CodeSessionGone}},
+		{media.ErrHandedElsewhere, problem{http.StatusNotFound, protocol.CodeSessionGone}},
 		{media.ErrNegotiationBusy, problem{http.StatusConflict, protocol.CodeNegotiationBusy}},
 		{media.ErrNoPendingOffer, problem{http.StatusConflict, protocol.CodeNoPendingOffer}},
 		{media.ErrOperationConflict, problem{http.StatusConflict, protocol.CodeOperationConflict}},

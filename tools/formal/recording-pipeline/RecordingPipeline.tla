@@ -30,6 +30,8 @@ BreakNames == {
     "segment_after_complete",   \* InsertRecordingBundle drops `state = 'leased'`
     "recover_skips_stopped",    \* RecoverExpiredRecordingJobs drops the pending-after-stop clause
     "end_skips_recording_stop", \* end_episode finalizes without the API stop (invoke_end_cleanup skips the recording call)
+    "limit_ends_capture",       \* FailRecordingJob and RecoverExpiredRecordingJobs drop kind <> 'capture' from the attempt limit
+    "limit_stops_claims",       \* ClaimRecordingJob drops kind = 'capture' from the attempt limit
     "salvage_not_flagged"       \* CompleteCaptureRecordingJob drops the recording.capture.salvaged event
 }
 
@@ -71,7 +73,7 @@ vars == <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, cap
           alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
           nodeGen, bad>>
 
-MaxGen == TryLimit + 3
+MaxGen == TryLimit + 4 \* one claim more than the counted ones: past the attempt limit, or for a completion that is not counted
 Gens == 0..MaxGen
 
 TypeOK ==
@@ -125,6 +127,9 @@ CompletionAvailable ==
 
 \* A completion-only attempt is allowed while fewer than three have run.
 CompletionOpen == CompletionAvailable /\ compTries < 3
+
+\* A capture has no last attempt. Only this variant ends one at its attempt limit.
+PastLimit == Break = "limit_ends_capture" /\ tries >= TryLimit
 
 \* The lease the database accepts for a write by node n: state, owner, token and generation match
 \* and the lease has not expired (the guards of InsertRecordingBundle and CommitRecordingBundleAllocation).
@@ -276,7 +281,7 @@ ClaimGuard ==
     /\ (pipe \in {"reserved", "retryable"} \/ (Break = "claim_ignores_job_state" /\ pipe # "none"))
     /\ (Break = "claim_ignores_stop" \/ pipeStop = "none" \/ CompletionOpen)
     /\ (~resEnded \/ CompletionOpen)
-    /\ (tries < TryLimit \/ CompletionOpen)
+    /\ (Break = "limit_stops_claims" => tries < TryLimit \/ CompletionOpen)
 
 Claim(n) ==
     /\ ClaimGuard
@@ -346,18 +351,22 @@ NodeComplete(n) ==
                    ready, gen, tries, compTries, compOnly, alloc, committed, resEnded, salvageOver,
                    nodeGen, bad>>
 
-\* FailRecordingJob: a normal failure retries until the attempt limit. After a stop was requested, a
-\* completion failure retries until three completion-only attempts have run.
-NodeFail(n, completionFailure) ==
+\* FailRecordingJob: a normal failure always retries. Past the attempt limit only the pace drops
+\* (recording_capture_slow_retry_at), and the model has no clock. After a stop was requested, a
+\* completion failure retries until three completion-only attempts have run. One that the API could not serve is
+\* not counted for a day after the stop; the model lets that happen at any time.
+NodeFail(n, completionFailure, uncounted) ==
     /\ Holds(n)
     /\ (completionFailure => (pipeStop # "none" \/ compOnly))
+    /\ (uncounted => (completionFailure /\ pipeStop # "none"))
     /\ LET next == IF completionFailure \/ CompletionAvailable
-                       THEN IF compTries >= 3 THEN "terminal" ELSE "pending"
-                       ELSE IF tries >= TryLimit THEN "terminal" ELSE "pending"
+                       THEN IF compTries >= 3 /\ ~uncounted THEN "terminal" ELSE "pending"
+                       ELSE IF PastLimit THEN "terminal" ELSE "pending"
        IN /\ job' = next /\ pipe' = PipeAfter(next)
+    /\ compTries' = IF uncounted /\ compOnly THEN compTries - 1 ELSE compTries
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
-                   ready, gen, tries, compTries, compOnly, alloc, committed,
+                   ready, gen, tries, compOnly, alloc, committed,
                    closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* RelinquishCaptureRecordingJob: a node hands the job back before any stop was requested.
@@ -371,25 +380,29 @@ NodeRelinquish(n) ==
 
 \* RecoverExpiredRecordingJobs: expired leases, and (second clause) pending capture jobs whose stop was
 \* requested. The job goes terminal when attempts ran out outside completion-only mode, when the salvage
-\* deadline passed, or when a stop was requested and no completion attempt is left. The pipeline update
-\* has no state guard: it follows the job.
-Recover ==
+\* deadline passed, or when a stop was requested and no completion attempt is left. A lease that expired while
+\* completion was available is not counted for a day after the stop. The pipeline update has no state guard: it
+\* follows the job.
+Recover == \E uncounted \in BOOLEAN :
     /\ \/ (job = "leased" /\ ~leaseLive)
        \/ (job = "pending" /\ pipeStop # "none" /\ Break # "recover_skips_stopped")
+    /\ (uncounted => (job = "leased" /\ CompletionAvailable))
     /\ LET co == CompletionAvailable
            sourceExpired == ready /\ salvageOver /\ ~StopConfirmed
-           dead == (tries >= TryLimit /\ ~co) \/ sourceExpired
-                   \/ (pipeStop # "none" /\ (~co \/ compTries >= 3))
+           dead == (PastLimit /\ ~co) \/ sourceExpired
+                   \/ (pipeStop # "none" /\ (~co \/ (compTries >= 3 /\ ~uncounted)))
            next == IF dead THEN "terminal" ELSE "pending"
        IN /\ job' = next /\ pipe' = PipeAfter(next)
+    /\ compTries' = IF uncounted /\ compOnly THEN compTries - 1 ELSE compTries
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
-                   ready, gen, tries, compTries, compOnly, alloc, committed,
+                   ready, gen, tries, compOnly, alloc, committed,
                    closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
-\* ExpireRecordingReservations: a reservation nobody claimed in time fails.
+\* ExpireRecordingReservations: a reservation nobody claimed fails once the Episode or the reservation itself has ended.
+\* A class that still runs keeps its place, however long it waits for a recorder.
 ExpireReservation ==
-    /\ pipe = "reserved" /\ job = "pending" /\ tries = 0 /\ resEnded
+    /\ pipe = "reserved" /\ job = "pending" /\ tries = 0 /\ (resEnded \/ ep = "ended")
     /\ job' = "terminal" /\ pipe' = "terminal"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
@@ -437,7 +450,7 @@ Next ==
     \/ PublishCaptureStopped \/ ApplyCaptureStopped \/ ApplyDeadlineStop
     \/ \E n \in Nodes :
          \/ Claim(n) \/ NodeReady(n) \/ NodeAllocate(n) \/ NodeCommit(n)
-         \/ NodeComplete(n) \/ NodeFail(n, FALSE) \/ NodeFail(n, TRUE) \/ NodeRelinquish(n)
+         \/ NodeComplete(n) \/ NodeFail(n, FALSE, FALSE) \/ NodeFail(n, TRUE, FALSE) \/ NodeFail(n, TRUE, TRUE) \/ NodeRelinquish(n)
     \/ LeaseExpires \/ Recover \/ ExpireReservation
     \/ RenderStart \/ RenderCommit \/ RenderFails
     \/ ReservationEnds \/ SalvageDeadlinePasses
@@ -462,6 +475,13 @@ SegmentsFrozenAtCompletion ==
 
 \* A recording that lost its final segment is always marked salvaged.
 LostTailIsSalvaged == (pipe \in {"complete", "rendering", "committed"} /\ lostTail) => salvaged
+
+\* A capture that was claimed once never fails while nobody asked it to stop.
+RunningClassNeverFails == (job = "terminal" /\ gen > 0) => pipeStop # "none"
+
+\* Between two attempts of a running class the next claim is open until the reservation ends.
+RunningClassStaysClaimable ==
+    (job = "pending" /\ pipe # "none" /\ pipeStop = "none" /\ ~resEnded) => ClaimGuard
 
 \* After Sync ended the Episode, no capture runs without a stop request.
 EndedEpisodeHasNoUnstoppedCapture ==

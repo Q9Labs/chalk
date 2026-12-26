@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/pion"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
@@ -31,14 +30,14 @@ func TestCaptureTrackClocksShareRecordingOriginWithoutLateTrackCollapse(t *testi
 	audioFirst := &rtp.Packet{Header: rtp.Header{Timestamp: 4_000}}
 	videoFirst := &rtp.Packet{Header: rtp.Header{Timestamp: 90_000}}
 
-	if media, timestamp := audio.normalize(audioFirst, captureplane.TrackKindAudio, 0); media != 0 || timestamp != 0 {
+	if media, timestamp, _ := audio.normalize(audioFirst, captureplane.TrackKindAudio, 0, 0, false); media != 0 || timestamp != 0 {
 		t.Fatalf("first audio clock = media %d timestamp %d, want zero", media, timestamp)
 	}
-	if media, timestamp := video.normalize(videoFirst, captureplane.TrackKindVideo, 500); media != 500 || timestamp != 45_000 {
+	if media, timestamp, _ := video.normalize(videoFirst, captureplane.TrackKindVideo, 500, 0, false); media != 500 || timestamp != 45_000 {
 		t.Fatalf("late video clock = media %d timestamp %d, want recording offset 500/45000", media, timestamp)
 	}
 	audioNext := &rtp.Packet{Header: rtp.Header{Timestamp: audioFirst.Timestamp + 48_000}}
-	if media, timestamp := audio.normalize(audioNext, captureplane.TrackKindAudio, 1_000); media != 1_000 || timestamp != 48_000 {
+	if media, timestamp, _ := audio.normalize(audioNext, captureplane.TrackKindAudio, 1_000, 0, false); media != 1_000 || timestamp != 48_000 {
 		t.Fatalf("continued audio clock = media %d timestamp %d, want 1000/48000", media, timestamp)
 	}
 }
@@ -79,7 +78,7 @@ func TestCaptureReaderPropagatesTerminalPeerError(t *testing.T) {
 	peer := &captureTestPeer{err: errors.New("peer failed")}
 	track := &captureTestTrack{capture: captureplane.PulledCaptureTrack{MID: "0"}, readErr: captureTimeoutError{}}
 	events := make(chan captureRuntimeEvent, 1)
-	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Millisecond, 0, events, time.Time{})
+	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Millisecond, 0, events)
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -96,7 +95,7 @@ func TestCaptureReaderPropagatesTerminalPeerError(t *testing.T) {
 
 func TestCaptureReaderStopWaitsForReadLoopToSettle(t *testing.T) {
 	track := &captureBlockingTestTrack{started: make(chan struct{}), release: make(chan struct{})}
-	stop, err := startCaptureReader(context.Background(), &captureTestPeer{}, "0", track, time.Second, 0, make(chan captureRuntimeEvent, 1), time.Time{})
+	stop, err := startCaptureReader(context.Background(), &captureTestPeer{}, "0", track, time.Second, 0, make(chan captureRuntimeEvent, 1))
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -150,7 +149,7 @@ func TestCaptureReaderPropagatesLossKeyFrameRequestError(t *testing.T) {
 	sequence := append([]uint16{100}, captureTestSequence(102, 118)...)
 	track := capturePacketTestTrack(captureplane.TrackKindVideo, sequence)
 	events := make(chan captureRuntimeEvent, len(sequence)+1)
-	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events, time.Time{})
+	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events)
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -245,7 +244,7 @@ func capturePacketTestTrack(kind captureplane.TrackKind, sequence []uint16) *cap
 func captureTestReadPackets(t *testing.T, peer *captureTestPeer, track *captureTestTrack, packetCount int) {
 	t.Helper()
 	events := make(chan captureRuntimeEvent, packetCount+1)
-	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events, time.Time{})
+	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events)
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -302,7 +301,7 @@ func newCaptureFinalizeReplayWriter(t *testing.T, now time.Time, storage *captur
 	writer := newCaptureBundleWriter(attempt)
 	track := &captureTestTrack{capture: captureplane.PulledCaptureTrack{CaptureTrack: captureplane.CaptureTrack{TrackReference: "track", OwnerReference: "owner", Kind: captureplane.TrackKindAudio, RequestedLayer: captureplane.TrackLayerAuto}, MID: "0"}, codec: "opus"}
 	activateCaptureTestTrack(writer, track, now, 1)
-	if err := writer.addPacket(context.Background(), track, &rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Timestamp: 100}, Payload: []byte{1}}, now.Add(time.Millisecond)); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: &rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Timestamp: 100}, Payload: []byte{1}}, at: now.Add(time.Millisecond)})); err != nil {
 		t.Fatalf("add packet: %v", err)
 	}
 	if err := writer.assembler.Close(recordingbundle.CloseReasonCadence, 1, 1); err != nil {
@@ -518,15 +517,16 @@ func (captureTimeoutError) Timeout() bool   { return true }
 func (captureTimeoutError) Temporary() bool { return true }
 
 type captureTestTrack struct {
-	capture  captureplane.PulledCaptureTrack
-	codec    string
-	packets  []*rtp.Packet
-	readAt   int
-	readErr  error
-	deadline time.Time
+	captureTestClock
+	capture captureplane.PulledCaptureTrack
+	codec   string
+	packets []*rtp.Packet
+	readAt  int
+	readErr error
 }
 
 type captureBlockingTestTrack struct {
+	captureTestClock
 	started chan struct{}
 	release chan struct{}
 }
@@ -537,10 +537,10 @@ func (*captureBlockingTestTrack) CaptureTrack() captureplane.PulledCaptureTrack 
 func (*captureBlockingTestTrack) MID() captureplane.ProviderReference { return "0" }
 func (*captureBlockingTestTrack) Codec() string                       { return "opus" }
 func (*captureBlockingTestTrack) RID() string                         { return "" }
-func (t *captureBlockingTestTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
+func (t *captureBlockingTestTrack) ReadRTP() (*rtp.Packet, time.Time, error) {
 	close(t.started)
 	<-t.release
-	return nil, nil, errors.New("reader released")
+	return nil, time.Time{}, errors.New("reader released")
 }
 func (*captureBlockingTestTrack) SetReadDeadline(time.Time) error { return nil }
 
@@ -548,18 +548,15 @@ func (t *captureTestTrack) CaptureTrack() captureplane.PulledCaptureTrack { retu
 func (t *captureTestTrack) MID() captureplane.ProviderReference           { return t.capture.MID }
 func (t *captureTestTrack) Codec() string                                 { return t.codec }
 func (t *captureTestTrack) RID() string                                   { return "" }
-func (t *captureTestTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
+func (t *captureTestTrack) ReadRTP() (*rtp.Packet, time.Time, error) {
 	if t.readAt < len(t.packets) {
 		packet := t.packets[t.readAt]
 		t.readAt++
-		return packet, nil, nil
+		return packet, time.Now(), nil
 	}
-	return nil, nil, t.readErr
+	return nil, time.Time{}, t.readErr
 }
-func (t *captureTestTrack) SetReadDeadline(deadline time.Time) error {
-	t.deadline = deadline
-	return nil
-}
+func (t *captureTestTrack) SetReadDeadline(time.Time) error { return nil }
 
 type captureTestPeer struct {
 	err                error
@@ -608,14 +605,14 @@ func (*captureTestSignaling) Execute(context.Context, capturesignaling.ExecuteRe
 
 type captureTestPlans struct{}
 
-func (*captureTestPlans) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Plan, error) {
-	return captureplan.Plan{}, errors.New("capture test plan source is not called")
+func (*captureTestPlans) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Change, error) {
+	return captureplan.Change{}, errors.New("capture test plan source is not called")
 }
 
 type captureTestPlanSource struct{ plan captureplan.Plan }
 
-func (p *captureTestPlanSource) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Plan, error) {
-	return p.plan, nil
+func (p *captureTestPlanSource) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Change, error) {
+	return captureplan.Change{Plan: p.plan}, nil
 }
 
 type captureTestCoordinator struct {
@@ -1045,18 +1042,20 @@ func TestCaptureBundleWriterPersistsTracksWithPersistentClockSkew(t *testing.T) 
 	for second := range finalSecond + 1 {
 		at := origin.Add(time.Duration(second) * time.Second)
 		videoPacket := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(second), Timestamp: uint32(second * 90_000)}, Payload: []byte{1}}
-		if err := writer.addPacket(context.Background(), video, videoPacket, at); err != nil {
+		if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: video, packet: videoPacket, at: at})); err != nil {
 			t.Fatalf("add video packet at second %d: %v", second, err)
 		}
-		audioSequence := second
+		audioSequences := []int{second}
 		if second == 1 {
-			audioSequence = 2
+			audioSequences = nil // the network holds it until the next one overtakes it
 		} else if second == 2 {
-			audioSequence = 1
+			audioSequences = []int{2, 1}
 		}
-		audioPacket := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(audioSequence), Timestamp: uint32(audioSequence * slowAudioTicksPerSecond)}, Payload: []byte{2}}
-		if err := writer.addPacket(context.Background(), audio, audioPacket, at); err != nil {
-			t.Fatalf("add audio packet at second %d: %v", second, err)
+		for _, sequence := range audioSequences {
+			audioPacket := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(sequence), Timestamp: uint32(sequence * slowAudioTicksPerSecond)}, Payload: []byte{2}}
+			if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: audio, packet: audioPacket, at: at})); err != nil {
+				t.Fatalf("add audio packet at second %d: %v", second, err)
+			}
 		}
 	}
 	if err := writer.close(recordingbundle.CloseReasonFinalStop, origin.Add((finalSecond+1)*time.Second)); err != nil {
@@ -1120,7 +1119,7 @@ func TestCaptureBundleWriterRebasesSnapshotsAfterDelayedStartAndRotation(t *test
 	for i := range 6 {
 		at := origin.Add(time.Duration(20+i*5) * time.Second)
 		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(i + 1), Timestamp: uint32(100 + i*240000)}, Payload: []byte{1}}
-		if err := writer.addPacket(context.Background(), track, packet, at); err != nil {
+		if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: at})); err != nil {
 			t.Fatalf("packet %d after delayed start: %v", i, err)
 		}
 		if writer.assembler != nil && writer.assembler.Closed() {
@@ -1144,7 +1143,7 @@ func TestCaptureBundleWriterAdvancesBoundaryAfterAcceptedControlEvent(t *testing
 	writer.layout = recordingbundle.LayoutTimelineEvent{Kind: recordingbundle.LayoutEventSnapshot, Revision: 1, Layout: string(captureplan.LayoutProfileComposite720PV1)}
 	packetAt := origin.Add(70 * time.Second)
 	packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Timestamp: 100}, Payload: []byte{1}}
-	if err := writer.addPacket(context.Background(), track, packet, packetAt); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: packetAt})); err != nil {
 		t.Fatalf("add packet: %v", err)
 	}
 	controlAt := origin.Add(73 * time.Second)
@@ -1177,7 +1176,7 @@ func TestCaptureBundleWriterClampsQueuedPacketToAcceptedControlBoundary(t *testi
 	writer.hasLayout = true
 	writer.layout = recordingbundle.LayoutTimelineEvent{Kind: recordingbundle.LayoutEventSnapshot, Revision: 1, Layout: string(captureplan.LayoutProfileComposite720PV1)}
 	first := &rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Timestamp: 100}, Payload: []byte{1}}
-	if err := writer.addPacket(context.Background(), track, first, origin); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: first, at: origin})); err != nil {
 		t.Fatalf("add first packet: %v", err)
 	}
 	controlAt := origin.Add(10 * time.Second)
@@ -1185,7 +1184,7 @@ func TestCaptureBundleWriterClampsQueuedPacketToAcceptedControlBoundary(t *testi
 		t.Fatalf("accept control event: %v", err)
 	}
 	queued := &rtp.Packet{Header: rtp.Header{SequenceNumber: 2, Timestamp: 100 + 9*48_000}, Payload: []byte{2}}
-	if err := writer.addPacket(context.Background(), track, queued, origin.Add(9*time.Second)); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: queued, at: origin.Add(9 * time.Second)})); err != nil {
 		t.Fatalf("add queued packet: %v", err)
 	}
 	if err := writer.close(recordingbundle.CloseReasonFinalStop, origin.Add(11*time.Second)); err != nil {
@@ -1214,14 +1213,14 @@ func TestCaptureBundleWriterDropsQueuedPacketAfterPlanRebind(t *testing.T) {
 		t.Fatalf("apply latest binding: %v", err)
 	}
 	queued := &rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Timestamp: 100}, Payload: []byte{1}}
-	if err := writer.addPacket(context.Background(), firstTrack, queued, origin.Add(2*time.Second)); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: firstTrack, packet: queued, at: origin.Add(2 * time.Second)})); err != nil {
 		t.Fatalf("drop queued prior-binding packet: %v", err)
 	}
 	if writer.assembler != nil {
 		t.Fatal("queued prior-binding packet created media state after rebind")
 	}
 	accepted := &rtp.Packet{Header: rtp.Header{SequenceNumber: 2, Timestamp: 200}, Payload: []byte{2}}
-	if err := writer.addPacket(context.Background(), latestTrack, accepted, origin.Add(2*time.Second)); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: latestTrack, packet: accepted, at: origin.Add(2 * time.Second)})); err != nil {
 		t.Fatalf("add latest-binding packet: %v", err)
 	}
 	if err := writer.close(recordingbundle.CloseReasonFinalStop, origin.Add(3*time.Second)); err != nil {
@@ -1261,7 +1260,7 @@ func TestCaptureBundleWriterRotatesForDelayedLayoutEvent(t *testing.T) {
 	writer.hasLayout = true
 	writer.layout = recordingbundle.LayoutTimelineEvent{Kind: recordingbundle.LayoutEventSnapshot, Revision: 1, Layout: string(captureplan.LayoutProfileComposite720PV1)}
 	packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: 1, Timestamp: 100}, Payload: []byte{1}}
-	if err := writer.addPacket(context.Background(), track, packet, origin); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: origin})); err != nil {
 		t.Fatalf("add packet: %v", err)
 	}
 	controlAt := origin.Add(20 * time.Second)

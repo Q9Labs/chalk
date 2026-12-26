@@ -1,6 +1,7 @@
 import { AccessMediaProofRejectedError, ArrivalUnavailableError, MediaCapacityWaitError, MediaUnavailableError, SpacePublicInviteUnavailableError } from "@q9labsai/chalk-client";
+import { browserSaysOnline } from "../../lib/online";
 
-export type EntryFailure = { readonly message: string; readonly retryable: boolean; readonly retryLabel?: string; readonly reason?: "declined" | "expired" };
+export type EntryFailure = { readonly message: string; readonly retryable: boolean; readonly retryLabel?: string; readonly reason?: "declined" | "expired"; /** Nothing answered, so a lost network may be why. */ readonly unreachable?: true | undefined };
 
 export const neutralSpaceError = "This Space is unavailable. Please check the invite link and try again.";
 
@@ -14,6 +15,7 @@ export function declinedFailure(state: string): EntryFailure {
 export function resumeFailure(cause: unknown): EntryFailure {
   if (cause instanceof AccessMediaProofRejectedError) return { message: "Could not return to this call. It may be open in another tab or device. Join as a new participant to continue here.", retryable: true, retryLabel: "Join as a new participant" };
   if (cause instanceof MediaUnavailableError) return entryFailure(cause);
+  if (!browserSaysOnline()) return connectionFailure(cause);
   return { message: "Could not return to the Episode. Check your access before joining again.", retryable: true };
 }
 
@@ -41,7 +43,9 @@ function statusFailure(cause: unknown): EntryFailure | undefined {
 }
 
 function connectionFailure(cause: unknown): EntryFailure {
-  if (globalThis.navigator?.onLine === false) return { message: "You’re offline. Reconnect, then try again.", retryable: true };
   if (cause && typeof cause === "object" && "status" in cause && typeof cause.status === "number" && cause.status >= 500) return { message: "Chalk is having trouble right now. Try again in a minute.", retryable: true };
-  return { message: "Couldn’t reach Chalk. Check your connection, then try again.", retryable: true };
+  // An answer with an error code, such as an expired pass, came from the API: the same request would get it again.
+  const unreachable = cause && typeof cause === "object" && "error" in cause ? undefined : true;
+  if (!browserSaysOnline()) return { message: "You’re offline. Reconnect, then try again.", retryable: true, unreachable };
+  return { message: "Couldn’t reach Chalk. Check your connection, then try again.", retryable: true, unreachable };
 }

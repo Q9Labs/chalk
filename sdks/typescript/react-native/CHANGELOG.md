@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A media connection that is replaced while it is still being set up no longer leaves the call without sound and picture for up to 36 seconds. The fix comes with the client SDK.
+- The phone's media client hears Sync's notices, as the browser's does. When somebody leaves, or turns a microphone or camera on or off, the phone follows at once instead of at its next regular check, up to 15 seconds later. It also asks again for a picture or sound that stopped arriving, and sends its own microphone or camera again when the call has lost it.
+- Android 14 and newer share only the entire screen. The prompt no longer lets a person pick a single app, a share that sent no video while another app or the call was in front.
+
 ## 6.6.5
 
 - The marks window on a shared screen no longer shows a name beside someone's pen; only a laser pointer shows whose it is (#2090).

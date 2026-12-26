@@ -5,6 +5,7 @@ import (
 	"io"
 	"sort"
 
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
@@ -63,16 +64,16 @@ func (p *LocalTapPeer) newTrack(pulled captureplane.PulledCaptureTrack) (*localT
 	}
 	queueSize := p.cfg.QueuePackets
 	if queueSize <= 0 {
-		queueSize = 256
+		queueSize = localTapQueuePackets
 	}
 	return &localTapTrack{
-		peer: p, capture: pulled, selector: selector, boundCh: make(chan struct{}), done: make(chan struct{}),
-		queue: make(chan localTapPacket, queueSize), releases: map[*rtp.Packet]*localTapBuffer{},
+		peer: p, capture: pulled, selector: selector, startedCh: make(chan struct{}), done: make(chan struct{}),
+		queue: make(chan localTapPacket, queueSize), releases: map[*rtp.Packet]*localTapBuffer{}, reports: make(chan *rtcp.SenderReport, 4),
 	}, nil
 }
 
 // forgetLocked drops every route to a released track, so its stream's late
-// media and TrackEnd find nothing.
+// media and TrackEnd find nothing, and gives its unread packets back.
 func (p *LocalTapPeer) forgetLocked(key localTapStreamKey, track *localTapTrack) {
 	delete(p.tracks, key)
 	if p.byMID[track.capture.MID.String()] == track {
@@ -83,6 +84,7 @@ func (p *LocalTapPeer) forgetLocked(key localTapStreamKey, track *localTapTrack)
 			delete(p.byStream, streamID)
 		}
 	}
+	track.retire()
 }
 
 // selectionFrames encodes releases before starts, so a track that changed

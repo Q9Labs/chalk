@@ -93,7 +93,8 @@ export function observeConnectionState(
       readonly phase: SFUSnapshot["connection"]["phase"];
     })
   | null {
-  if (peerState === "failed") return { phase: "failed", failure: { code: "peer_connection_failed", recoverable: true } };
+  // The page closes a connection only after it stopped watching it, so a close seen here is the browser's own, as when the computer slept.
+  if (peerState === "failed" || peerState === "closed") return { phase: "failed", failure: { code: "peer_connection_failed", recoverable: true } };
   if (iceState === "failed") return { phase: "failed", failure: { code: "ice_connection_failed", recoverable: true } };
   if (peerState === "disconnected" || iceState === "disconnected") return { phase: "recovering", failure: null };
   if (started && peerState === "connected" && (iceState === "connected" || iceState === "completed")) return { phase: "live", failure: null };

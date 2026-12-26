@@ -6,7 +6,7 @@ defmodule ChalkSync.ScreenAnnotation.ProjectionTest do
   alias ChalkSync.Transport.Socket.Annotation
   alias ChalkSync.UUID
 
-  import Proof, only: [bind_frame: 1, command: 3, draft: 0]
+  import Proof, only: [bind_frame: 1, command: 3, draft: 0, operation_id: 1, rejections: 2]
 
   setup %{host: host, connection: connection} do
     Proof.publish_screen(host, connection, &on_exit/1)
@@ -97,12 +97,76 @@ defmodule ChalkSync.ScreenAnnotation.ProjectionTest do
     assert [^frame] = Presence.take()
   end
 
+  test "a refused command is recorded once with its reason and layer, never its mark", ctx do
+    assert {:ok, %{"layer_id" => layer}} =
+             Repository.command(ctx.host, bind_frame(ctx.publication))
+
+    commit = %{"kind" => "commit", "draft" => draft()}
+    state = projection(ctx.host)
+
+    {receipt, state} = handle(command(layer, 1, commit), state)
+    assert %{"kind" => "accepted"} = receipt
+    assert [] = rejections(ctx.connection, ctx.host)
+
+    # A client that keeps retrying makes one row, and another reason makes its own.
+    state =
+      Enum.reduce(1..5, state, fn _, state ->
+        {receipt, state} = handle(command(layer, 9, commit), state)
+        assert receipt == %{"kind" => "rejected", "reason" => "stale_fence"}
+        state
+      end)
+
+    {receipt, _state} = handle(command(UUID.generate(), 1, commit), state)
+    assert receipt == %{"kind" => "rejected", "reason" => "stale_layer"}
+
+    assert [stale, %{"annotation_failure" => "stale_layer"}] =
+             rejections(ctx.connection, ctx.host)
+
+    assert %{
+             "annotation_surface" => "screen",
+             "annotation_command" => "commit",
+             "annotation_failure" => "stale_fence",
+             "layer_id" => ^layer,
+             "episode_id" => episode
+           } = stale
+
+    assert episode == ctx.host.episode.episode_id
+    refute Map.has_key?(stale, "operation_skew_ms")
+    refute JSON.encode!(stale) =~ commit["draft"]["mark_id"]
+    refute JSON.encode!(stale) =~ commit["draft"]["color"]
+  end
+
+  test "a command refused for a wrong device clock records how far off it was", ctx do
+    assert {:ok, %{"layer_id" => layer}} =
+             Repository.command(ctx.host, bind_frame(ctx.publication))
+
+    for skew <- [90_000, -600_000] do
+      frame = %{
+        command(layer, 1, %{"kind" => "undo"})
+        | "operation_id" => operation_id(System.system_time(:millisecond) + skew)
+      }
+
+      {receipt, _state} = handle(frame, projection(ctx.host))
+      assert receipt == %{"kind" => "rejected", "reason" => "invalid_target"}
+
+      recorded = List.last(rejections(ctx.connection, ctx.host))
+      assert recorded["annotation_failure"] == "invalid_target"
+      assert_in_delta recorded["operation_skew_ms"], skew, 5_000
+    end
+  end
+
+  defp handle(frame, state) do
+    assert {:push, [{:text, wire}], state} = Annotation.handle(frame, state)
+    {JSON.decode!(wire)["result"], state}
+  end
+
   defp projection(identity),
     do: %{
       phase: :live,
       screen_annotation: true,
       identity: identity,
       annotation: nil,
+      annotation_commands: [],
       observability: nil
     }
 

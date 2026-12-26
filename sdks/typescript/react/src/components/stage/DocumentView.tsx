@@ -1,18 +1,17 @@
 "use client";
 
-import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { documentAnnotationFor, type ChatAttachment, type PresentingDocumentManifest, type SpaceClient } from "@q9labsai/chalk-client";
 import { storedSurfaceColors } from "@q9labsai/chalk-whiteboard/surface";
 import { usePresenting, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { usePhoneCall } from "../../internal/call-width";
 import type { Participant } from "../participant-grid/ParticipantGrid";
+import { DocumentDrawing } from "./lazy-document-drawing";
 import { DocumentPageArea, DocumentThumbnail } from "./DocumentPages";
 import { DocumentToolbar } from "./DocumentToolbar";
 import { useDocumentActions } from "./document-actions";
 import { leave, shownView, type AwayView } from "./document-follow";
 import type { StageDocument } from "./stage-items";
-
-const DocumentAnnotationSurface = lazy(() => import("../screen-annotation/DocumentAnnotationSurface"));
 
 export interface DocumentViewProps {
   readonly document: StageDocument;
@@ -252,7 +251,7 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
       ) : null}
       {draw ? (
         <Suspense fallback={null}>
-          <DocumentAnnotationSurface
+          <DocumentDrawing
             client={documentAnnotationFor(client)}
             documentId={props.documentId}
             page={props.page}

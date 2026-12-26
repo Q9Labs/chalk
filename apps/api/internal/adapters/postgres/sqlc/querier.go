@@ -28,7 +28,8 @@ type Querier interface {
 	AuthenticateMCPOAuthAccessToken(ctx context.Context, arg AuthenticateMCPOAuthAccessTokenParams) (AuthenticateMCPOAuthAccessTokenRow, error)
 	AuthorizeRecordingArtifactReplay(ctx context.Context, arg AuthorizeRecordingArtifactReplayParams) (bool, error)
 	// The colocated switch gates new claims only (the claim queries below). A worker that is not
-	// revoked keeps heartbeating and committing the leases it already holds.
+	// revoked keeps heartbeating and committing the leases it already holds. A process that names itself must be the one
+	// that is registered; one of an earlier release names none.
 	AuthorizeRecordingFleetWorker(ctx context.Context, arg AuthorizeRecordingFleetWorkerParams) (bool, error)
 	AuthorizeRecordingFleetWorkerClaim(ctx context.Context, arg AuthorizeRecordingFleetWorkerClaimParams) (AuthorizeRecordingFleetWorkerClaimRow, error)
 	AuthorizeRecordingJobLease(ctx context.Context, arg AuthorizeRecordingJobLeaseParams) (pgtype.UUID, error)
@@ -161,6 +162,12 @@ type Querier interface {
 	DisableTenantHandoverWebhookEndpoints(ctx context.Context, arg DisableTenantHandoverWebhookEndpointsParams) (int64, error)
 	DrainCaptureStopPublications(ctx context.Context, observedAt pgtype.Timestamptz) error
 	EnableRecordingContentErasure(ctx context.Context) error
+	// Ends the capture leases of a worker whose process is gone, for RecoverExpiredRecordingJobs to put back. Only captures: a
+	// job of any other kind keeps its lease until it runs out. Nothing the dead process still has under way can revive or use
+	// a lease, because every write names the lease's token and the token changes here. The time alone would not do: a statement
+	// that began before this one and waited for the row still compares with its own, earlier now().
+	// A piece being stored at this moment holds the row too, so this waits for it and the recovery sees it.
+	EndRecordingCaptureLeases(ctx context.Context, workerID pgtype.UUID) ([]pgtype.UUID, error)
 	// The API registers the capture worker beside each Chalk SFU node from its node list. A revoked or
 	// existing row is never reactivated or rewritten here. These rows live apart from
 	// recording_fleet_nodes, which earlier releases read as the DigitalOcean fleet.
@@ -238,6 +245,9 @@ type Querier interface {
 	GetRecordingCaptureCompletionIdentity(ctx context.Context, jobID pgtype.UUID) (pgtype.UUID, error)
 	GetRecordingCaptureConnection(ctx context.Context, arg GetRecordingCaptureConnectionParams) (RecordingCaptureConnection, error)
 	GetRecordingCaptureJobEnvelope(ctx context.Context, jobID pgtype.UUID) (GetRecordingCaptureJobEnvelopeRow, error)
+	// Who a person is and when they were last seen decide who keeps a place. Read only for a class with more entries than a
+	// plan holds, because the plan source is the recorder's most frequent read.
+	GetRecordingCapturePlanEntries(ctx context.Context, arg GetRecordingCapturePlanEntriesParams) ([]GetRecordingCapturePlanEntriesRow, error)
 	GetRecordingCapturePlanForCommand(ctx context.Context, arg GetRecordingCapturePlanForCommandParams) (RecordingCapturePlan, error)
 	GetRecordingCapturePlanSource(ctx context.Context, arg GetRecordingCapturePlanSourceParams) (GetRecordingCapturePlanSourceRow, error)
 	GetRecordingCaptureSignalingAuthority(ctx context.Context, arg GetRecordingCaptureSignalingAuthorityParams) (GetRecordingCaptureSignalingAuthorityRow, error)
@@ -371,6 +381,9 @@ type Querier interface {
 	ListPresentingDocumentObjectKeys(ctx context.Context, arg ListPresentingDocumentObjectKeysParams) ([]string, error)
 	ListPresentingDocumentPages(ctx context.Context, arg ListPresentingDocumentPagesParams) ([]PresentingDocumentPage, error)
 	ListPresentingPageRanges(ctx context.Context, arg ListPresentingPageRangesParams) ([]int32, error)
+	// How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
+	// explains the removal wins, and a track without one is left out.
+	ListRecordingCaptureTrackEndings(ctx context.Context, arg ListRecordingCaptureTrackEndingsParams) ([]ListRecordingCaptureTrackEndingsRow, error)
 	ListRecordingCompletionRecoveryBundles(ctx context.Context, arg ListRecordingCompletionRecoveryBundlesParams) ([]ListRecordingCompletionRecoveryBundlesRow, error)
 	ListRecordingDeadLetters(ctx context.Context, arg ListRecordingDeadLettersParams) ([]RecordingJob, error)
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)
@@ -463,6 +476,8 @@ type Querier interface {
 	LockRecordingCaptureLifecycleOperation(ctx context.Context, arg LockRecordingCaptureLifecycleOperationParams) (SyncExternalOperation, error)
 	LockRecordingCapturePlanHandle(ctx context.Context, planHandle string) error
 	LockRecordingCapturePlanJob(ctx context.Context, jobID pgtype.UUID) error
+	// Waits for a claim in progress, which holds this row for share, and keeps a new one out.
+	LockRecordingCaptureProcess(ctx context.Context, workerID pgtype.UUID) (LockRecordingCaptureProcessRow, error)
 	LockRecordingCaptureSignalingAuthority(ctx context.Context, arg LockRecordingCaptureSignalingAuthorityParams) (LockRecordingCaptureSignalingAuthorityRow, error)
 	LockRecordingCompletionRecovery(ctx context.Context, arg LockRecordingCompletionRecoveryParams) (pgtype.UUID, error)
 	// No row means the worker has no registration. A colocated worker is authorized to claim only
@@ -532,6 +547,8 @@ type Querier interface {
 	MarkTenantExternalEpisodeEnding(ctx context.Context, arg MarkTenantExternalEpisodeEndingParams) (Episode, error)
 	MarkTranscriptionTranscribing(ctx context.Context, arg MarkTranscriptionTranscribingParams) (Transcription, error)
 	MarkTranscriptionVerifying(ctx context.Context, arg MarkTranscriptionVerifyingParams) (Transcription, error)
+	// Adds to the list. It never waits for the row: whoever stays out is noted again at the recorder's next read.
+	NoteRecordingParticipantsLeftOut(ctx context.Context, arg NoteRecordingParticipantsLeftOutParams) error
 	// Delivered at commit, so the SFU window controller re-plans as soon as the new Episode is visible.
 	NotifySFUWindowDemand(ctx context.Context, channel string) error
 	// Count by the fenced journal worker, not by a fleet-row join: a lost row
@@ -566,6 +583,8 @@ type Querier interface {
 	RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error
 	// One row per application: the controller's last pass and whether a call with no room now gets some soon.
 	RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindowGrowthParams) error
+	// True when the worker beside a call's node now works through another process than the one that asks.
+	RecordingCaptureProcessReplaced(ctx context.Context, arg RecordingCaptureProcessReplacedParams) (bool, error)
 	// Only a binding marked revoked is permanent. A worker with no active row may be waiting for its
 	// bootstrap to activate, or for fresh readiness, and must keep retrying.
 	RecordingFleetWorkerRevoked(ctx context.Context, arg RecordingFleetWorkerRevokedParams) (bool, error)
@@ -584,6 +603,7 @@ type Querier interface {
 	// number: restarting the count would collide with results earlier attempts uploaded and hide them from cleanup.
 	RedriveTranscript(ctx context.Context, transcriptID pgtype.UUID) (RedriveTranscriptRow, error)
 	RegisterHelperDevice(ctx context.Context, arg RegisterHelperDeviceParams) error
+	RegisterRecordingCaptureProcess(ctx context.Context, arg RegisterRecordingCaptureProcessParams) error
 	// Hands back a lease the worker never used. The claim's attempt is refunded
 	// because no work ran. The job waits 30 seconds so a chunk the API can never
 	// hand out is retried at a bounded rate instead of on every claim.

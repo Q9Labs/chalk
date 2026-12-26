@@ -39,12 +39,12 @@ import (
 // A booked class is charged its full reservation at once, so concurrent creations spread before
 // any probe shows them, and an Episode with an ID gets a node hold of that size (see holdPlacement),
 // which every API replica then reads in the node's reservedPackets. An unbooked class's size is a
-// guess, so the node holds only its first join: a hold is room the node refuses everyone else, and
-// three guessed holds on a 36,000 node would turn away a fourth Episode's first join. Its guessed
-// growth is charged softly instead, for growthTTL: later classes count it when they look for a node
-// with room for their expected size, so a booked class does not take the room an unbooked class
-// needs to grow, but a first join never does. A short placement is charged only its first join and
-// gets no hold, since the node cannot hold more. A request that names a node considers it alone.
+// guess, so the node holds only its first join, for inflightTTL: a hold is room the node refuses
+// everyone else, and three guessed holds on a 36,000 node would turn away a fourth Episode's first
+// join. Its guessed growth is charged softly instead, for growthTTL: later classes count it when they
+// look for a node with room for their expected size, so a booked class does not take the room an
+// unbooked class needs to grow, but a first join never does. A short placement is charged and held as
+// its first join, since the node cannot hold more. A request that names a node considers it alone.
 //
 // It reads the last probes and does no I/O of its own, because Episode creation calls it inside a
 // database transaction; the hold is sent in the background.
@@ -60,24 +60,26 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	placement.Short = selection.short
 	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
 	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
+	held, ttl := 1, inflightTTL
 	switch {
 	case selection.short:
 	case request.Expected == 0:
 		entry.growth = selection.load.reservation(expected) - entry.packets
 	default:
 		entry.packets = selection.load.reservation(expected)
-		if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
-			go f.holdPlacement(selection.node, request, expected, entry)
-		}
+		held, ttl = expected, protocol.MaxReservationTTLSeconds*time.Second
+	}
+	if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
+		go f.holdPlacement(selection.node, request, held, ttl, entry)
 	}
 	return placement, true
 }
 
 // charge is what this process placed on a node and the node may not show yet. heldAt is when the
 // node acknowledged the placement's hold; a probe read after that shows the hold, so the charge
-// stops counting there. A node that refuses the hold holds only the first join (firstJoin). growth
-// is an unbooked class's guessed growth past its first join, which only a fit for an expected size
-// counts, for growthTTL.
+// stops counting there. A node that refuses the hold may not show even the first join (firstJoin),
+// which then counts for inflightTTL. growth is an unbooked class's guessed growth past its first join,
+// which only a fit for an expected size counts, for growthTTL.
 type charge struct {
 	at        time.Time
 	packets   int

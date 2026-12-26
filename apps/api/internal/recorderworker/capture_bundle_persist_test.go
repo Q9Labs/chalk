@@ -26,7 +26,7 @@ func newPersistTestWriter(t *testing.T, schema string) (*captureBundleWriter, *c
 	activateCaptureTestTrack(writer, track, origin, 2)
 	for index, payload := range persistTestPayloads {
 		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(index + 1), Timestamp: uint32(index * 960)}, Payload: append([]byte(nil), payload...)}
-		if err := writer.addPacket(context.Background(), track, packet, origin.Add(time.Duration(index*20)*time.Millisecond)); err != nil {
+		if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: origin.Add(time.Duration(index*20) * time.Millisecond)})); err != nil {
 			t.Fatalf("add packet %d: %v", index, err)
 		}
 	}
@@ -117,6 +117,8 @@ func TestCaptureBundlePersistRetryKeepsSealedBundleAfterFinalizeFailure(t *testi
 					}
 					return CaptureBundleUpload{Reservation: input.Reservation, UploadToken: "upload-token"}, nil
 				}
+				// The lease is about to run out, so the first persist cannot wait for the API.
+				writer.attempt.lease.ExpiresAt = writer.attempt.config.Now()
 				if err := writer.closeCurrentBundle(context.Background(), recordingbundle.CloseReasonExplicit); err == nil {
 					t.Fatal("first persist succeeded, want a finalize failure")
 				} else if name == "retryable finalize" && !errors.Is(err, ErrControlPlaneRetryable) {

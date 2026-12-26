@@ -55,6 +55,8 @@ defmodule ChalkSync.Stateholder do
               {:ok, [{EpisodeKey.t(), ExternalOperation.t()}]} | {:retryable, atom()}
   @callback claim_provider_operations(pos_integer()) ::
               {:ok, [{EpisodeKey.t(), ExternalOperation.t()}]} | {:retryable, atom()}
+  @callback retry_operation_soon(EpisodeKey.t(), ExternalOperation.t()) ::
+              {:ok, pos_integer()} | {:retryable, atom()}
   @callback read_operation(EpisodeKey.t(), String.t()) ::
               {:ok, ExternalOperation.t()} | :not_found | {:retryable, atom()}
   @callback finalize_operation(EpisodeKey.t(), String.t(), tuple()) ::
@@ -219,6 +221,13 @@ defmodule ChalkSync.Stateholder do
 
   def claim_provider_operations(limit) when is_integer(limit) and limit in 1..64,
     do: impl().claim_provider_operations(limit)
+
+  @doc """
+  Makes a claimed operation due again before its lease ends, after a call that is known to have
+  failed. Returns the seconds until then.
+  """
+  def retry_operation_soon(%EpisodeKey{} = episode, %ExternalOperation{} = operation),
+    do: impl().retry_operation_soon(episode, operation)
 
   def read_operation(%EpisodeKey{} = episode, external_operation_id)
       when is_binary(external_operation_id),

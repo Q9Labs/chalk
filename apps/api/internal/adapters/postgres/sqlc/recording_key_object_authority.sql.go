@@ -113,6 +113,7 @@ with committed as (
             and authority.lease_token = $17
             and authority.lease_owner = $18
             and $19::timestamptz > clock_timestamp()
+          for share of jobs
       )
     returning id, tenant_id, episode_id, recording_id, job_id, object_handle,
         reservation_request_id, allocation_version,
@@ -318,6 +319,7 @@ where recording_bundle_allocations.id = $12
         and authority.lease_token = $23
         and authority.lease_owner = $24
         and $25::timestamptz > clock_timestamp()
+      for share of jobs
   )
 returning id, tenant_id, episode_id, recording_id, job_id, object_handle,
     reservation_request_id, allocation_version,
@@ -812,6 +814,7 @@ with authorized as (
       and authority.lease_token = $13
       and authority.lease_owner = $14
       and $15::timestamptz > clock_timestamp()
+    for share of jobs
 )
 insert into recording_data_keys (
     recording_id, capture_epoch, tenant_id, episode_id, job_id,

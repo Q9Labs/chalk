@@ -6,7 +6,7 @@ export { createSpaceClientForPlatform } from "./space-client/space-client";
 export { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer, makeFakeConnectionAccessLayer } from "./access/manager";
 export { ConnectionLifecycleService, makeConnectionLifecycleLayer, makeFakeConnectionLifecycleLayer } from "./connection";
 export { ConnectionPlatformService, makeConnectionPlatformLayer, makeFakeConnectionPlatformLayer } from "./connection/dependencies";
-export { makeProductionConnectionPlatformLayer } from "./connection/production";
+export { bindConnectionMediaClient, makeProductionConnectionPlatformLayer } from "./connection/production";
 export { SpaceStoreService, makeSpaceStoreLayer, makeFakeSpaceStoreLayer } from "./space-client/store";
 export { SpaceClientCoreService, makeSpaceClientCoreLayer, makeSpaceClientCoreLayerFromServices } from "./space-client/core";
 export * as apiUrls from "./api-urls";

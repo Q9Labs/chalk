@@ -48,6 +48,12 @@ defmodule ChalkSync.ScreenAnnotation.Protocol do
     end
   end
 
+  @doc "The operation's own time minus `now`, in milliseconds."
+  def operation_skew_ms(id, now) do
+    {:ok, <<ms::48, _::80>>} = operation_bytes(id)
+    ms - now
+  end
+
   def operation_bytes(id) when is_binary(id) do
     if Regex.match?(@operation_id, id),
       do: id |> String.replace("-", "") |> Base.decode16(case: :lower),
