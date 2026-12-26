@@ -24,8 +24,6 @@
     },
     "control_server_name": "nightly-recording-control.chalkmeet.com",
     "memory_overrides": {
-      "chalk-api.container": "96m",
-      "chalk-sync.container": "256m",
       "chalk-redis.container": "320m",
       "chalk-cloudflared.container": "48m",
       "chalk-recorder-capture.container": "32m",
