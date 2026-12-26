@@ -404,6 +404,17 @@ cleanup() {
   [[ -z "$tunnel" ]] || kill "$tunnel" 2>/dev/null || true
 }
 trap cleanup EXIT
+# mark_deploy <succeeded|failed> marks this node's deploy in Axiom, where the node's own logs go, for `pnpm diagnose` and
+# the charts. CHALK_AXIOM_DEPLOY_TOKEN may also draw the chart line; without it the node's log token writes the row alone.
+# An operator's shell may hold Axiom settings for another environment, so none of them reach the marker. Whatever goes
+# wrong here, the deploy goes on.
+mark_deploy() {
+  [[ "$environment" != bench && -f "${dir}/otlp-log-headers" ]] || return 0
+  AXIOM_TOKEN="${CHALK_AXIOM_DEPLOY_TOKEN:-}" AXIOM_LOG_DATASET="" CHALK_LOG_DATASET="" CHALK_TRACE_DATASET="" \
+    OTEL_EXPORTER_OTLP_LOGS_HEADERS="$(tr -d '\n' <"${dir}/otlp-log-headers")" \
+    node "$(dirname "$0")/../../scripts/observability/emit-deploy-marker.mjs" --service sfu --environment "$environment" \
+    --commit "$revision" --status "$1" --started "$restarted_at" || echo "warning: the deploy was not marked in Axiom" >&2
+}
 
 if remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-sfu; then
   if [[ "$mode" == --force ]]; then
@@ -443,6 +454,7 @@ if remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-sfu; then
     fi
   fi
 fi
+restarted_at="$(date +%s)"
 remote systemctl --user -M chalk-sfu@ restart chalk-sfu
 as_sfu podman image prune --force >/dev/null
 
@@ -459,8 +471,9 @@ for _ in $(seq 30); do
   ready=""
   sleep 2
 done
-[[ -n "$ready" ]] || { echo "the node did not become ready" >&2; exit 1; }
+[[ -n "$ready" ]] || { echo "the node did not become ready" >&2; mark_deploy failed; exit 1; }
 draining=false # the new process is up, so there is nothing left to reopen
+mark_deploy succeeded
 granted="$(jq -r '.host.udpReceiveBufferBytes' <<<"$ready")"
 echo "ready: incarnation $(jq -r .nodeIncarnation <<<"$ready"), budget $(jq -r .packetBudget <<<"$ready"), receive buffer ${granted} bytes, receive-buffer drops $(jq -r '.host.udpReceiveBufferErrors // "unknown"' <<<"$ready")"
 ((granted >= udp_buffer)) || { echo "the receive buffer is below ${udp_buffer} bytes; check net.core.rmem_max" >&2; exit 1; }
