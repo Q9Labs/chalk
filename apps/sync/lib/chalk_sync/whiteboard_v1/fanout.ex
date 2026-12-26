@@ -66,7 +66,13 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
       })
 
     if byte_size(payload) <= 1_024 do
-      case Postgrex.query(state.publisher, "select pg_notify('#{@cursor_channel}', $1)", [payload]) do
+      # The connection is shared, and /readyz asks on it: a cursor nobody waits for must not hold it.
+      case Postgrex.query(
+             state.publisher,
+             "select pg_notify('#{@cursor_channel}', $1)",
+             [payload],
+             timeout: 1_000
+           ) do
         {:ok, _result} ->
           :ok
 
