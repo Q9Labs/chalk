@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys the SFU at the current commit to one Chalk SFU node.
 #
-#   deploy <staging|production|bench> <node address> [--force|--firewall-only] [--worker-only]
+#   deploy <staging|production|bench> <node address> [--force|--firewall-only] [--worker-only [--ahead-of-api]]
 #
 # It first makes the node's host firewall allow exactly the control and SSH
 # sources of the environment's cloud firewall, which OpenTofu owns; first boot
@@ -24,7 +24,10 @@
 # before use. Without capture.conf the deploy removes the worker, except in a release run, which leaves it
 # as it is. It starts after the SFU is ready. --worker-only installs and restarts only the worker and
 # leaves the SFU, its image, settings and unit as they are; a release uses it when the SFU is current but
-# its worker is not. A worker the control plane revoked exits 78 and stays down, which both modes accept.
+# its worker is not. In production an operator's --worker-only first asks the live API which build it is and refuses, before it
+# changes anything, a recorder newer than that API (scripts/releases/recorder_ahead.py): it would drop the sound before each
+# mute and at the end of every class. --ahead-of-api installs it all the same, for an emergency only. A release run does not
+# ask, because it deploys the API right after its nodes. A worker the control plane revoked exits 78 and stays down, which both modes accept.
 # The worker exports its telemetry when the directory also holds otlp-log-headers and otlp-trace-headers.
 # CAPTURE_TAP=on in capture.conf makes the worker capture over the SFU's local tap socket instead of WebRTC.
 # A release (SFU_FROM_CI=1) runs this without 1Password, doctl or a person: the private directory comes
@@ -34,17 +37,19 @@
 # `bench` is the short-lived fleet that scripts/bench creates; it alone takes SFU_PACKET_BUDGET and SFU_MAX_EPISODE_PARTICIPANTS.
 set -euo pipefail
 
-usage="usage: deploy <staging|production|bench> <node address> [--force|--firewall-only] [--worker-only]"
+usage="usage: deploy <staging|production|bench> <node address> [--force|--firewall-only] [--worker-only [--ahead-of-api]]"
 environment="${1:?$usage}"
 host="${2:?$usage}"
-mode="" worker_only=false
+mode="" worker_only=false ahead_of_api=false
 for argument in "${@:3}"; do
   case "$argument" in
     --force | --firewall-only) mode="$argument" ;;
     --worker-only) worker_only=true ;;
+    --ahead-of-api) ahead_of_api=true ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
 done
+$worker_only || ! $ahead_of_api || { echo "$usage" >&2; exit 2; }
 case "$environment" in
   staging) spiffe_environment=nightly sfu_environment=staging ;;
   production) spiffe_environment=production sfu_environment=production ;;
@@ -190,6 +195,13 @@ revision="$(git -C "$sfu_root" rev-parse HEAD)"
 if [[ -n "$(git -C "$sfu_root" status --porcelain -- .)" ]]; then
   echo "features/media/sfu has uncommitted changes; the image must match ${revision}" >&2
   exit 1
+fi
+if $worker_only && [[ "$environment" == production && -z "${SFU_FROM_CI:-}" ]]; then
+  echo "==> checking that the live API is not older than this recorder"
+  if ! python3 "${node_dir}/../../scripts/releases/recorder_ahead.py" --recorder-sha "$revision" --repository "$(git -C "$sfu_root" rev-parse --show-toplevel)"; then
+    $ahead_of_api || { echo "refused; the node is as it was. Deploy the API first, or run git fetch if this checkout lacks its build. --ahead-of-api overrides this in an emergency and loses sound in every recording" >&2; exit 1; }
+    echo "warning: --ahead-of-api installs a recorder the live API is not shown to support; recordings lose sound before each mute and at the end of every class" >&2
+  fi
 fi
 if ! $worker_only; then
   echo "==> building chalk-sfu at ${revision}"

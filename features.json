@@ -879,6 +879,7 @@
         "apps/api/internal/httpapi/query.go",
         "apps/api/internal/httpapi/rate_limit.go",
         "apps/api/internal/httpapi/rate_limit_service.go",
+        "apps/api/internal/httpapi/readiness_revision_test.go",
         "apps/api/internal/httpapi/readiness_sync.go",
         "apps/api/internal/httpapi/request.go",
         "apps/api/internal/httpapi/response.go",
