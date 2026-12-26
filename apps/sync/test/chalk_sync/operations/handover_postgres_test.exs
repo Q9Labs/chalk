@@ -29,7 +29,7 @@ defmodule ChalkSync.Operations.HandoverPostgresTest do
   setup do
     {:ok, options} = ChalkSync.Database.listener_options(@database_url)
     {:ok, listener} = Postgrex.Notifications.start_link(options)
-    ChalkSync.Database.listen(listener, Notice.channel())
+    Postgrex.Notifications.listen!(listener, Notice.channel())
     forget()
     on_exit(&forget/0)
   end

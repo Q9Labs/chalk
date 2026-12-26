@@ -5,6 +5,7 @@ defmodule ChalkSync.DatabaseOutageBootTest do
   # and become ready by itself afterwards.
   use ExUnit.Case, async: false
 
+  alias ChalkSync.Database
   alias ChalkSync.Operations
   alias ChalkSync.Operations.Readiness
 
@@ -70,6 +71,17 @@ defmodule ChalkSync.DatabaseOutageBootTest do
     assert Operations.accepting_connections?()
     assert Readiness.health().status == "ready"
     assert witness_keepalives() == ["30", "10", "3"]
+
+    # The deploy controller starts a second Sync only when the database has this much room.
+    label = ~r/^Label=chalk.database-connections-beside-pool=(\d+)$/m
+    unit = "../../infrastructure/managed-episode/quadlet/chalk-sync.container.in"
+    assert [_, declared] = Regex.run(label, File.read!(unit))
+    assert String.to_integer(declared) == Database.beside_pool()
+    await(fn -> sync_connections() == @settings[:database_pool_size] + Database.beside_pool() end)
+    health = Readiness.probe_now()
+
+    assert health.dependencies.database.free_connections in 1..(usable_connections() -
+                                                                  sync_connections())
 
     # A second loss and recovery needs no restart either.
     Process.exit(proxy, :kill)
@@ -152,6 +164,20 @@ defmodule ChalkSync.DatabaseOutageBootTest do
       %{rows: [[value]]} = Postgrex.query!(session, "show #{name}", [])
       String.trim_trailing(value, "s")
     end
+  end
+
+  defp sync_connections do
+    sql = "select count(*) from pg_stat_activity where application_name = 'chalk-sync'"
+    %{rows: [[count]]} = Postgrex.query!(Database.connection_for(:notices), sql, [])
+    count
+  end
+
+  defp usable_connections do
+    sql =
+      "select current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int"
+
+    %{rows: [[count]]} = Postgrex.query!(Database.connection_for(:notices), sql, [])
+    count
   end
 
   defp unready_with_reason(%{dependencies: %{reason: _reason}} = health), do: health

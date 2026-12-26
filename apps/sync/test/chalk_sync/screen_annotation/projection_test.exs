@@ -63,7 +63,8 @@ defmodule ChalkSync.ScreenAnnotation.ProjectionTest do
   end
 
   test "listener reconnection retires pending presence and in-flight witness reads", ctx do
-    start_supervised!({Fanout, url: SyncPostgres.database_url!(), source_id: UUID.generate()})
+    start_supervised!(SyncPostgres.listener())
+    start_supervised!({Fanout, source_id: UUID.generate()})
     listener = annotation_backend(ctx.connection)
     layer = UUID.generate()
     old_epoch = Presence.begin_refresh(ctx.host)

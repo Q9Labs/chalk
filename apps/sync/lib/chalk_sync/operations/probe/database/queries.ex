@@ -12,7 +12,11 @@ defmodule ChalkSync.Operations.Probe.Database.Queries do
       current_setting('server_version_num')::integer,
       current_setting('fsync'),
       current_setting('full_page_writes'),
-      current_setting('data_checksums')
+      current_setting('data_checksums'),
+      (current_setting('max_connections')::integer
+        - current_setting('superuser_reserved_connections')::integer
+        - current_setting('reserved_connections')::integer
+        - (select sum(numbackends) from pg_stat_database))::integer
     """
   end
 

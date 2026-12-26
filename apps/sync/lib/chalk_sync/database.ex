@@ -9,7 +9,8 @@ defmodule ChalkSync.Database do
 
   @registry __MODULE__.Registry
   @default_pool_size 8
-  @purposes [:background, :retention, :readiness]
+  @beside_pool 5
+  @purposes [:background, :retention, :notices]
 
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(options) do
@@ -103,23 +104,15 @@ defmodule ChalkSync.Database do
   end
 
   @doc """
-  Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
-  subscription is held and applied on connect (and again after every reconnect), so a database
-  outage at boot never fails the caller.
-  """
-  @spec listen(GenServer.server(), String.t()) :: reference()
-  def listen(notifications, channel) do
-    case Postgrex.Notifications.listen(notifications, channel) do
-      {:ok, reference} -> reference
-      {:eventually, reference} -> reference
-    end
-  end
-
-  @doc """
   A connection for work that belongs to no Episode. Each purpose has its own connection beside the Episode
   shards, so a poll or a long retention sweep never queues ahead of a live call or times out its connection.
+  `:notices` carries what is short and may be lost: cursors for the other Syncs and the readiness questions.
+
+  Production's database has 47 connections for everything, and a deploy runs two Syncs and two APIs side by side. With
+  the presence session and `ChalkSync.Database.Listener` a Sync opens #{@beside_pool} beside its pool. The label in
+  `chalk-sync.container.in` tells the deploy controller so, and `database_outage_boot_test.exs` compares it with a Sync that runs.
   """
-  @spec connection_for(:background | :retention | :readiness) :: GenServer.server()
+  @spec connection_for(:background | :retention | :notices) :: GenServer.server()
   def connection_for(purpose) when purpose in @purposes do
     case Application.get_env(:chalk_sync, :database_connections) do
       nil ->
@@ -130,6 +123,10 @@ defmodule ChalkSync.Database do
         connection(%EpisodeKey{tenant_id: name, space_id: name, episode_id: name})
     end
   end
+
+  @doc "How many connections a Sync opens beside its pool."
+  @spec beside_pool() :: pos_integer()
+  def beside_pool, do: @beside_pool
 
   @doc "The pool connection next to the Episode's own, for a retry after the first one failed."
   @spec alternate_connection(EpisodeKey.t()) :: GenServer.server()

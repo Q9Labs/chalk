@@ -8,7 +8,7 @@ defmodule ChalkSync.DatabaseIsolationTest do
   alias ChalkSync.UUID
 
   @pool_size 2
-  @purposes [:background, :retention, :readiness]
+  @purposes [:background, :retention, :notices]
 
   setup do
     saved =

@@ -3,6 +3,7 @@ defmodule ChalkSync.AgentCards.SecurityPostgresTest do
 
   alias ChalkSync.AgentCards.Fanout
   alias ChalkSync.AgentCards.Fanout.PostgresNotifications
+  alias ChalkSync.Database.Listener
   alias ChalkSync.UUID
 
   test "removed participants do not receive null-audience cards", %{
@@ -210,7 +211,7 @@ defmodule ChalkSync.AgentCards.SecurityPostgresTest do
 
     assert {:json, %{"type" => "agent_card"}, first_client} = recv_agent_frame(first_client)
 
-    PostgresNotifications.handle_result([%{command: :listen}], [])
+    PostgresNotifications.handle_info({Listener, :ready}, [])
 
     {snapshot, first_client} = agent_snapshot(first_client)
     assert [%{"revision" => 1}] = snapshot["cards"]

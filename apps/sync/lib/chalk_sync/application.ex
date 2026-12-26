@@ -1,6 +1,8 @@
 defmodule ChalkSync.Application do
   @moduledoc false
   use Application
+  alias ChalkSync.Database.Channels
+  alias ChalkSync.Database.Listener
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.Obs
   alias ChalkSync.Obs.EvidenceSink
@@ -9,7 +11,7 @@ defmodule ChalkSync.Application do
   alias ChalkSync.ProviderBridge.Config, as: ProviderBridgeConfig
   alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.Transport.ListenerStop
-  @listener ChalkSync.Transport.Listener
+  @http_listener ChalkSync.Transport.Listener
   # The turns and the drain take as long at worst, so nobody waits for this. Most operations take less than a second.
   @claimed_operations_limit_ms 8_000
 
@@ -25,7 +27,9 @@ defmodule ChalkSync.Application do
         {DynamicSupervisor, [strategy: :one_for_one, name: ChalkSync.Episodes.Supervisor]},
         {ChalkSync.Operations.Metrics, []},
         nil,
+        Listener.registry_child(),
         database_child(),
+        database_listener_child(),
         observability_child(),
         {Task.Supervisor, [name: ChalkSync.CommandTaskSupervisor]},
         {ChalkSync.Episodes.CommandIntake, []},
@@ -66,7 +70,7 @@ defmodule ChalkSync.Application do
 
   @impl true
   def prep_stop(state) do
-    :ok = ListenerStop.stop(@listener)
+    :ok = ListenerStop.stop(@http_listener)
     :ok = ExternalOperationConsumer.rest()
     rested_by = System.monotonic_time(:millisecond) + @claimed_operations_limit_ms
     :ok = Handover.leave()
@@ -120,6 +124,13 @@ defmodule ChalkSync.Application do
     end
   end
 
+  defp database_listener_child do
+    if database_workers?(),
+      do:
+        {Listener,
+         url: Application.fetch_env!(:chalk_sync, :database_url), channels: Channels.all()}
+  end
+
   defp lifecycle_consumer_child do
     if database_workers?(), do: {ChalkSync.LifecycleConsumer, []}
   end
@@ -142,9 +153,7 @@ defmodule ChalkSync.Application do
   end
 
   defp work_wake_child do
-    if database_workers?() do
-      {ChalkSync.Database.WorkWake, url: Application.fetch_env!(:chalk_sync, :database_url)}
-    end
+    if database_workers?(), do: {ChalkSync.Database.WorkWake, []}
   end
 
   defp install_provider_planes(adapter_timeout_ms) do
@@ -155,10 +164,7 @@ defmodule ChalkSync.Application do
   end
 
   defp fanout_child do
-    if database_workers?() do
-      {ChalkSync.Fanout.PostgresNotifications,
-       url: Application.fetch_env!(:chalk_sync, :database_url)}
-    end
+    if database_workers?(), do: {ChalkSync.Fanout.PostgresNotifications, []}
   end
 
   defp collaboration_fanout_child do
@@ -169,17 +175,11 @@ defmodule ChalkSync.Application do
   end
 
   defp agents_notifications_child do
-    if database_workers?() do
-      {ChalkSync.AgentCards.Fanout.PostgresNotifications,
-       url: Application.fetch_env!(:chalk_sync, :database_url)}
-    end
+    if database_workers?(), do: {ChalkSync.AgentCards.Fanout.PostgresNotifications, []}
   end
 
   defp whiteboard_fanout_child do
-    if database_workers?() do
-      {ChalkSync.WhiteboardV1.Fanout,
-       url: Application.fetch_env!(:chalk_sync, :database_url), source_id: instance_id()}
-    end
+    if database_workers?(), do: {ChalkSync.WhiteboardV1.Fanout, source_id: instance_id()}
   end
 
   defp annotation_availability_child do
@@ -192,8 +192,7 @@ defmodule ChalkSync.Application do
     if database_workers?() do
       children = [
         {presence, []},
-        {ChalkSync.ScreenAnnotation.Fanout,
-         url: Application.fetch_env!(:chalk_sync, :database_url), source_id: instance_id()}
+        {ChalkSync.ScreenAnnotation.Fanout, source_id: instance_id()}
       ]
 
       %{id: presence, start: {Supervisor, :start_link, [children, [strategy: :rest_for_one]]}}
@@ -211,9 +210,7 @@ defmodule ChalkSync.Application do
   end
 
   defp presenting_fanout_child do
-    if database_workers?() do
-      {ChalkSync.Presenting.Fanout, url: Application.fetch_env!(:chalk_sync, :database_url)}
-    end
+    if database_workers?(), do: {ChalkSync.Presenting.Fanout, []}
   end
 
   defp document_annotation_presence_child do
@@ -221,8 +218,7 @@ defmodule ChalkSync.Application do
 
     if database_workers?() do
       fanout =
-        ChalkSync.DocumentAnnotation.fanout_options() ++
-          [url: Application.fetch_env!(:chalk_sync, :database_url), source_id: instance_id()]
+        ChalkSync.DocumentAnnotation.fanout_options() ++ [source_id: instance_id()]
 
       children = [
         {ChalkSync.ScreenAnnotation.Presence, presence},
@@ -277,7 +273,7 @@ defmodule ChalkSync.Application do
          ip: Application.fetch_env!(:chalk_sync, :listen_ip),
          port: port,
          websocket_options: websocket_options(),
-         thousand_island_options: [supervisor_options: [name: @listener]]}
+         thousand_island_options: [supervisor_options: [name: @http_listener]]}
     end
   end
 

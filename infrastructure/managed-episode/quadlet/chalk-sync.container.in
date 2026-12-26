@@ -12,6 +12,8 @@ StartLimitIntervalSec=0
 Image=__SYNC_IMAGE_REFERENCE__
 Pull=never
 ContainerName=chalk-sync
+# The deploy controller asks this before it starts a second Sync. It is counted by database_outage_boot_test.exs.
+Label=chalk.database-connections-beside-pool=5
 Network=chalk-runtime.network
 PodmanArgs=--network-alias=chalk-sync
 EnvironmentFile=/run/chalk/env/sync.env
