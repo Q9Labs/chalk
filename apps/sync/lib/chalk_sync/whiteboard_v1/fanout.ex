@@ -7,6 +7,7 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
 
   alias ChalkSync.Contract.GeneratedWhiteboardV1
   alias ChalkSync.Database
+  alias ChalkSync.Database.Listener
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.UUID
   alias ChalkSync.WhiteboardV1.SQL
@@ -19,6 +20,8 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
   def start_link(options \\ []) do
     GenServer.start_link(__MODULE__, options, name: Keyword.get(options, :name, @server))
   end
+
+  def channels, do: [@head_channel, @cursor_channel, @access_channel]
 
   def subscribe(%EpisodeKey{} = episode), do: :pg.join(group(episode), self())
   def unsubscribe(%EpisodeKey{} = episode), do: :pg.leave(group(episode), self())
@@ -48,27 +51,9 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
   def init(options) do
     source_id = options |> Keyword.fetch!(:source_id) |> source_id()
 
-    url =
-      Keyword.get_lazy(options, :url, fn -> Application.fetch_env!(:chalk_sync, :database_url) end)
-
-    {:ok, connection_options} = Database.connection_options(url)
-    {:ok, listener_options} = Database.listener_options(url)
-    {:ok, notifications} = Postgrex.Notifications.start_link(listener_options)
-
-    head_ref = Database.listen(notifications, @head_channel)
-    cursor_ref = Database.listen(notifications, @cursor_channel)
-    access_ref = Database.listen(notifications, @access_channel)
-    {:ok, publisher} = Postgrex.start_link(connection_options)
-
-    {:ok,
-     %{
-       notifications: notifications,
-       head_ref: head_ref,
-       cursor_ref: cursor_ref,
-       access_ref: access_ref,
-       publisher: publisher,
-       source_id: source_id
-     }}
+    publisher = Keyword.get_lazy(options, :publisher, fn -> Database.connection_for(:notices) end)
+    :ok = Listener.subscribe(channels(), Keyword.get(options, :listener, Listener))
+    {:ok, %{publisher: publisher, source_id: source_id}}
   end
 
   @impl GenServer
@@ -94,10 +79,7 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
   end
 
   @impl GenServer
-  def handle_info(
-        {:notification, notifications, head_ref, @head_channel, payload},
-        %{notifications: notifications, head_ref: head_ref} = state
-      ) do
+  def handle_info({Listener, @head_channel, payload}, state) do
     case parse_head(payload) do
       {:ok, episode, scene_id, revision} ->
         Enum.each(
@@ -112,10 +94,7 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
     {:noreply, state}
   end
 
-  def handle_info(
-        {:notification, notifications, access_ref, @access_channel, payload},
-        %{notifications: notifications, access_ref: access_ref} = state
-      ) do
+  def handle_info({Listener, @access_channel, payload}, state) do
     with [tenant_id, space_id, episode_id] <- String.split(payload, ":"),
          {:ok, episode} <-
            episode_key(%{
@@ -131,10 +110,7 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
     {:noreply, state}
   end
 
-  def handle_info(
-        {:notification, notifications, cursor_ref, @cursor_channel, payload},
-        %{notifications: notifications, cursor_ref: cursor_ref} = state
-      ) do
+  def handle_info({Listener, @cursor_channel, payload}, state) do
     with {:ok,
           %{
             "source_node" => source_node,
@@ -151,6 +127,8 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
 
     {:noreply, state}
   end
+
+  def handle_info({Listener, _status}, state), do: {:noreply, state}
 
   defp parse_head(payload) do
     with [tenant_id, space_id, episode_id, scene_id, revision] <- String.split(payload, ":"),
