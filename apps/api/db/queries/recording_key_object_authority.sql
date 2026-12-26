@@ -51,6 +51,7 @@ with authorized as (
       and authority.lease_token = sqlc.arg(lease_token)
       and authority.lease_owner = sqlc.arg(lease_owner)
       and sqlc.arg(lease_expires_at)::timestamptz > clock_timestamp()
+    for share of jobs
 )
 insert into recording_data_keys (
     recording_id, capture_epoch, tenant_id, episode_id, job_id,
@@ -298,6 +299,7 @@ where recording_bundle_allocations.id = sqlc.arg(id)
         and authority.lease_token = sqlc.arg(lease_token)
         and authority.lease_owner = sqlc.arg(lease_owner)
         and sqlc.arg(lease_expires_at)::timestamptz > clock_timestamp()
+      for share of jobs
   )
 returning id, tenant_id, episode_id, recording_id, job_id, object_handle,
     reservation_request_id, allocation_version,
@@ -352,6 +354,7 @@ with committed as (
             and authority.lease_token = sqlc.arg(lease_token)
             and authority.lease_owner = sqlc.arg(lease_owner)
             and sqlc.arg(lease_expires_at)::timestamptz > clock_timestamp()
+          for share of jobs
       )
     returning id, tenant_id, episode_id, recording_id, job_id, object_handle,
         reservation_request_id, allocation_version,

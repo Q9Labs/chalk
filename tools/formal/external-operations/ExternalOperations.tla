@@ -17,10 +17,11 @@
 (* Each Postgres action below is one transaction under the Episode control *)
 (* row lock (`Authority.lock_control`, `for update`). The exception is     *)
 (* Claim, which locks only the operation row (`for update skip locked`)    *)
-(* and writes only `attempt_count` and the claim lease. The provider call  *)
-(* is a message: it may arrive late, or never be answered in time, and the *)
-(* caller then sees an ambiguous outcome. Paths are relative to            *)
-(* apps/sync/lib/chalk_sync/.                                              *)
+(* and writes only `attempt_count` and the claim lease. NodeRetriesSoon is *)
+(* one too: a single update of the operation row that ends the lease. The  *)
+(* provider call is a message: it may arrive late, or never be answered in *)
+(* time, and the caller then sees an ambiguous outcome. Paths are relative *)
+(* to apps/sync/lib/chalk_sync/.                                           *)
 (*                                                                         *)
 (* Break selects one broken variant of the code. "none" is the real code.  *)
 (* Each other value names the code edit it mirrors, and `run.sh` proves    *)
@@ -53,6 +54,8 @@ BreakNames == {
     "end_skips_provider",            \* ... dispatches end operations as local
     "grant_settles_stop",            \* publication_grants.ex complete_transaction settles the pending source stop when a grant fails
     "rt_gives_up",                   \* external_operation_consumer.ex fails a source stop after @max_attempts, as it does the other operations
+    "retry_ignores_claim",           \* sql/external_operation_claims.ex retry_operation_soon drops `attempt_count = $5`
+    "retry_past_count",              \* external_operation_consumer/execution.ex drops `attempt_count < @max_attempts` before a soon retry
     "resend_expired"                 \* publication_grants.ex reserve_transaction returns an expired open reservation instead of inserting a new one
 }
 
@@ -521,6 +524,25 @@ NodePending(n) ==
     /\ UNCHANGED <<rev, cap, rc, res, resRev, resExp, lp, gsent, gans,
                    pRev, pState, pEnded, orev, att, claim, osent, oans>>
 
+(* The call failed for certain: it never reached the provider, or the      *)
+(* provider side answered that it did not run it. The node ends its lease  *)
+(* so that the next claim comes sooner. The count it read proves that      *)
+(* nobody has claimed the operation since, but only below MaxAttempts,     *)
+(* where every claim raises it. A lease that is no longer the node's stays *)
+(* as it is. At MaxAttempts, NodePending is the only outcome.              *)
+NodeRetriesSoon(n) ==
+    /\ nph[n] = "pending"
+    /\ natt[n] < MaxAttempts \/ Break = "retry_past_count"
+    /\ LET o == nop[n]
+       IN claim' = IF st[o] = "pending"
+                      /\ (att[o] = natt[n] \/ Break = "retry_ignores_claim")
+                      THEN [claim EXCEPT ![o] = "none"]
+                      ELSE claim
+    /\ NodeIdle(n)
+    /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
+                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   osent, oans, why, applied>>
+
 (* The node stops, or the transaction fails: the claim stays until its     *)
 (* lease runs out.                                                         *)
 NodeStops(n) ==
@@ -556,6 +578,7 @@ Next ==
     \/ \E n \in Nodes : NodeHears(n)
     \/ \E n \in Nodes : NodeFinalizes(n)
     \/ \E n \in Nodes : NodePending(n)
+    \/ \E n \in Nodes : NodeRetriesSoon(n)
     \/ \E n \in Nodes : NodeStops(n)
     \/ Done
 
@@ -599,6 +622,14 @@ EndedNeverPublishes == ep = "ended" => ~Live
 
 (* The finalizer applies an operation at most once.                        *)
 AppliedOnce == \A o \in Ops : applied[o] <= 1
+
+(* Asking for a soon retry never ends the lease of another node, which may *)
+(* be in the middle of its own call. The runs with "rt" cannot check this: *)
+(* there a second role change reuses the name of the first one's           *)
+(* operation, which has an id of its own in the code.                      *)
+RetryKeepsOthersLease ==
+    [][\A n \in Nodes : NodeRetriesSoon(n) =>
+          claim' = claim \/ claim[nop[n]] = n]_vars
 
 (* An operation that stays pending settles, even when the provider never  *)
 (* gives a clear answer. A node that crashes forever settles nothing, so   *)

@@ -300,11 +300,6 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			return finish(capturesignaling.ErrMediaStopped, writer)
 		}
 	}
-	if len(readers) == 0 {
-		if err := writer.startWithoutMedia(a.config.Now().UTC()); err != nil {
-			return finish(err, writer)
-		}
-	}
 	if err := writer.applyTracks(plan, readers, a.config.Now()); err != nil {
 		return a.finishFailure(err, writer)
 	}

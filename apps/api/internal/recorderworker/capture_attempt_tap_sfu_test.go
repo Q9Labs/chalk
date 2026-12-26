@@ -191,16 +191,21 @@ func (s *tapTestSFU) publish(tapID uint32, stream *tapTestStream) {
 }
 
 // publishVideo sends a picture of one 1,000-byte packet every 5 ms. Only the first is a keyframe, and those asked for.
+// A busy machine sends some late and none slower: a ticker would skip them, and the recorder rightly moves a camera
+// whose own clock falls behind.
 func (s *tapTestSFU) publishVideo(tapID uint32, stream *tapTestStream) {
 	defer close(stream.done)
 	stream.key.Store(true)
-	ticker := time.NewTicker(tapTestPacketInterval)
-	defer ticker.Stop()
+	var start time.Time
 	for index := 0; ; index++ {
 		select {
 		case <-stream.stop:
 			return
-		case <-ticker.C:
+		case <-time.After(time.Until(start.Add(time.Duration(index) * tapTestPacketInterval))):
+		}
+		at := time.Now()
+		if index == 0 {
+			start = at
 		}
 		payload := make([]byte, 1_000)
 		if stream.key.Swap(false) {
@@ -211,7 +216,7 @@ func (s *tapTestSFU) publishVideo(tapID uint32, stream *tapTestStream) {
 		stream.sent.Store(uint64(index + 1))
 		s.writer.EnqueueMedia(&protocol.CaptureTapMedia{
 			TapID: tapID, StreamID: stream.id, ExtendedSequence: uint64(index + 1), Timestamp: uint32(index * 450), SSRC: 4000 + stream.id,
-			ArrivalUnixNano: time.Now().UnixNano(), Flags: protocol.CaptureTapMediaMarker, PayloadType: 96, Payload: payload,
+			ArrivalUnixNano: at.UnixNano(), Flags: protocol.CaptureTapMediaMarker, PayloadType: 96, Payload: payload,
 		})
 	}
 }

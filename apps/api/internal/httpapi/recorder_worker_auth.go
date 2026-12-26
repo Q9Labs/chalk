@@ -48,6 +48,8 @@ func recorderWorkerRejection(identity workeridentity.Identity, err error) (reaso
 	switch {
 	case errors.Is(err, recorderfleet.ErrNodeRevoked):
 		return "node_revoked", refused(recorderprotocol.CodeWorkerRevoked)
+	case errors.Is(err, recorderfleet.ErrProcessReplaced):
+		return "process_replaced", APIError{Status: http.StatusConflict, Code: recorderprotocol.CodeProcessReplaced, Message: "Another recorder process took over this worker"}
 	case errors.Is(err, recorderfleet.ErrNodeNotFound):
 		return "node_not_found", refused(recorderprotocol.CodeWorkerUnauthorized)
 	case errors.Is(err, workeridentity.ErrInvalidIdentity):

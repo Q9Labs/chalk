@@ -213,6 +213,9 @@ defmodule ChalkSync.Stateholder.Postgres do
   defdelegate claim_provider_operations(a), to: Operations
 
   @impl ChalkSync.Stateholder
+  defdelegate retry_operation_soon(a, b), to: Operations
+
+  @impl ChalkSync.Stateholder
   defdelegate read_operation(a, b), to: Operations
 
   @impl ChalkSync.Stateholder

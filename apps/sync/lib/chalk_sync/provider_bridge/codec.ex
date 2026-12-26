@@ -1,6 +1,8 @@
 defmodule ChalkSync.ProviderBridge.Codec do
   @moduledoc false
 
+  alias ChalkSync.ProviderBridge.HttpFailure
+
   @max_identifier_bytes 256
   @max_reason_bytes 64
   @reason_atoms %{
@@ -52,13 +54,13 @@ defmodule ChalkSync.ProviderBridge.Codec do
     do: {:ok, payload}
 
   defp normalize_decoded_response(status, {:ok, payload}),
-    do: {:error, http_failure(status, payload)}
+    do: {:error, HttpFailure.classify(status, bounded_reason(payload))}
 
   defp normalize_decoded_response(status, {:error, _reason}) when status in 200..299,
     do: {:error, {:retryable_failure, :malformed_response}}
 
   defp normalize_decoded_response(status, {:error, _reason}),
-    do: {:error, http_failure(status, %{})}
+    do: {:error, HttpFailure.classify(status, nil)}
 
   @spec decode_operation_response(map(), String.t(), map()) ::
           {:ok, ChalkSync.MediaPlane.outcome()} | {:error, term()}
@@ -325,31 +327,6 @@ defmodule ChalkSync.ProviderBridge.Codec do
 
   defp bounded_reason(_payload), do: nil
   defp reason_atom(reason), do: Map.get(@reason_atoms, reason)
-
-  defp http_failure(429, _payload), do: {:retryable_failure, :rate_limited}
-
-  defp http_failure(status, _payload) when status >= 500,
-    do: {:retryable_failure, :provider_unavailable}
-
-  defp http_failure(400, payload), do: terminal_failure(payload, :invalid_contract)
-  defp http_failure(401, payload), do: terminal_failure(payload, :invalid_token)
-  defp http_failure(403, payload), do: terminal_failure(payload, :forbidden)
-  defp http_failure(404, payload), do: terminal_failure(payload, :not_found)
-
-  defp http_failure(409, payload) do
-    case bounded_reason(payload) do
-      :fingerprint_conflict -> {:terminal_failure, :fingerprint_conflict}
-      reason -> {:terminal_failure, reason || :conflict}
-    end
-  end
-
-  defp http_failure(status, payload) when status >= 400,
-    do: terminal_failure(payload, :invalid_contract)
-
-  defp http_failure(_status, _payload), do: {:retryable_failure, :transport_error}
-
-  defp terminal_failure(payload, fallback),
-    do: {:terminal_failure, bounded_reason(payload) || fallback}
 
   defp decode_json(body) when is_binary(body) do
     case JSON.decode(body) do

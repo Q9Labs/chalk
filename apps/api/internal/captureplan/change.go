@@ -36,28 +36,34 @@ func removedTracks(held, next Plan) []TrackSnapshot {
 	return removed
 }
 
-// describe adds to plan when it took effect. read is when the reconcile that found it began.
-func (s Service) describe(ctx context.Context, input WaitInput, plan Plan, started, read time.Time) (Change, error) {
-	change := Change{Plan: plan, Read: read.Sub(started)}
+// read reads the newest plan and when it took effect. The plan is outdated when no record says why a track left it: an
+// unmute takes the mute's record away, and may do so after the plan was read.
+func (s Service) read(ctx context.Context, input WaitInput, started time.Time) (change Change, outdated bool, err error) {
+	read := s.nowUTC()
+	plan, err := s.reconcile(ctx, input)
+	if err != nil {
+		return Change{}, false, err
+	}
+	change = Change{Plan: plan, Read: read.Sub(started)}
 	if input.AfterRevision == 0 {
-		return change, nil
+		return change, false, nil
 	}
 	held, err := s.repository.Held(ctx, input)
 	if err != nil {
-		return Change{}, err
+		return Change{}, false, err
 	}
 	removed := removedTracks(held, plan)
 	if len(removed) == 0 {
-		return change, nil
+		return change, false, nil
 	}
 	asked := s.nowUTC()
 	ages, err := s.repository.EndedAgo(ctx, held, removed, plan.StopState() != StopStateRunning)
 	if err != nil {
-		return Change{}, err
+		return Change{}, false, err
 	}
 	change.Ended = make(map[PublicationReference]time.Duration, len(ages))
 	for publication, age := range ages {
 		change.Ended[publication] = min(asked.Sub(started)-age, change.Read)
 	}
-	return change, nil
+	return change, len(change.Ended) < len(removed), nil
 }

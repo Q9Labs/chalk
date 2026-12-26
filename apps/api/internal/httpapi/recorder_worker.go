@@ -41,6 +41,7 @@ type RecorderWorkerService interface {
 	RelinquishCapture(context.Context, recordingpipeline.LeaseInput) (recordingpipeline.Job, error)
 	Fail(context.Context, recordingpipeline.FailureInput) (recordingpipeline.Job, error)
 	UpsertPoolHealth(context.Context, recordingpipeline.PoolHealth) (recordingpipeline.PoolHealth, error)
+	recorderProcessService
 }
 
 type RecorderCapturePlanService interface {
@@ -63,10 +64,6 @@ type RecorderWorkerControlServices struct {
 	FleetAuthority     RecorderFleetWorkerService
 }
 
-type RecorderFleetWorkerService interface {
-	RecordWorkerObservation(context.Context, recorderfleetauthority.WorkerObservation) (recorderfleet.NodeObservation, error)
-}
-
 func NewRecorderWorkerRouterWithControls(service RecorderWorkerService, verifier RecorderWorkerVerifier, controls RecorderWorkerControlServices) http.Handler {
 	r := chi.NewRouter()
 	mountRecorderWorkerRoutesWithControls(r, service, verifier, controls)
@@ -86,6 +83,7 @@ func mountRecorderWorkerRoutesWithControls(r chi.Router, service RecorderWorkerS
 		r.Post(string(recorderprotocol.RouteJobsRelinquish), recorderWorkerRelinquishCaptureHandler(service))
 		r.Post(string(recorderprotocol.RouteJobsComplete), recorderWorkerCompleteHandler(service, controls.Logger))
 		r.Post(string(recorderprotocol.RoutePoolHealth), recorderWorkerPoolHealthHandler(service, controls.FleetAuthority, controls.Logger))
+		r.Post(string(recorderprotocol.RouteProcess), recorderWorkerProcessHandler(service))
 		if controls.CapturePlans != nil {
 			r.Post(string(recorderprotocol.RoutePlansWait), recorderWorkerCapturePlanWaitHandler(controls.CapturePlans, controls.Logger))
 		}
@@ -127,6 +125,7 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 			Kind:                   recorderWorkerJobKind(identity.Role),
 			SupportsCompletionOnly: body.SupportsCompletionOnly, SupportsAudioLevels: body.SupportsAudioLevels,
 			Owner:      recorderWorkerLeaseOwner(identity),
+			ProcessID:  identity.ProcessID,
 			LeaseToken: leaseToken.String(),
 			LeaseFor:   leaseFor,
 		})

@@ -144,6 +144,23 @@ defmodule ChalkSync.ScreenAnnotation.Proof do
              []
   end
 
+  @doc "The annotation refusals recorded for this participant in the telemetry outbox, oldest first."
+  def rejections(connection, identity) do
+    %{rows: rows} =
+      Postgrex.query!(
+        connection,
+        """
+        select payload->0->'attributes' from telemetry_outbox
+        where tenant_id = $1 and payload->0->'attributes'->>'name' = 'sync.annotation.rejected'
+          and payload->0->'attributes'->>'participant_id' = $2
+        order by (payload->0->'attributes'->>'seq')::bigint
+        """,
+        [uuid(identity.episode.tenant_id), identity.participant_id]
+      )
+
+    List.flatten(rows)
+  end
+
   def operation_id(ms) do
     <<entropy::74, _::6>> = :crypto.strong_rand_bytes(10)
     <<a::12, b::62>> = <<entropy::74>>

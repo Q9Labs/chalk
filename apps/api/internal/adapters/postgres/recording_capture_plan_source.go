@@ -24,6 +24,10 @@ func (r RecordingCapturePlanRepository) unchangedPlan(ctx context.Context, input
 	if err != nil {
 		return captureplan.Plan{}, errCapturePlanUndecided
 	}
+	crowded, err := readCrowdedCapturePlanEntries(ctx, r.queries, &source)
+	if err != nil {
+		return captureplan.Plan{}, errCapturePlanUndecided
+	}
 	latest, err := r.queries.GetLatestRecordingCapturePlan(ctx, uuidString(string(input.PlanHandle)))
 	if err != nil || validateStoredCapturePlan(latest, input) != nil {
 		return captureplan.Plan{}, errCapturePlanUndecided
@@ -31,6 +35,9 @@ func (r RecordingCapturePlanRepository) unchangedPlan(ctx context.Context, input
 	plan, same, err := storedPlanIfSame(source, input, latest, r.now().UTC())
 	if err != nil || !same || plan.Revision() < input.AfterRevision {
 		return captureplan.Plan{}, errCapturePlanUndecided
+	}
+	if crowded { // only now is it sure that the recorder records these people and not the others
+		r.noteWhoIsLeftOut(ctx, source)
 	}
 	if plan.Revision() == input.AfterRevision {
 		return captureplan.Plan{}, captureplan.ErrNoChange
@@ -73,6 +80,9 @@ func lockRecordingCapturePlanSource(ctx context.Context, queries recordingCaptur
 	}
 	if err != nil {
 		return sqlc.GetRecordingCapturePlanSourceRow{}, fmt.Errorf("read capture plan source: %w", err)
+	}
+	if _, err := readCrowdedCapturePlanEntries(ctx, queries, &source); err != nil {
+		return sqlc.GetRecordingCapturePlanSourceRow{}, err
 	}
 	return source, nil
 }

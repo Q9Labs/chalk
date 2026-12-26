@@ -1,7 +1,7 @@
 import { ScreenAnnotationFixture } from "./screen-annotation";
 import { SCREEN_ANNOTATION_STATES } from "./screen-annotation-states";
 import { PRESENTING_STATES } from "./presenting-states";
-import { TimeLimitFixture } from "./time-limit";
+import { TIME_LIMIT_STATES } from "./time-limit";
 import { INTEGRATION_STATES } from "./integration";
 import { STAGE_STATES } from "./stage";
 import { SHELL_STATES } from "./shell";
@@ -49,13 +49,7 @@ export const CALL_STATES: readonly CallState[] = [
   { id: "screen-annotation", title: "Screen annotation", render: () => <ScreenAnnotationFixture /> },
   ...SCREEN_ANNOTATION_STATES,
   ...PRESENTING_STATES,
-  { id: "time-limit-amber", title: "Ten minutes left", render: () => <TimeLimitFixture /> },
-  { id: "time-limit-red", title: "One minute left", render: () => <TimeLimitFixture seconds={60} /> },
-  { id: "time-limit-anonymous", title: "Anonymous time warning", render: () => <TimeLimitFixture role="anonymous" /> },
-  { id: "time-limit-guest", title: "Guest time warning", render: () => <TimeLimitFixture role="guest" /> },
-  { id: "time-limit-owner-ended", title: "Owner time limit", render: () => <TimeLimitFixture ended /> },
-  { id: "time-limit-anonymous-ended", title: "Anonymous time limit", render: () => <TimeLimitFixture role="anonymous" ended /> },
-  { id: "time-limit-guest-ended", title: "Guest time limit", render: () => <TimeLimitFixture role="guest" ended /> },
+  ...TIME_LIMIT_STATES,
 
   { id: "offline-notice", title: "Expired offline changes join the shared notices", render: () => <OfflineNoticeFixture /> },
   { id: "notice-band", title: "SDK notices fit the call's available band", render: () => <NoticeBandFixture /> },

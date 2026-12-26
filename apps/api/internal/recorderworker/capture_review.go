@@ -25,7 +25,8 @@ import (
 
 const (
 	// captureReadyPlanWait replaces PlanWait until the recording is ready, so that its first media does not wait for the
-	// rest of a full PlanWait before the Recording shows as started.
+	// rest of a full PlanWait before the Recording shows as started. That is for the first InitialPlanWait only: a camera
+	// that sends nothing can keep the recording from being ready for a whole class.
 	captureReadyPlanWait = 200 * time.Millisecond
 	// captureUntimedPlanWait replaces PlanWait while an API of an earlier release answers, as after a rollback. It does not
 	// say when a track ended, so the media before a mute or a stop is confirmed only up to the question before the last.
@@ -158,6 +159,8 @@ func (a *PionCaptureAttempt) waitForPlan(ctx context.Context, afterRevision capt
 			answer.unchanged, answer.change.Untimed = true, errors.As(err, &none) && none.Untimed
 			return nil
 		}
+		// After a failure an API of an earlier release may answer. The next question is short, so that its answer soon says.
+		wait = min(wait, captureUntimedPlanWait)
 		return err
 	})
 	return answer, err
@@ -166,9 +169,10 @@ func (a *PionCaptureAttempt) waitForPlan(ctx context.Context, afterRevision capt
 // planLoop keeps one question waiting at the API for as long as the capture runs.
 func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capturePlanEvent, afterRevision captureplane.PlanRevision) {
 	untimed := false
+	mediaExpected := a.config.Now().Add(a.config.InitialPlanWait)
 	for ctx.Err() == nil {
 		wait := a.config.PlanWait
-		if !a.isReady() {
+		if !a.isReady() && a.config.Now().Before(mediaExpected) {
 			wait = min(wait, captureReadyPlanWait)
 		}
 		if untimed {

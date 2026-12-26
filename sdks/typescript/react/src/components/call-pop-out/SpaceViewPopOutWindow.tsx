@@ -3,7 +3,7 @@ import type { MediaCommandAction, MediaCommandSource } from "../control-bar/comm
 import { mediaToggleTarget } from "../control-bar/media-toggle";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import type { Reaction } from "@q9labsai/chalk-client";
-import { CallPopOutWindow, type CallPopOutWindowProps, type PopOutMediaControl, type PopOutReactions } from "./CallPopOutWindow";
+import { CallPopOutWindow, type CallPopOutWindowProps, type PopOutMediaControl, type PopOutReactions, type PopOutTimeLimit } from "./CallPopOutWindow";
 
 /** What the call view hands its floating window. The window reads the devices and reactions from the call itself. */
 export interface SpaceViewPopOutContent {
@@ -16,6 +16,8 @@ export interface SpaceViewPopOutContent {
   readonly onLeave?: () => void;
   /** The call's command runner, so a refused device or reaction in the window reports like one in the dock. */
   readonly runCommand: (command: () => Promise<unknown>, source?: MediaCommandSource, action?: MediaCommandAction) => Promise<void>;
+  /** The last minutes before the call's time limit, with the host's button to add time. */
+  readonly timeLimit?: PopOutTimeLimit;
 }
 
 export interface SpaceViewPopOutWindowProps extends SpaceViewPopOutContent {

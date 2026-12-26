@@ -6,6 +6,7 @@ defmodule ChalkSync.DatabaseListenerTest do
   use ExUnit.Case, async: false
 
   alias ChalkSync.AgentCards.Fanout.PostgresNotifications, as: AgentCards
+  alias ChalkSync.Database
   alias ChalkSync.Database.WorkWake
   alias ChalkSync.DocumentAnnotation
   alias ChalkSync.Fanout.PostgresNotifications, as: Heads
@@ -86,7 +87,7 @@ defmodule ChalkSync.DatabaseListenerTest do
     assert_receive :annotation_changed, 1_000
   end
 
-  # The message that starts the idle timer also arrives when the connect it was sent for fails.
+  # A ping that falls due while the connection is down must not reach the missing connection.
   test "listeners outlive an outage longer than the idle interval", ctx do
     source = [url: ctx.proxy.url, source_id: UUID.generate()]
     owners = [start_supervised!({Annotation, source}), start_supervised!(worker(Heads, source))]
@@ -100,6 +101,31 @@ defmodule ChalkSync.DatabaseListenerTest do
 
     await_listeners(ctx.connection, 2, first)
     for reference <- references, do: refute_received({:DOWN, ^reference, _, _, _})
+  end
+
+  # A ping reads from the same connection that notifications arrive on.
+  test "a notification that arrives during a ping is heard", ctx do
+    {:ok, options} = Database.listener_options(SyncPostgres.database_url!())
+    listener = start_supervised!({Postgrex.Notifications, options ++ [idle_interval: 1]})
+    Postgrex.Notifications.listen!(listener, "ping_loss")
+
+    sent = Enum.map(1..600, &Integer.to_string/1)
+
+    for payload <- sent do
+      notify(ctx.connection, "ping_loss", payload)
+      Process.sleep(rem(String.to_integer(payload), 4))
+    end
+
+    heard =
+      for payload <- sent do
+        receive do
+          {:notification, ^listener, _, "ping_loss", ^payload} -> payload
+        after
+          200 -> nil
+        end
+      end
+
+    assert sent -- heard == []
   end
 
   defp worker(module, options), do: %{id: module, start: {module, :start_link, [options]}}

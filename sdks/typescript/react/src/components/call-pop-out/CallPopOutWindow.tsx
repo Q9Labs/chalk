@@ -10,6 +10,8 @@ import { PopOutControls, useControls, useTray, type PopOutMediaControl, type Pop
 import { Overflow, PersonTile, place, SelfView, SpeakerStrip, type AvatarRecipe } from "./PopOutTiles";
 import { styleWindow } from "./style-window";
 import { useGallery, useSeatCap, useWake, useWindowSize, type WindowSize } from "./use-pop-out-stage";
+import { formatDuration } from "../space-header/space-header-contract";
+import { timeLimitAnnouncement } from "../time-limit/TimeLimitCard";
 
 export type { PopOutMediaControl, PopOutReactions } from "./PopOutControls";
 export type { PopOutAvatar } from "./PopOutTiles";
@@ -29,6 +31,13 @@ export interface CallPopOutWindowProps {
   readonly avatar: AvatarRecipe;
   readonly onBack: () => void;
   readonly onLeave?: () => void;
+  /** The last minutes before the call's time limit, and the host's button to add time, if any. */
+  readonly timeLimit?: PopOutTimeLimit;
+}
+
+export interface PopOutTimeLimit {
+  readonly seconds: number;
+  readonly action?: { readonly label: string; readonly onClick: () => void };
 }
 
 const DEFAULT_SHARE_ASPECT = 16 / 9;
@@ -37,7 +46,7 @@ const DEFAULT_SHARE_ASPECT = 16 / 9;
  * The call, small: everyone else in seats that keep their places, a remote shared screen with the speaker beside it, and
  * the call dock's own controls over the bottom while the pointer or keyboard is in the window.
  */
-export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphone, camera, reactions, activeReactions = [], avatar, onBack, onLeave }: CallPopOutWindowProps): React.JSX.Element {
+export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphone, camera, reactions, activeReactions = [], avatar, onBack, onLeave, timeLimit }: CallPopOutWindowProps): React.JSX.Element {
   // The window has no app CSS: it borrows the call's tokens and fonts before the first paint, and again on a theme change.
   useLayoutEffect(() => styleWindow(view, POP_OUT_TOKENS), [colorScheme, view]);
   // The remote person who spoke last stays beside a shared screen when the room goes quiet.
@@ -72,7 +81,30 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphon
       {share.element(size)}
       <Scene scene={scene} self={tiles.find((tile) => tile.isLocal)} gallery={gallery} shareReady={share.ready} aspect={share.aspect} size={size} avatar={avatar} localMuted={!microphone.on && !microphone.busy} badges={badges.badges} />
       <div className="chalk-po-scrim" aria-hidden="true" />
+      {timeLimit ? <TimeLeft {...timeLimit} /> : null}
       <PopOutControls view={view} microphone={microphone} camera={camera} reactions={reactions} tray={tray} onBack={onBack} onLeave={onLeave} />
+    </div>
+  );
+}
+
+/** The call's time limit over the top of the window, so a host presenting from another tab still sees it and can add time. */
+function TimeLeft({ seconds, action }: PopOutTimeLimit) {
+  return (
+    <div className="chalk-po-limit" data-urgent={seconds <= 60 || undefined}>
+      {/* The count ticks every second, so only this line is announced: once at five minutes and once in the last minute. */}
+      <span className="chalk-po-sr" role="status">
+        {timeLimitAnnouncement(seconds)}
+      </span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="13" r="8" />
+        <path d="M12 9v4l2.5 2.5M9.5 2.5h5" />
+      </svg>
+      <time>{formatDuration(seconds)} left</time>
+      {action ? (
+        <button type="button" className="chalk-po-limit-action" onClick={action.onClick}>
+          {action.label}
+        </button>
+      ) : null}
     </div>
   );
 }

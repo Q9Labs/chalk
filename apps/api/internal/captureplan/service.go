@@ -153,13 +153,13 @@ func (s Service) Wait(ctx context.Context, input WaitInput) (Change, error) {
 		if err := ctx.Err(); err != nil {
 			return Change{}, err
 		}
-		read := s.nowUTC()
-		plan, err := s.reconcile(ctx, input)
-		if err == nil {
-			return s.describe(ctx, input, plan, now, read)
+		change, outdated, err := s.read(ctx, input, now)
+		if outdated {
+			// Once only: a track may have no record at all, and then stays out of Ended.
+			change, _, err = s.read(ctx, input, now)
 		}
 		if !errors.Is(err, ErrNoChange) {
-			return Change{}, err
+			return change, err
 		}
 		if err := s.sleep(ctx, input.LeaseExpiresAt, deadline, woken); err != nil {
 			return Change{}, err

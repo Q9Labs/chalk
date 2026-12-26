@@ -74,6 +74,15 @@ defmodule ChalkSync.Database do
   end
 
   @doc """
+  Options for a drawing or Stage read, which runs in the process that holds a person's WebSocket: two seconds, one
+  try. Without them it gets 15 seconds, and DBConnection runs a read that times out up to 3 more times. A shorter
+  limit fails reads that only wait their turn, and every timeout disconnects the connection the class shares.
+  `bounded_read` needs three times the round trips, too many for a read each person repeats every second.
+  """
+  @spec projection_read() :: keyword()
+  def projection_read, do: [log: nil, timeout: 2_000, checkout_retries: 0]
+
+  @doc """
   Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
   subscription is held and applied on connect (and again after every reconnect), so a database
   outage at boot never fails the caller.
@@ -167,16 +176,7 @@ defmodule ChalkSync.Database do
   @spec listener_options(String.t()) :: {:ok, keyword()} | {:error, atom()}
   def listener_options(url) do
     with {:ok, options} <- connection_options(url),
-         do: {:ok, options ++ [auto_reconnect: true, configure: &start_idle_timer/1]}
-  end
-
-  # Postgrex 0.22.4 drops the idle timer it should start on connect, so a listener that hears nothing
-  # is never pinged. Any message starts that timer. Postgrex calls this in the connection's own process
-  # before every connect, and handles the message after it. Postgrex.Notifications logs messages it
-  # does not know, but quietly skips the end of a process that was not listening, so this is one.
-  defp start_idle_timer(options) do
-    send(self(), {:DOWN, make_ref(), :process, self(), :normal})
-    options
+         do: {:ok, options ++ [auto_reconnect: true]}
   end
 
   @impl Supervisor

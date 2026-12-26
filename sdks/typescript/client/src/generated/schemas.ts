@@ -339,6 +339,7 @@ export type CreateEpisodeChatAttachmentDownloadURLRequest = typeof CreateEpisode
 
 export const CreateEpisodeRequestSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
+    country: Schema.optional(Schema.String),
     metadata: Schema.optional(Schema.Unknown),
     started_at: Schema.optional(Schema.NullOr(DateTimeStringSchema)),
   }))();

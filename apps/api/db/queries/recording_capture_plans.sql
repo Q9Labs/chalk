@@ -128,6 +128,47 @@ insert into recording_capture_retired_publications (tenant_id, episode_id, publi
 values (sqlc.arg(tenant_id), sqlc.arg(episode_id), sqlc.arg(publication_id))
 on conflict do nothing;
 
+-- name: GetRecordingCapturePlanEntries :many
+-- Who a person is and when they were last seen decide who keeps a place. Read only for a class with more entries than a
+-- plan holds, because the plan source is the recorder's most frequent read.
+select entry.id,
+    coalesce(entry.account_id, entry.identity_id) as identity,
+    lease.expires_at as last_seen,
+    -- A lease lasts 120 seconds. Sync closes a socket that did not renew for 90, or sent nothing for 100.
+    (entry.status not in ('joining', 'active') or coalesce(lease.expires_at < clock_timestamp() + interval '20 seconds', false))::boolean as gone,
+    coalesce(recording.metadata->'participants_left_out' @> to_jsonb(entry.id::text), false)::boolean as noted
+from recordings recording
+join participants entry
+  on entry.tenant_id = recording.tenant_id
+ and entry.space_id = recording.space_id
+ and entry.episode_id = recording.episode_id
+left join participant_presence_leases lease
+  on lease.tenant_id = entry.tenant_id
+ and lease.space_id = entry.space_id
+ and lease.episode_id = entry.episode_id
+ and lease.participant_id = entry.id
+ and lease.generation = entry.generation
+where recording.id = sqlc.arg(recording_id)
+  and entry.id = any(sqlc.arg(participant_ids)::uuid[]);
+
+-- name: NoteRecordingParticipantsLeftOut :exec
+-- Adds to the list. It never waits for the row: whoever stays out is noted again at the recorder's next read.
+update recordings
+set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('participants_left_out', (
+        select jsonb_agg(listed.id order by listed.id)
+        from (
+            select jsonb_array_elements_text(coalesce(metadata->'participants_left_out', '[]'::jsonb)) as id
+            union
+            select unnest(sqlc.arg(participant_ids)::text[])
+        ) listed
+    )),
+    updated_at = now()
+where id = (
+    select recording.id from recordings recording
+    where recording.id = sqlc.arg(recording_id) and recording.status <> 'deleted'
+    for no key update skip locked
+);
+
 -- name: InsertRecordingCapturePlan :one
 insert into recording_capture_plans (
     plan_handle, revision, job_id, attempt_count, fencing_generation,

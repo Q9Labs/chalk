@@ -2,6 +2,9 @@
 Description=Chalk SFU media node
 After=network-online.target
 Wants=network-online.target
+# No start limit: a node that gives up stays down until someone starts it by hand, while one that crashes in a loop is back
+# as soon as the cause is gone. The API places nothing new on a node that does not answer.
+StartLimitIntervalSec=0
 
 [Container]
 Image=__IMAGE__
@@ -32,8 +35,6 @@ PodmanArgs=--stop-timeout=20
 [Service]
 Restart=on-failure
 RestartSec=2s
-StartLimitIntervalSec=60
-StartLimitBurst=5
 TimeoutStartSec=60
 TimeoutStopSec=30
 

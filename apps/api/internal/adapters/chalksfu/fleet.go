@@ -27,9 +27,9 @@ const (
 	// leaves placement within a few intervals.
 	probeFreshness = 3 * probeInterval
 	// An Episode this process placed on a node counts against that node's room for
-	// this long. The SFU reserves packets only at the Episode's first join, so a probe
-	// taken before the join does not show it. The counter is a burst guard: the SFU's
-	// admission at first join stays the authority.
+	// this long at most, and only until a probe shows the node's hold for it (see charge).
+	// A node that did not take the hold reserves packets only at the first join. The counter
+	// is a burst guard: the SFU's admission at first join stays the authority.
 	inflightTTL = 30 * time.Second
 	// minNodeProtocol is the lowest SFU wire protocol this API can send to. The API puts
 	// allocationGeneration in its create, reserve, move and source-control bodies, which a node below

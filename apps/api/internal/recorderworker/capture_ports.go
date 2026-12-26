@@ -128,8 +128,8 @@ type CaptureBundleSink interface {
 }
 
 // CaptureReadyEvent is emitted once the API can move a recording from
-// starting to recording. NoPublisher is explicit when the initial plan has
-// no media tracks; otherwise readiness requires the first RTP packet.
+// starting to recording. NoPublisher is explicit when the plan has no media
+// tracks; otherwise readiness requires the first RTP packet.
 type CaptureReadyEvent struct {
 	TenantID          string
 	SpaceID           string

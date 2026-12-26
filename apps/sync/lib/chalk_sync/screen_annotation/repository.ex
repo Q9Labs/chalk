@@ -27,7 +27,9 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
   def closed_reason(identity) do
     connection = Database.connection(identity.episode)
 
-    case Postgrex.query(connection, SQL.episode_status(), Store.context(identity), log: nil) do
+    params = Store.context(identity)
+
+    case Postgrex.query(connection, SQL.episode_status(), params, Database.projection_read()) do
       {:ok, %{rows: [["ended"]]}} -> "episode_ended"
       _ -> "share_ended"
     end

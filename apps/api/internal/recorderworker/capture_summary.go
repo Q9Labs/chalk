@@ -44,9 +44,11 @@ func logCaptureSummary(ctx context.Context, writer *captureBundleWriter, stop er
 	case writer.packets == 0:
 		level, outcome = slog.LevelWarn, "stopped_without_media"
 	}
+	tracksAhead, largestAheadMS := writer.tracksAhead()
 	slog.Log(ctx, level, "recording capture finished",
 		"event", "recording.capture_finished", "outcome", outcome,
 		"track_count", len(writer.clocks), "packet_count", writer.packets,
+		"tracks_ahead", tracksAhead, "largest_ahead_ms", largestAheadMS,
 		"stop_cause", captureStopCause(stop))
 }
 

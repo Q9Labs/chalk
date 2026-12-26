@@ -3,7 +3,7 @@ import { ShareViewerHeader } from "./ShareViewerHeader";
 import { ShareControl } from "./ShareControl";
 import { commandFailure, commandFailureMessage, type MediaCommandSource, type MediaCommandAction } from "../control-bar/command-failure";
 import type { ScreenShareCapture, ScreenShareOptions } from "@q9labsai/chalk-client";
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useConnection, useMedia, useParticipants, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { cn } from "../../utils/cn";
 import { AIBadge } from "../atomic/AIBadge";
@@ -13,9 +13,8 @@ import { ShareError, ShareStatusOverlay } from "./ShareStatusOverlay";
 import { TileShell } from "../participant-tile/TileShell";
 import { useVideoTrack } from "../participant-tile/useVideoTrack";
 import type { AnnotationPresentationContext } from "../screen-annotation/AnnotationSurface";
+import { ShareDrawing } from "../screen-annotation/lazy-drawing";
 import type { ScreenAnnotationOptions } from "../screen-annotation/model";
-
-const AnnotationSurface = lazy(() => import("../screen-annotation/AnnotationSurface"));
 
 export type ScreenShareState = "live" | "connecting" | "paused" | "low-quality";
 export interface ScreenShareViewProps {
@@ -170,7 +169,7 @@ export function ScreenSharePresentation({
           </div>
           {annotation && annotationMedia && !hidden ? (
             <Suspense fallback={null}>
-              <AnnotationSurface
+              <ShareDrawing
                 {...annotationMedia}
                 annotation={annotation}
                 canvasHost={canvasHost}

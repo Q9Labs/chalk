@@ -22,20 +22,27 @@ func NewRecorderTelemetryRouter(service RecorderWorkerService, verifier Recorder
 
 // recorderWorkerTelemetryHandler answers an authenticated worker with the recorder workers' export, or
 // 204 when the API offers none (the zero export). The answer carries ingest tokens: it is never logged
-// or cached.
+// or cached. A worker without an export can only tell its own journal, which nobody reads and which goes
+// away with the node, so the API writes the row that says whether that worker's logs will arrive.
 func recorderWorkerTelemetryHandler(export observability.WorkerExport) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
-		if _, ok := recorderWorkerRequestIdentity(w, request); !ok {
+		ctx := request.Context()
+		identity, ok := recorderWorkerRequestIdentity(w, request)
+		if !ok {
 			return
 		}
 		if _, ok := decodeRecorderWorkerBody[recorderprotocol.TelemetryRequest](w, request); !ok {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		log := observability.RequestLogger(ctx).With("event", "recorder.telemetry_export", "source", "control_plane",
+			"exporting", export.Enabled(), "worker", identity.WorkerID.String(), "role", string(identity.Role))
 		if !export.Enabled() {
+			log.WarnContext(ctx, "recorder worker was offered no telemetry export; its logs stay on its node", "reason", "not_offered")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		log.InfoContext(ctx, "recorder worker was offered a telemetry export")
 		writeJSON(w, http.StatusOK, recorderprotocol.TelemetryResponse{
 			Endpoint: export.Endpoint, LogsHeaders: export.Headers.Logs,
 			TracesHeaders: export.Headers.Traces, MetricsHeaders: export.Headers.Metrics,

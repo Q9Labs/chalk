@@ -24,6 +24,12 @@ type tapTimingPublication struct {
 	startedAt time.Time
 	// frozen is how long the sender's RTP clock has stood still.
 	frozen time.Duration
+	// delay is how long the network holds a packet sent this long after the start.
+	// Packets never overtake each other.
+	delay func(time.Duration) time.Duration
+	// speaks says whether a microphone's owner speaks this long after the start.
+	speaks func(time.Duration) bool
+	speech int
 	// stamp, when set, replaces the SFU's arrival stamp.
 	stamp func(time.Time) int64
 	// write hands one packet to the recorder's transport.
@@ -94,11 +100,21 @@ func (p *tapTimingPublication) resume() {
 			select {
 			case <-p.stop:
 				return
-			case <-time.After(time.Until(due)):
+			case <-time.After(time.Until(due.Add(p.heldFor(due)))):
+			}
+			if time.Since(due) > p.interval {
+				time.Sleep(2 * time.Millisecond) // a backlog drains at the speed of a link
 			}
 			p.send(due)
 		}
 	}()
+}
+
+func (p *tapTimingPublication) heldFor(instant time.Time) time.Duration {
+	if p.delay == nil {
+		return 0
+	}
+	return p.delay(instant.Sub(p.startedAt))
 }
 
 // send forwards one frame that the sender's clock stamped at instant. Its
@@ -115,10 +131,19 @@ func (p *tapTimingPublication) send(instant time.Time) {
 		payload = binary.LittleEndian.AppendUint64(payload, p.sequence)
 		if p.track.Kind == captureplane.TrackKindVideo {
 			payload = payload[:1100]
+		} else {
+			payload[0] = 0xf8 // Opus: one frame of 20 ms. It costs the instant 255 ns.
 		}
 		media := &protocol.CaptureTapMedia{
 			TapID: captureTapID, StreamID: p.stream, ExtendedSequence: p.sequence, Timestamp: timestamp, SSRC: p.ssrc,
 			ArrivalUnixNano: arrival, PayloadType: 111, Payload: payload,
+		}
+		if p.speaks != nil {
+			media.Flags, media.AudioLevel = protocol.CaptureTapMediaHasAudioLevel, 75
+			if p.speaks(instant.Sub(p.startedAt)) {
+				media.AudioLevel = 30
+				p.speech++
+			}
 		}
 		if !p.write(media) {
 			p.rig.t.Errorf("the sender could not send packet %d of %s", p.sequence, p.track.TrackReference)

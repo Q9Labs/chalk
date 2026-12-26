@@ -234,6 +234,35 @@ defmodule ChalkSync.ScreenAnnotation.RepositoryTest do
              )
   end
 
+  # Handwriting commits each digit, sign and dot on its own, so a tutor passes the old limit of 240 in minutes.
+  test "handwriting passes 240 strokes in five minutes, and 1500 still stops a flood", ctx do
+    %{connection: connection, host: host, publication: publication} = ctx
+    assert {:ok, %{"layer_id" => layer}} = Repository.command(host, bind_frame(publication))
+    stroke = fn -> command(layer, 1, %{"kind" => "commit", "draft" => draft()}) end
+
+    for _ <- 1..300, do: assert({:ok, _} = Repository.command(host, stroke.()))
+
+    # The other 1199 only need to be counted, so store their receipts without drawing them.
+    Postgrex.query!(
+      connection,
+      """
+      insert into sync_screen_annotation_receipts
+        (layer_id, participant_id, generation, operation_id, fingerprint, revision, expires_at_ms)
+      select layer_id, participant_id, generation, gen_random_uuid(), fingerprint, revision, expires_at_ms
+      from (select * from sync_screen_annotation_receipts where layer_id = $1 limit 1) receipt,
+        generate_series(1, 1199)
+      """,
+      [uuid(layer)]
+    )
+
+    assert {:ok, _} = Repository.command(host, stroke.())
+    assert {:error, "rate_limited"} = Repository.command(host, stroke.())
+
+    # A moderator can still clear the layer.
+    clear = %{"kind" => "clear", "scope" => %{"kind" => "all"}}
+    assert {:ok, _} = Repository.command(host, command(layer, 1, clear))
+  end
+
   test "strict framing validates correlation, operation age and text bytes", ctx do
     bind = bind_frame(ctx.publication)
 

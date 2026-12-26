@@ -126,13 +126,13 @@ func TestCaptureCompletionStoresBundleCounts(t *testing.T) {
 	}
 }
 
-// A lease that runs out never reaches Fail. Recovery writes the attempt's failure row itself, and a
-// terminal recovery fails the Recording with the job's code.
+// A lease that runs out never reaches Fail. Recovery writes the attempt's failure row itself, and once
+// the class is over with nothing stored it fails the Recording with the job's code.
 func TestExpiredCaptureLeaseLeavesAnAttemptFailure(t *testing.T) {
 	ctx := t.Context()
 	tx, f := newAllocationCleanupFixture(t, true, "capture")
 	defer tx.Rollback(ctx)
-	execCleanupFixture(t, tx, `update recording_jobs set attempt_limit = 1 where id = $1`, f.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recording_pipelines set stop_requested_at = now(), stop_operation_id = gen_random_uuid() where recording_id = $1`, f.recordingID.Bytes())
 	execCleanupFixture(t, tx, `update recording_capacity set reserved_episodes = reserved_episodes + 1,
 		reserved_participants = reserved_participants + 1, reserved_input_bitrate_bps = reserved_input_bitrate_bps + 1000 where id = 1`)
 	execCleanupFixture(t, tx, `update recordings set status = 'pending' where id = $1`, f.recordingID.Bytes())

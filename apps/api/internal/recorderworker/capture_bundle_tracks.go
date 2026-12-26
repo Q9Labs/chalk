@@ -32,8 +32,13 @@ func (w *captureBundleWriter) addPacket(ctx context.Context, media heldMedia) er
 	arrivalMono := w.relative(w.clampAnchor(media.at))
 	packet := media.packet()
 	clock.sequence.skip(media.dropped)
-	trackMedia, normalizedTimestamp := clock.normalize(packet, identity.Kind, arrivalMono)
+	trackMedia, normalizedTimestamp, keep := clock.normalize(packet, identity.Kind, arrivalMono, media.level, media.hasLevel)
+	w.reportAhead(clock, identity)
 	mono := max(arrivalMono, w.lastMono)
+	if !keep {
+		w.advanceClocks(mono, w.lastMedia)
+		return nil
+	}
 	// Bundle ranges share one non-regressing recording clock. Per-track sender
 	// timing remains independently preserved in the normalized RTP timestamp.
 	mediaAt := max(trackMedia, w.lastMedia)

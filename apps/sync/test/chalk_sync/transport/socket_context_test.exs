@@ -25,9 +25,13 @@ defmodule ChalkSync.Transport.SocketContextTest do
   test "free text, overlong or repeated values never reach the logs" do
     long = String.duplicate("a", 65)
 
-    assert SocketContext.client_build("host_app_id=a%20b&app_version=#{long}&sdk_version[]=1") ==
-             %{}
-
-    assert SocketContext.client_build("host_app_id=%ZZ") == %{}
+    for query <- [
+          "host_app_id=a%20b&app_version=#{long}&sdk_version[]=1",
+          "host_app_id=%ZZ",
+          "host_app_id=%FF"
+        ] do
+      context = SocketContext.request(Plug.Test.conn(:get, "/v1/whiteboard?" <> query))
+      assert Enum.sort(Map.keys(context)) == [:client_ip, :close_code, :user_agent]
+    end
   end
 end
