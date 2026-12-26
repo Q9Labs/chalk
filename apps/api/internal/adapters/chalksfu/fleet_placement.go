@@ -33,8 +33,7 @@ import (
 // says why: a node that takes new Episodes was full, else a node's host guard refused them (spare
 // budget or not), else every answering node was draining, else overflow_node_protocol_too_old when
 // some node is known to be old, else overflow_node_unavailable. When the window controller is
-// adding room, a full, guarded or draining fleet answers capacity_wait instead, with how long the
-// call should wait (see waitFor).
+// adding room, a full, guarded or draining fleet answers capacity_wait instead, with the wait (see waitFor).
 //
 // A booked class is charged its full reservation at once, so concurrent creations spread before
 // any probe shows them, and an Episode with an ID gets a node hold of that size (see holdPlacement),
