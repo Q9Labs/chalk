@@ -67,6 +67,10 @@ calls come from first.
 Window nodes have no region yet: the window controller opens them in
 `CHALK_SFU_WINDOW_REGION`, and placement uses them only after every standing node.
 
+An operator can start a proof call on one named node instead, with
+`--sfu-node` in [`scripts/prod-proof`](../../scripts/prod-proof/README.md). Such
+an Episode runs on that node or is refused, and its row carries `operator_node`.
+
 ## Watching it
 
 Every placed Episode logs `chalk_sfu.placed` with `node`, `sfu_region` and

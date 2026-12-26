@@ -19,7 +19,7 @@ test("an error with no public reason names its class, system code, message shape
   const refused = await thrownBy(() => request({ api_url: url, web_url: url }, "GET", "/v1/ping?sig=secret"));
   assert.match(line(refused), /^PROOF setup-or-capture: failed \(TypeError ECONNREFUSED: fetch failed at runtime\.mjs:\d+( < public-failure\.test\.mjs:\d+)*\)$/);
   const exited = await thrownBy(() => command("node", ["-e", "process.exit(3)", "secret-argument"]));
-  assert.match(line(exited), /^PROOF setup-or-capture: failed \(Error: node failed \(exit 3\) at runtime\.mjs:\d+/);
+  assert.match(line(exited), /^PROOF setup-or-capture: failed \(Error: node failed \(exit 3\) at checks\.mjs:\d+/);
   assert.match(line(new AggregateError([exited])), /failed \(Error: node failed \(exit 3\) at /);
 });
 

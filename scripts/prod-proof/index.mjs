@@ -13,23 +13,28 @@ import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { loadConfig, save, check, publicFailure, recordResult, errorEvidence } from "./runtime.mjs";
 import { cleanupRun, cleanupByRunId, runLabel, sweptRun } from "./cleanup.mjs";
+import { checkEpisodesStayedOnSfuNode } from "./sfu-node.mjs";
 import { createProofKey, prepareIntegration, recordProof, exportProof, transcriptProof, smokeProof } from "./proofs.mjs";
 
 const plans = Object.fromEntries(proofNames.map((name) => [name, proofPlan(name)]));
 const dryRunPlans = { "long-call": longCallPlan };
 const dryRuns = Object.fromEntries(dryRunNames.map((name) => [name, dryRunPlans[name]]));
-const usage = `Usage: pnpm prod:proof [${proofNames.join("|")}] [--force-layer-switch|--no-layer-switch] [${dryRunNames.join("|")} --dry-run]
+const usage = `Usage: pnpm prod:proof [${proofNames.join("|")}] [--force-layer-switch|--no-layer-switch] [--sfu-node=<node>] [${dryRunNames.join("|")} --dry-run]
 ${proofNames.map((name) => `  ${name}: ${proofDescription(name)}`).join("\n")}
 Cleanup: pnpm prod:proof cleanup <run-id>
+--sfu-node=fra1-a (or CHALK_PROOF_SFU_NODE) runs every call of the proof on that Chalk SFU node and fails when it cannot; other nodes need no drain.
 Default: all, with forced layer switch. Each subcommand creates and cleans its own run.
 Requirements: op (vault dev, local configuration only), ffmpeg, ffprobe, ImageMagick, Chromium,
              macOS say or Linux espeak; pnpm install and pnpm --filter @q9labsai/chalk-client exec playwright install chromium.
 ${noBrowserNames.join(" and ")} need no browser. CHALK_PROOF_CANDIDATE_SDK_ENTRY (optional) is the path to a built SDK entry to prove instead of the checkout, such as an installed package's dist/index.js.
 Private artifacts: .private/prod-proof/<run>/ (never commit). Configuration is loaded from 1Password or environment variables; API readiness checks capabilities.`;
-const args = process.argv.slice(2);
+const nodeOption = "--sfu-node=";
+const args = process.argv.slice(2).filter((argument) => !argument.startsWith(nodeOption));
+const node = process.argv.slice(2).find((argument) => argument.startsWith(nodeOption));
+if (node !== undefined) process.env.CHALK_PROOF_SFU_NODE = node.slice(nodeOption.length);
 const mode = args.find((argument) => !argument.startsWith("--")) ?? "all";
 const known = new Set([...Object.keys(plans), "--force-layer-switch", "--no-layer-switch", "--dry-run"]);
-const invalid = [!plans[mode], args.some((arg) => !known.has(arg)), args.filter((arg) => Object.hasOwn(plans, arg)).length > 1, args.includes("--force-layer-switch") && args.includes("--no-layer-switch"), args.includes("--dry-run") && !dryRuns[mode]].some(Boolean);
+const invalid = [!plans[mode], node === nodeOption, args.some((arg) => !known.has(arg)), args.filter((arg) => Object.hasOwn(plans, arg)).length > 1, args.includes("--force-layer-switch") && args.includes("--no-layer-switch"), args.includes("--dry-run") && !dryRuns[mode]].some(Boolean);
 if (args.includes("--help")) console.log(usage);
 else if (!invalid && args.includes("--dry-run")) console.log(dryRuns[mode]());
 else if (mode === "cleanup") {
@@ -138,6 +143,7 @@ async function main(mode, forceLayerSwitch) {
     const config = await loadConfig({ capabilities: plans[mode].recorderFleet !== false });
     run = await sweptRun(config, directory, runId, interruption.signal);
     await runProofs(run, plans[mode], report, forceLayerSwitch);
+    report.sfuNode = await checkEpisodesStayedOnSfuNode(run);
   } catch (error) {
     report.error = errorEvidence(error);
     publicFailure("setup-or-capture", error);
