@@ -68,14 +68,9 @@ defmodule ChalkSync.Stateholder.Postgres.CommandPersistence do
       Postgrex.rollback(connection, {:retryable, :overloaded})
     end
 
-    insert_event(connection, identity, command, stored_event, event_bytes)
-    FaultHooks.command(:after_event_insert, identity, command)
     update_command_product(connection, identity, event)
-    update_control(connection, identity, state, event_bytes, receipt_bytes)
-    FaultHooks.command(:after_control_update, identity, command)
-    insert_committed_receipt(connection, identity, command, event_id, event.revision, digest)
+    commit_change(connection, identity, command, stored_event, state, event_bytes, receipt_bytes)
     FaultHooks.command(:after_receipt_insert, identity, command)
-    Control.notify_head(connection, identity.episode, event.revision)
 
     %Decision{
       command_id: command.id,
@@ -108,7 +103,40 @@ defmodule ChalkSync.Stateholder.Postgres.CommandPersistence do
   end
 
   defp update_control(connection, identity, state, event_bytes, receipt_bytes) do
-    params = [
+    params = control_params(identity, state, event_bytes, receipt_bytes)
+
+    case Postgrex.query!(connection, SQL.update_committed_control(), params).rows do
+      [[revision]] when revision == state.revision -> :ok
+      [] -> Postgrex.rollback(connection, {:retryable, :overloaded})
+    end
+  end
+
+  # The event, control row, receipt and head notification in one statement, so the sender waits for one.
+  defp commit_change(connection, identity, command, event, state, event_bytes, receipt_bytes) do
+    params =
+      control_params(identity, state, event_bytes, receipt_bytes) ++
+        [
+          Scope.uuid(event.event_id),
+          event.base_revision,
+          event.name,
+          event.payload,
+          Scope.uuid(identity.participant_id),
+          identity.participant_generation,
+          command.id,
+          event.schema_version,
+          command.fingerprint,
+          receipt_command_name(command),
+          Control.head_payload(identity.episode, event.revision)
+        ]
+
+    case Postgrex.query!(connection, SQL.commit_change(), params).rows do
+      [[revision, _notified]] when revision == state.revision -> :ok
+      [] -> Postgrex.rollback(connection, {:retryable, :overloaded})
+    end
+  end
+
+  defp control_params(identity, state, event_bytes, receipt_bytes) do
+    [
       Scope.uuid(identity.episode.tenant_id),
       Scope.uuid(identity.episode.space_id),
       Scope.uuid(identity.episode.episode_id),
@@ -120,26 +148,6 @@ defmodule ChalkSync.Stateholder.Postgres.CommandPersistence do
       event_bytes,
       receipt_bytes
     ]
-
-    case Postgrex.query!(connection, SQL.update_committed_control(), params).rows do
-      [[revision]] when revision == state.revision -> :ok
-      [] -> Postgrex.rollback(connection, {:retryable, :overloaded})
-    end
-  end
-
-  defp insert_committed_receipt(connection, identity, command, event_id, revision, digest) do
-    Postgrex.query!(connection, SQL.insert_committed_receipt(), [
-      Scope.uuid(identity.episode.tenant_id),
-      Scope.uuid(identity.episode.episode_id),
-      Scope.uuid(identity.participant_id),
-      identity.participant_generation,
-      command.id,
-      command.fingerprint,
-      receipt_command_name(command),
-      Scope.uuid(event_id),
-      revision,
-      digest
-    ])
   end
 
   def satisfy(connection, identity, command, state) do

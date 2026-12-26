@@ -64,11 +64,12 @@ defmodule ChalkSync.Stateholder.Postgres.Control do
   end
 
   def notify_head(connection, episode, revision) do
-    payload = "#{episode.tenant_id}:#{episode.space_id}:#{episode.episode_id}:#{revision}"
-
-    Postgrex.query!(connection, SQL.notify_head(), [payload])
+    Postgrex.query!(connection, SQL.notify_head(), [head_payload(episode, revision)])
     :ok
   end
+
+  def head_payload(episode, revision),
+    do: "#{episode.tenant_id}:#{episode.space_id}:#{episode.episode_id}:#{revision}"
 
   def validate_fold(episode, control, episode_policy) do
     with @schema_version <- control.state_schema_version,
