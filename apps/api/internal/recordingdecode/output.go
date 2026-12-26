@@ -167,8 +167,8 @@ func validateIndex(root string, index Index) error {
 }
 
 func validateRelativeOutput(root, relative string, expectedSize int64, expectedSHA256 string) error {
-	if relative == "" || filepath.IsAbs(relative) || filepath.ToSlash(relative) != relative ||
-		filepath.Clean(relative) != relative || relative == "." || strings.HasPrefix(relative, "../") {
+	// A stored path has forward slashes on every system. Refuse the same names everywhere, whatever this system's own rules are.
+	if !fs.ValidPath(relative) || relative == "." || strings.ContainsAny(relative, `\:`) {
 		return fmt.Errorf("%w: unsafe decoded media path", ErrDecode)
 	}
 	path := filepath.Join(root, filepath.FromSlash(relative))

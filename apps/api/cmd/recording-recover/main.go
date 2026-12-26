@@ -30,6 +30,7 @@ func run() error {
 	request := flag.String("request-id", "", "stable recovery request UUID; reuse for a replay")
 	operator := flag.String("operator", "", "operator identity for the audit")
 	reason := flag.String("reason", "", "why completion can now succeed")
+	dryRun := flag.Bool("dry-run", false, "check every rule and every stored piece, say what would happen and change nothing; needs no request-id, operator or reason")
 	timeout := flag.Duration("timeout", 15*time.Minute, "maximum time to inspect the retained source and queue recovery")
 	flag.Parse()
 	if *timeout <= 0 {
@@ -46,9 +47,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("recording-id: %w", err)
 	}
-	requestID, err := utilities.ParseID(*request)
-	if err != nil {
-		return fmt.Errorf("request-id: %w", err)
+	var requestID utilities.ID
+	if !*dryRun {
+		if requestID, err = utilities.ParseID(*request); err != nil {
+			return fmt.Errorf("request-id: %w", err)
+		}
 	}
 	databaseURL := os.Getenv(config.DatabaseURL)
 	if databaseURL == "" {
@@ -65,7 +68,15 @@ func run() error {
 		return fmt.Errorf("open recovery database: %w", err)
 	}
 	defer pool.Close()
-	err = postgres.NewRecordingPipelineRepositoryWithPool(pool).RequestCompletionRecovery(ctx, recordingpipeline.CompletionRecoveryInput{TenantID: tenantID, RecordingID: recordingID, RequestID: requestID, Operator: *operator, Reason: *reason}, store)
+	repository := postgres.NewRecordingPipelineRepositoryWithPool(pool)
+	if *dryRun {
+		if err := repository.CheckCompletionRecovery(ctx, tenantID, recordingID, store); err != nil {
+			return fmt.Errorf("dry run, nothing changed: %w", err)
+		}
+		fmt.Println("dry run, nothing changed: would be accepted")
+		return nil
+	}
+	err = repository.RequestCompletionRecovery(ctx, recordingpipeline.CompletionRecoveryInput{TenantID: tenantID, RecordingID: recordingID, RequestID: requestID, Operator: *operator, Reason: *reason}, store)
 	if err != nil {
 		return err
 	}

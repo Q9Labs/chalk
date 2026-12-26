@@ -536,7 +536,12 @@ select boundary.*,
             order by reactions.occurred_at, reactions.reaction_id
             limit 100001
         ) reactions
-    ), '[]'::jsonb)::text as reactions_json
+    ), '[]'::jsonb)::text as reactions_json,
+    exists (
+        select 1 from sync_episode_control control
+        where control.tenant_id = boundary.tenant_id and control.episode_id = boundary.episode_id
+          and control.retention_cleaned_at is not null
+    ) as control_history_removed
 from boundary cross join annotation_size;
 
 
