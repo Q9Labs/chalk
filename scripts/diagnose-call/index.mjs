@@ -15,6 +15,7 @@ import { audioFindings } from "./audio.mjs";
 import { outcomeOf, ranked } from "./kinds.mjs";
 import { covered } from "./live/arrival.mjs";
 import { recordingFindings } from "./recordings.mjs";
+import { deploysBehind, isRelease, releasesOf } from "./releases.mjs";
 import { attr } from "./rows.mjs";
 import { capacityOf } from "./capacity.mjs";
 import { findingsOf } from "./rules.mjs";
@@ -46,7 +47,11 @@ environment:
  * @param {{ now?: number, read?: { from_ms: number, to_ms: number } }} [options]
  */
 export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(), read = { from_ms: -Infinity, to_ms: Infinity } } = {}) {
-  const { joined, unjoined, stats } = joinByIds(episodeId, rows);
+  // A deploy names no call, so its marker is context beside the rows and never one of them.
+  const { joined, unjoined, stats } = joinByIds(
+    episodeId,
+    rows.filter((row) => !isRelease(row)),
+  );
   const call = buildCall(joined);
   const seats = seatsOf(joined);
   const episode = { ended_at: call.episode ? (attr(call.episode, "ended_at") ?? null) : null };
@@ -65,6 +70,8 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
     outcome: outcomeOf(findings, gaps),
     plane: mediaPlane(call),
     capacity: capacityOf(call, seats),
+    started: call.episode?.time ?? Number.NaN,
+    releases: deploysBehind(releasesOf(rows), findings, call.episode?.time ?? Number.NaN),
     unmutes,
     unmuteSummary: unmuteLines(unmutes, thresholds),
     verdict: verdictLine(findings, gaps, call, seats),

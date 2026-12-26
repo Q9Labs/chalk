@@ -33,10 +33,11 @@ type randomPacket struct {
 
 // randomPackets makes everything one sender sends in a call. Its clock stops and
 // jumps ahead, the network holds, loses and reorders packets, and a microphone
-// changes the length of its packets and pauses with and without packets. Two
-// things are not here, because the decoder refuses them for a track that never
-// moved back as well: a clock that jumps back, and a first packet that arrives
-// after the second.
+// changes the length of its packets and pauses with and without packets. The
+// first packets arrive out of order only when they arrive some time into the
+// recording, because no packet is stored before its start. A clock that jumps
+// back is not here. The recorder stores it as it is, and the decoder goes on in
+// place (recordingdecode).
 func randomPackets(random *rand.Rand, kind captureplane.TrackKind) []*randomPacket {
 	var packets []*randomPacket
 	rate := captureClockRate(kind)
@@ -84,12 +85,18 @@ func randomPackets(random *rand.Rand, kind captureplane.TrackKind) []*randomPack
 			pieces += random.IntN(3)
 		}
 		for range pieces {
+			late := reorder
+			if len(packets) <= 10 && heldUntil > 0 {
+				late = 0.2
+			} else if len(packets) <= 10 {
+				late = 0
+			}
 			sequence++
 			packet := &randomPacket{
 				sequence: sequence, timestamp: uint32(mediaMS * rate / 1000), sentMS: sentMS, arrivalMS: arrivalMS, order: int64(len(packets)),
 				lastsMS: lasts, level: level, payload: []byte{map[int64]byte{10: 0x40, 20: 0x48, 40: 0x50, 60: 0x58}[lasts], 1, 2}, delivered: random.Float64() >= loss,
 			}
-			if random.Float64() < reorder && len(packets) > 10 {
+			if random.Float64() < late {
 				packet.order += span(1, 20)
 			}
 			packets = append(packets, packet)
@@ -114,9 +121,9 @@ func placeRandom(packets []*randomPacket, kind captureplane.TrackKind) {
 	}
 }
 
-// The decoder refuses a whole recording when one sound starts before the one
-// before it ends, or when a picture comes before the one ahead of it. No call may
-// bring a track there, whatever the network and the sender's clock do.
+// The decoder leaves out a sound that starts before the one before it ends, and
+// shows a picture late that comes before the one ahead of it. No call here may
+// cost a sound or a picture that way.
 func TestARandomCallIsAlwaysStoredInOrder(t *testing.T) {
 	for _, kind := range []captureplane.TrackKind{captureplane.TrackKindAudio, captureplane.TrackKindVideo} {
 		t.Run(string(kind), func(t *testing.T) {

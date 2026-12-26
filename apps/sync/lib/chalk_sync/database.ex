@@ -73,14 +73,34 @@ defmodule ChalkSync.Database do
     )
   end
 
+  @projection_read_ms 2_000
+
   @doc """
-  Options for a drawing or Stage read, which runs in the process that holds a person's WebSocket: two seconds, one
-  try. Without them it gets 15 seconds, and DBConnection runs a read that times out up to 3 more times. A shorter
-  limit fails reads that only wait their turn, and every timeout disconnects the connection the class shares.
-  `bounded_read` needs three times the round trips, too many for a read each person repeats every second.
+  Reads a drawing or the Stage for the process that holds a person's WebSocket, in one try of at most two seconds.
+  A shorter limit fails reads that only wait their turn, and `bounded_read` needs three times the round trips, too
+  many for a read each person repeats every second.
+
+  The read runs in a process of its own that is killed at the limit. DBConnection skips a waiting process that is
+  gone, but hands the connection to one that waited too long and then closes it. With the limit in the query, every
+  person who had waited through a stall cost the class one more reconnect.
   """
-  @spec projection_read() :: keyword()
-  def projection_read, do: [log: nil, timeout: 2_000, checkout_retries: 0]
+  @spec projection_read(DBConnection.conn(), iodata(), list()) ::
+          {:ok, Postgrex.Result.t()} | {:error, term()}
+  def projection_read(%DBConnection{} = transaction, sql, params),
+    do: Postgrex.query(transaction, sql, params)
+
+  def projection_read(connection, sql, params) do
+    read =
+      Task.Supervisor.async_nolink(ChalkSync.CommandTaskSupervisor, fn ->
+        Postgrex.query(connection, sql, params, timeout: :infinity, checkout_retries: 0)
+      end)
+
+    case Task.yield(read, @projection_read_ms) || Task.shutdown(read, :brutal_kill) do
+      {:ok, result} -> result
+      {:exit, reason} -> {:error, reason}
+      nil -> {:error, :timeout}
+    end
+  end
 
   @doc """
   Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the

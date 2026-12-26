@@ -1,6 +1,7 @@
 import { SOURCES } from "./join.mjs";
 import { clock } from "./call.mjs";
 import { capacityLine } from "./capacity.mjs";
+import { releaseLine } from "./releases.mjs";
 import { attr } from "./rows.mjs";
 import { seatLabel } from "./seats.mjs";
 
@@ -32,7 +33,7 @@ function planeLines({ provider, selectedBy, proof, changes }) {
 }
 
 /** The summary, one timeline per Participant, and the list of what the diagnosis could not see. */
-export function render({ episodeId, outcome, plane, capacity, unmuteSummary, verdict, findings, gaps, stats, timeline, seats = [], elapsedMs }) {
+export function render({ episodeId, outcome, plane, capacity, started, releases = [], unmuteSummary, verdict, findings, gaps, stats, timeline, seats = [], elapsedMs }) {
   const out = [`Episode ${episodeId}`, "", `VERDICT: ${verdict}`, `OUTCOME: ${outcome}`, ""];
   const subject = (finding) => (finding.participant ? seatLabel(finding.participant, seats) : (finding.who ?? "The call"));
   const bad = findings.filter((finding) => !finding.benign);
@@ -41,6 +42,7 @@ export function render({ episodeId, outcome, plane, capacity, unmuteSummary, ver
   out.push(`  Rows by source: ${SOURCES.map((source) => `${source} ${stats[source].rows}`).join(", ")}`);
   if (plane) out.push(...planeLines(plane));
   if (capacity) out.push(`  Capacity: ${capacityLine(capacity)}`);
+  out.push(...releases.map((release) => `  ${releaseLine(release, started)}`));
   out.push(...unmuteSummary.map((line) => `  ${line}`));
   if (bad.length === 0) out.push("  Findings: none that fail the call");
   for (const finding of bad) {

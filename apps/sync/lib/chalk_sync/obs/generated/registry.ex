@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "5bff6a4afcfd"
+  @schema_ver "73516248c630"
 
   @events %{
     "client.call_ended" => %{
@@ -193,6 +193,29 @@ defmodule ChalkSync.Obs.Registry do
           "required" => false
         },
         "renewal_count" => %{
+          "required" => false
+        }
+      }
+    },
+    "release.deployed" => %{
+      "kind" => "op",
+      "dataset" => "infra",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "release_sha" => %{
+          "required" => true
+        },
+        "release_status" => %{
+          "required" => true
+        },
+        "release_id" => %{
+          "required" => false
+        },
+        "run_url" => %{
+          "required" => false
+        },
+        "actor" => %{
           "required" => false
         }
       }
@@ -445,6 +468,12 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "event",
       "required" => false,
       "values" => ["leave", "close", "failed"]
+    },
+    "actor" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
     },
     "admission_request_id" => %{
       "type" => "id",
@@ -920,11 +949,23 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "release_id" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "release_sha" => %{
       "type" => "string",
       "group" => "build",
       "required" => false,
       "values" => nil
+    },
+    "release_status" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["succeeded", "failed", "rolled_back"]
     },
     "renewal_count" => %{
       "type" => "int",
@@ -940,6 +981,12 @@ defmodule ChalkSync.Obs.Registry do
     },
     "rtt_ms" => %{
       "type" => "number",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "run_url" => %{
+      "type" => "string",
       "group" => "event",
       "required" => false,
       "values" => nil
