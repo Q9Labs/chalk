@@ -25,6 +25,7 @@ type RemotePullRetry = { readonly retryAfter: number; readonly failures: number;
 export class RemotePullScheduler {
   readonly #retries = new Map<string, RemotePullRetry>();
   readonly #subscribed = new Set<string>();
+  #mutedInPlace: ReadonlySet<string> = new Set();
   #remoteParticipantIds: ReadonlySet<string> | null = null;
   // Bumped when the remote participants or tile visibility change, so a reconcile that raced the change pulls again.
   #inputRevision = 0;
@@ -76,13 +77,19 @@ export class RemotePullScheduler {
     return this.#retries.get(publicationId)?.receiveStalled === true;
   }
   // A hidden tile keeps its pull backoff and subscription eligibility; only a withdrawn publication loses them.
-  prune(advertisedIds: ReadonlySet<string>): void {
+  prune(advertised: readonly SFUPublication[]): void {
+    const advertisedIds = new Set(advertised.map((publication) => publication.publicationId));
+    this.#mutedInPlace = new Set(advertised.filter((publication) => publication.paused).map((publication) => publication.publicationId));
     for (const publicationId of this.#retries.keys()) {
       if (!advertisedIds.has(publicationId)) this.#retries.delete(publicationId);
     }
     for (const publicationId of this.#subscribed) {
       if (!advertisedIds.has(publicationId)) this.#subscribed.delete(publicationId);
     }
+  }
+  /** A held track that Sync shows off should leave the listing soon. A microphone muted in place stays listed on purpose, so re-reading would never drop it. */
+  awaitsClose(held: SFUPublication | undefined): boolean {
+    return held !== undefined && !this.#mutedInPlace.has(held.publicationId);
   }
   clearRetries(): void {
     this.#retries.clear();
