@@ -75,6 +75,9 @@ const dependencyFields = ["dependencies", "devDependencies", "optionalDependenci
 // API config tests and the recorder tests read env and Terraform files here, and the Sync gate runs the managed-episode
 // proof validator. No workspace reads them, so they select those gates instead of a full gate.
 const deploymentRoots = ["infrastructure/managed-episode", "infrastructure/nightly"];
+// Nothing here is in a browser's page or in the local API, Sync and SFU the browser lanes start, so those lanes cannot fail on it.
+// Add a path only after checking that apps/web/tests/dashboard, scripts/web-proof and scripts/dev do not read it.
+const browserBlindPaths = ["scripts/diagnose-call", "scripts/releases", "apps/transcription-dispatcher", "infrastructure/observability", "infrastructure/recorder"];
 // Their tests drive a real browser, so CI runs them in their own job with the browser installed.
 const browserTestWorkspaceNames = new Set(["web", "@chalk/sdk-web-consumer-e2e"]);
 const targetRoots = {
@@ -354,8 +357,8 @@ export function createGatePlan(files, options = {}) {
   validateWorkspaceCollection(workspaces);
   const explicitFull = options.full === true;
   const target = normalizeTarget(options.target);
-  // Selection is narrower on a pull request than in the merge queue. For any change beyond documentation the queue also runs the
-  // dashboard engine and the call lanes, so what a pull request skipped is proven before master receives it.
+  // Selection is narrower on a pull request than in the merge queue. For any change beyond documentation and browserBlindPaths the
+  // queue also runs the dashboard engine and the call lanes, so what a pull request skipped is proven before master receives it.
   const narrow = options.event === "pull_request";
   const mergeGroup = options.event === "merge_group";
   const gateDefinition = normalizedFiles.find((file) => isGateDefinition(file, narrow));
@@ -416,7 +419,7 @@ export function createGatePlan(files, options = {}) {
   const isApiInput = (file) => startsWithAny(file, ["apps/api", "features/media/sfu", ...deploymentRoots]);
   // API tests run these production alert queries on the real schema and read their columns.
   const api = full || nonDocumentationFiles.some((file) => isApiInput(file) || ["state.sql", "recording-stalled.sql"].some((name) => file === `infrastructure/observability/production-alerts/${name}`));
-  const queue = mergeGroup && nonDocumentationFiles.length > 0;
+  const queue = mergeGroup && nonDocumentationFiles.some((file) => !startsWithAny(file, browserBlindPaths));
   const shippedFiles = narrow ? nonDocumentationFiles.filter((file) => !isTestFile(file)) : nonDocumentationFiles;
   const dashboardEngine = queue || (narrow ? full || shippedFiles.some(isApiInput) || affectedWorkspaces(shippedFiles, workspaces, allJavaScript).some((workspace) => workspace.name === "web") : api || selectedWorkspaces.some((workspace) => workspace.name === "web"));
   // The refresh proof waits out the real five-minute media-access lifetime, so it is the longest job of a queue run. The queue
