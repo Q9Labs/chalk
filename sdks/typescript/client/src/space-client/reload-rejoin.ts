@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { parseParsedAccessGrant, requireAccessGrant, type AccessGrant } from "../access/grant";
 import { currentTabId } from "../session";
+import { reloadRejoinStorageKey } from "./reload-rejoin-key";
 import type { SpaceSnapshot } from "./types";
 
 /** A tab-scoped, two-minute recovery hint, never an admission credential by itself. */
@@ -35,7 +36,6 @@ const reloadMarkerSchema = Schema.Struct({
   participantGeneration: Schema.Number,
 });
 
-export const reloadRejoinStorageKey = "chalk.reload-rejoin";
 export const reloadRejoinLifetimeMs = 120_000;
 
 export function readReloadRejoin(storage: Pick<Storage, "getItem">, space: string, now = Date.now()): ReloadRejoinMarker | null {

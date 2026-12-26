@@ -63,7 +63,7 @@ it("marks the reload that waited for the call, and the next page takes the mark 
 });
 
 it("takes the after-call mark from the URL once", async () => {
-  const { takeAfterCallReload } = await load();
+  const { takeAfterCallReload } = await import("./page-reload");
   window.history.replaceState(null, "", "/space/design-lab?__reload=1&__after_call=1#spaceInviteToken=fixture");
   expect(takeAfterCallReload()).toBe(true);
   expect(window.location.search).toBe("?__reload=1");
