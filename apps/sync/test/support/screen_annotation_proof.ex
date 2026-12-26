@@ -1,10 +1,18 @@
 defmodule ChalkSync.ScreenAnnotation.Proof do
   @moduledoc false
   import ExUnit.Assertions
+  import ExUnit.Callbacks, only: [start_supervised!: 1]
 
+  alias ChalkSync.Database.WorkWake
   alias ChalkSync.ScreenAnnotation.Availability
   alias ChalkSync.Stateholder.Postgres.ScreenShareLease
+  alias ChalkSync.SyncPostgres
   alias ChalkSync.UUID
+
+  def start_availability do
+    start_supervised!(Availability)
+    start_supervised!({WorkWake, url: SyncPostgres.database_url!()})
+  end
 
   def set_availability(connection, enabled) do
     Postgrex.query!(
