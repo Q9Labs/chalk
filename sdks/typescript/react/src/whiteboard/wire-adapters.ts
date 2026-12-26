@@ -1,4 +1,4 @@
-import type { ChalkWhiteboardV1Element, ChalkWhiteboardV1Event } from "@q9labsai/chalk-client";
+import type { ChalkWhiteboardV1Element, ChalkWhiteboardV1Event, ChalkWhiteboardV1Transport } from "@q9labsai/chalk-client";
 import type { WhiteboardCollaborationEvent, WhiteboardWireElement } from "@q9labsai/chalk-whiteboard";
 
 export function fromWhiteboardWireElement(element: WhiteboardWireElement): ChalkWhiteboardV1Element {
@@ -43,4 +43,8 @@ export function toWhiteboardCollaborationEvent(event: ChalkWhiteboardV1Event): W
     };
   }
   return event;
+}
+
+export function whiteboardEvents(transport: ChalkWhiteboardV1Transport): (listener: (event: WhiteboardCollaborationEvent) => void) => () => void {
+  return (listener) => transport.subscribe((event) => listener(toWhiteboardCollaborationEvent(event)));
 }
