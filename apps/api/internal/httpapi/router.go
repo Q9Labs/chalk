@@ -57,8 +57,12 @@ type Options struct {
 	// RetirementBacklog reports the Chalk SFU retirement debt for /readyz. It never fails readiness:
 	// a node that stays silent must not take the API out of service. It is nil without the Chalk SFU.
 	RetirementBacklog func() (count int, oldest time.Duration, observed bool)
-	// OperatorReadTokenSHA256 is the hash of the token that lets /readyz show private figures. Empty shows none.
-	OperatorReadTokenSHA256    []byte
+	// OperatorReadTokenSHA256 is the hash of the token that lets /readyz show private figures and a request name
+	// the media node of the Episode it starts (operatorNode). Empty accepts no token.
+	OperatorReadTokenSHA256 []byte
+	// SourceRevision is the commit this API was built from. /readyz names it, so a deploy can tell what the live API
+	// supports before it installs something newer beside it. Empty names none.
+	SourceRevision             string
 	RecorderHealth             RecorderHealthChecker
 	RecorderWorker             RecorderWorkerService
 	RecorderCapturePlans       RecorderCapturePlanService
@@ -153,6 +157,7 @@ func NewRouter(options Options) http.Handler {
 	if len(options.ServicePrincipals) > 0 {
 		r.Use(acceptServiceCredentials(options.ServicePrincipals))
 	}
+	r.Use(operatorNode(options.OperatorReadTokenSHA256))
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "route.not_found", "Route not found")
@@ -171,7 +176,7 @@ func NewRouter(options Options) http.Handler {
 	r.Get("/healthz", handleHealth)
 	r.Get("/healthz/recorder/capture", handleRecorderHealth(options.RecorderHealth, workeridentity.RoleCapture))
 	r.Get("/healthz/recorder/render", handleRecorderHealth(options.RecorderHealth, workeridentity.RoleRender))
-	r.Get("/readyz", handleReady(options.Readiness, options.Capabilities, options.RetirementBacklog, options.OperatorReadTokenSHA256))
+	r.Get("/readyz", handleReady(options.Readiness, options.Capabilities, options.RetirementBacklog, options.OperatorReadTokenSHA256, options.SourceRevision))
 	if options.Profiler != nil {
 		r.Mount("/debug", options.Profiler)
 	}
@@ -203,7 +208,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleReady(checker ReadinessChecker, capabilities CapabilityStatus, backlog func() (int, time.Duration, bool), operatorReadTokenSHA256 []byte) http.HandlerFunc {
+func handleReady(checker ReadinessChecker, capabilities CapabilityStatus, backlog func() (int, time.Duration, bool), operatorReadTokenSHA256 []byte, sourceRevision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if checker == nil {
 			writeReadinessError(w, capabilities, "postgres")
@@ -225,6 +230,9 @@ func handleReady(checker ReadinessChecker, capabilities CapabilityStatus, backlo
 				"postgres": "ok",
 			},
 			"capabilities": capabilityReadiness(capabilities, annotationEnabled, presentingEnabled),
+		}
+		if sourceRevision != "" {
+			body["revision"] = sourceRevision
 		}
 		if backlog != nil {
 			if count, oldest, observed := backlog(); observed {

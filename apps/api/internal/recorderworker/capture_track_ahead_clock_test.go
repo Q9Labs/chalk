@@ -53,7 +53,7 @@ func placeAhead(t *testing.T, frames []aheadFrame) map[int]int64 {
 			placed[next.frame] = media
 		}
 	}
-	// The decoder refuses a recording in which two sounds overlap.
+	// The decoder leaves out a sound that overlaps the one before it.
 	ends := int64(0)
 	for index, frame := range frames {
 		if at, ok := placed[index]; ok {

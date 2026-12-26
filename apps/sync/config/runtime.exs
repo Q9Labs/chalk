@@ -264,4 +264,36 @@ if endpoint = System.get_env("CHALK_SYNC_OTLP_ENDPOINT") do
     otlp_protocol: :http_protobuf,
     otlp_compression: :gzip,
     otlp_endpoint: endpoint
+
+  # Header values are percent-encoded ("Bearer%20token"), and the exporter sends them as they are
+  # written. A value that is not valid percent-encoding stays as it is. URI.decode/1 puts the value
+  # in its error, so the error must not get out.
+  decode_header = fn written ->
+    decoded =
+      try do
+        URI.decode(written)
+      rescue
+        ArgumentError -> written
+      end
+
+    if String.valid?(decoded), do: decoded, else: written
+  end
+
+  for {variable, key} <- [
+        {"OTEL_EXPORTER_OTLP_HEADERS", :otlp_headers},
+        {"OTEL_EXPORTER_OTLP_TRACES_HEADERS", :otlp_traces_headers}
+      ],
+      setting = System.get_env(variable) do
+    headers =
+      for pair <- String.split(setting, ","),
+          [name, written] <- [String.split(pair, "=", parts: 2)],
+          value = written |> String.trim() |> String.trim("\"") |> decode_header.(),
+          not String.contains?(value, ["\r", "\n"]) do
+        {String.trim(name), value}
+      end
+
+    config :opentelemetry_exporter, [{key, headers}]
+    # The exporter prefers the variable over this config.
+    System.delete_env(variable)
+  end
 end

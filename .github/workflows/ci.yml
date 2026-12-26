@@ -1228,6 +1228,7 @@ jobs:
         timeout-minutes: ${{ inputs.sfu_best_effort && 20 || 50 }}
         env:
           CHALK_SFU_DEPLOY_BUNDLE: ${{ secrets.CHALK_SFU_DEPLOY_BUNDLE }}
+          CHALK_AXIOM_DEPLOY_TOKEN: ${{ secrets.CHALK_AXIOM_DEPLOY_TOKEN }} # each node deploy marks itself in Axiom
           FORCE_RESTART: ${{ inputs.sfu_force_restart }}
           SFU_FROM_CI: "1"
           SFU_DRAIN_TIMEOUT: "600"
@@ -1270,6 +1271,7 @@ jobs:
           fi
 
       - name: Deploy, health-check, and prove release
+        id: deploy
         if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1288,6 +1290,7 @@ jobs:
           RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
         run: |
           set -euo pipefail
+          echo "started=$(date +%s)" >>"$GITHUB_OUTPUT"
           manifest="${{ runner.temp }}/managed-release/${RELEASE_ID}.json"
           jq -e --arg source "$TARGET_SHA" --arg release "$RELEASE_ID" \
             '.source_revision == $source and .release_id == $release' "$manifest" >/dev/null
@@ -1338,6 +1341,22 @@ jobs:
           jq -e --arg expected "$EXPECTED_RELEASE" '.release_id == $expected and .status == "deployed" and .health == "passed" and .deployment_phase == "complete" and .rolled_back == false' "$DEPLOYMENT_RESULT"
           echo "release_id=$EXPECTED_RELEASE" >> "$GITHUB_OUTPUT"
           echo "restored_source_release_id=$SOURCE_RELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Mark the API and Sync deploy in Axiom
+        # Promote, Hotfix, their rollbacks and a manual Release all deploy through this job, so this is the one place that marks them.
+        # A marker is context for a later diagnosis: nothing about it can fail or hold up a deploy or a rollback.
+        if: always() && steps.deploy.outputs.started != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          AXIOM_TOKEN: ${{ secrets.CHALK_AXIOM_DEPLOY_TOKEN }}
+          MANAGED_ENVIRONMENT: ${{ inputs.managed_environment }}
+          RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
+          DEPLOY_STARTED: ${{ steps.deploy.outputs.started }}
+          DEPLOY_STATUS: ${{ steps.result.outcome != 'success' && 'failed' || inputs.pages_rollback_id != '' && 'rolled_back' || 'succeeded' }}
+        run: |
+          node scripts/observability/emit-deploy-marker.mjs --service api --service sync --environment "$MANAGED_ENVIRONMENT" \
+            --commit "$TARGET_SHA" --release "$RELEASE_ID" --status "$DEPLOY_STATUS" --started "$DEPLOY_STARTED"
 
       - name: Mark the retained production manifest healthy
         if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '') && inputs.managed_environment == 'production'
@@ -1558,7 +1577,12 @@ jobs:
           node --input-type=module -e 'import { PRODUCTION_PROJECT } from "./scripts/deploy/deploy-web-release.mjs"; console.log("PAGES_PROJECT=" + PRODUCTION_PROJECT)' >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-js
         if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '') && (inputs.pages_rollback_id == '')
+      - name: Note when the web deploy starts
+        id: started
+        if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '')
+        run: echo "at=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Upload verified prebuilt archive without rebuilding
+        id: upload
         if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '') && (inputs.pages_rollback_id == '')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1573,3 +1597,16 @@ jobs:
           PAGES_ROLLBACK_ID: ${{ inputs.pages_rollback_id }}
           WEB_TARGET: ${{ inputs.managed_environment }}
         run: python3 scripts/releases/web.py rollback --target "$WEB_TARGET"
+      - name: Mark the web deploy in Axiom
+        # Like the API and Sync marker: it cannot fail or hold up a deploy or a restore.
+        if: always() && steps.started.outputs.at != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          AXIOM_TOKEN: ${{ secrets.CHALK_AXIOM_DEPLOY_TOKEN }}
+          MANAGED_ENVIRONMENT: ${{ inputs.managed_environment }}
+          DEPLOY_STARTED: ${{ steps.started.outputs.at }}
+          DEPLOY_STATUS: ${{ steps.restore.outcome == 'success' && 'rolled_back' || steps.upload.outcome == 'success' && 'succeeded' || 'failed' }}
+        run: |
+          node scripts/observability/emit-deploy-marker.mjs --service web --environment "$MANAGED_ENVIRONMENT" \
+            --commit "$TARGET_SHA" --status "$DEPLOY_STATUS" --started "$DEPLOY_STARTED"

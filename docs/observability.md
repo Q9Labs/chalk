@@ -36,6 +36,14 @@ During an outage, pair client-reported interruption with server-observed connect
 
 Placement sends a new Episode to the node with the most room, so one node that serves with its logs in its journal hides the SFU side of every call it takes, and a fresh window node takes them all. The API names each node's export state when the node enters placement; read a node marked off as export loss for every Episode on it, not as a sick node.
 
+## Deploy markers
+
+Every deploy of the API, Sync, SFU or web leaves a `release.deployed` row in the log dataset and a line on Axiom's charts, written by `scripts/observability/emit-deploy-marker.mjs`. The managed release workflow (`.github/workflows/ci.yml`, which Promote, Hotfix and their rollbacks call) marks the API, Sync and web; `infrastructure/sfu/deploy` marks each node it restarts, for a release and for an operator.
+
+A marker is context, so it must never fail or hold up a deploy or a rollback. A missing marker therefore proves nothing, and a deploy just before a failure is a lead, not a cause.
+
+`CHALK_AXIOM_DEPLOY_TOKEN`, a secret of the GitHub `production` environment, is an advanced Axiom token that may ingest into the log dataset and create annotations, and nothing else. Without it the API, Sync and web leave no marker, and an SFU node leaves only its row, through its own log token.
+
 ## Alerts
 
 Alerts are questions with consequences. Before adding one, write the operator action it triggers and the evidence that distinguishes real user harm from telemetry loss. Thresholds belong in the alerting code and runbooks; this document does not copy them.

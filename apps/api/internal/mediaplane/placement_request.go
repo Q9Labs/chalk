@@ -14,12 +14,14 @@ const MinimumBookedParticipants = 3
 // PlacementRequest is a new Episode asking for a node. Expected is its booked headcount, zero
 // when unbooked; placement picks an unbooked class's node at DefaultExpectedParticipants but
 // holds only its first join. Country is the ISO 3166 code of the person whose request starts the
-// Episode, empty when unknown; placement prefers the nodes in the region nearest it.
+// Episode, empty when unknown; placement prefers the nodes in the region nearest it. Node is the one
+// node an operator asked for: the Episode starts there or not at all.
 type PlacementRequest struct {
 	TenantID  string
 	EpisodeID string
 	Expected  int
 	Country   string
+	Node      string
 }
 
 // ExpectedSize is the class size a placement is charged at: the booked headcount, at least
