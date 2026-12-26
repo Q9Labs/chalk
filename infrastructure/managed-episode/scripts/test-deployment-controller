@@ -2447,8 +2447,8 @@ FAKE_FREE_CONNECTIONS=null handover uncounted ok || fail "a Sync that does not c
 assert_report database_connections_unknown
 ! grep -Eq "$starts_copy" "$commands" || fail "a second copy was started beside a Sync that may hold too many connections"
 assert_settled "a deploy without the connections for a second copy" chalk-sync
-# The migration's own connections are gone a moment later.
-FAKE_FREE_CONNECTIONS=28,29 handover roomier ok || fail "a database with room again failed the deploy"
+# The migration's own connections are gone a moment later. A limit of one second could end before the second question.
+CHALK_STAND_IN_ROOM_LIMIT=12 FAKE_FREE_CONNECTIONS=28,29 handover roomier ok || fail "a database with room again failed the deploy"
 assert_report used
 handover roomiest ok || fail "the next release did not deploy"
 assert_settled "a deploy with the connections for a second copy" chalk-sync
