@@ -42,20 +42,6 @@ defmodule ChalkSync.Operations.Probe.Database.Queries do
     )
     select
       pending.oldest_age_ms,
-      (
-        select coalesce(
-          (extract(epoch from (now() - min(episode.ended_at) - interval '7 days')) * 1000)::bigint,
-          0
-        )
-        from episodes episode
-        join sync_episode_control control
-          on control.tenant_id = episode.tenant_id
-          and control.space_id = episode.space_id
-          and control.episode_id = episode.id
-        where episode.status = 'ended'
-          and episode.ended_at <= now() - interval '7 days'
-          and control.retention_cleaned_at is null
-      ),
       pending.total, pending.due, pending.retrying,
       oldest.attempt_count, oldest.last_error_code,
       oldest_due.lifecycle_intent_id, oldest_due.intent_name,

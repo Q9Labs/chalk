@@ -36,7 +36,6 @@ defmodule ChalkSync.Operations.Probe.Database do
             rows: [
               [
                 pending_age_ms,
-                retention_cleanup_lag_ms,
                 pending,
                 due,
                 retrying,
@@ -72,8 +71,7 @@ defmodule ChalkSync.Operations.Probe.Database do
            retrying: retrying,
            oldest_attempt_count: attempts,
            oldest_error_code: public_lifecycle_error_code(code)
-         },
-         retention_cleanup_lag_ms: retention_cleanup_lag_ms
+         }
        }, oldest_due_observation(due_id, due_kind, due_at, due_attempts)}
     else
       _error -> {:error, :database_unavailable}

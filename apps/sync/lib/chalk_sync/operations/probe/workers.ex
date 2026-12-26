@@ -45,6 +45,7 @@ defmodule ChalkSync.Operations.Probe.Workers do
          external_operation_consumer: "ok",
          external_operation_consumer_consecutive_failures: external_operation_failures,
          retention_cleanup: retention.status,
+         retention_cleanup_lag_ms: retention.lag_ms,
          retention_cleanup_consecutive_failures: retention.consecutive_failures
        }}
     else
