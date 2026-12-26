@@ -177,7 +177,7 @@ for name in "${names[@]}"; do
   elif [[ "$base" == */api.env.2 ]]; then
     value="${FAKE_API_ENV_PART:-EXTRA_ONE=1}"
   elif [[ "$base" == */sync.env ]]; then
-    value="$(printf 'CHALK_SYNC_INSTANCE_ID=sync-test-instance\nCHALK_SYNC_RELEASE_ID=%s\nCHALK_SYNC_SOURCE_COMMIT=%s\nOTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=%s,deployment.environment.name=production,service.instance.id=sync-test-instance' "${FAKE_SYNC_RELEASE_ID:-test-release}" "${FAKE_SYNC_SOURCE_COMMIT:-test-source-revision}" "${FAKE_SYNC_RELEASE_ID:-test-release}")"
+    value="$(printf 'CHALK_SYNC_INSTANCE_ID=sync-test-instance\nCHALK_SYNC_RELEASE_ID=%s\nCHALK_SYNC_SOURCE_COMMIT=%s\nOTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=%s,deployment.environment.name=production,service.instance.id=sync-test-instance\nCHALK_SYNC_DATABASE_POOL_SIZE=8' "${FAKE_SYNC_RELEASE_ID:-test-release}" "${FAKE_SYNC_SOURCE_COMMIT:-test-source-revision}" "${FAKE_SYNC_RELEASE_ID:-test-release}")"
   fi
   if [[ -n "${FAKE_EMPTY_SUFFIX:-}" && "$base" == *"/${FAKE_EMPTY_SUFFIX}" ]]; then
     value=""
@@ -479,12 +479,23 @@ fi
 # Runtime units run from a start (the target starts every installed container) until a stop. As in systemd, stopping
 # the target misses a unit whose Quadlet is gone, because a unit without its file loses its PartOf= link.
 running_units="${FAKE_COMMAND_LOG}.running-units"
+# A unit that starts, also after a crash, is not active yet.
 if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
-  [[ -e "${running_units}/${*: -1}" ]]
+  [[ -e "${running_units}/${*: -1}" && "${*: -1}" != "${FAKE_ACTIVATING:-none}.service" ]]
+  exit
+fi
+if [[ "$*" == '--user show --property ActiveState --value chalk-cloudflared.service' ]]; then
+  if [[ -e "${FAKE_CONNECTOR_ACTIVE:-${FAKE_COMMAND_LOG}.no-active-connector}" ]]; then printf 'active\n'; else printf 'inactive\n'; fi
   exit
 fi
 if [[ "$*" == '--user show --property ActiveState --value chalk-'* ]]; then
-  if [[ -e "${running_units}/${*: -1}" ]]; then printf 'active\n'; else printf 'inactive\n'; fi
+  if [[ ! -e "${running_units}/${*: -1}" ]]; then
+    printf 'inactive\n'
+  elif [[ "${*: -1}" == "${FAKE_ACTIVATING:-none}.service" ]]; then
+    printf 'activating\n'
+  else
+    printf 'active\n'
+  fi
   exit
 fi
 if [[ "$*" == '--user show --property ExecMainStatus --value chalk-'* ]]; then
@@ -1140,7 +1151,7 @@ chmod 0755 "${fixture_root}/install/chalk-runtime-health"
 make_manifest legacy >"${fixture_root}/run/release/release-manifest.json"
 printf '%s  release-manifest.json\n' "$(sha256sum "${fixture_root}/run/release/release-manifest.json" | awk '{print $1}')" >"${fixture_root}/run/release/release-manifest.sha256"
 printf '%s' 'CHALK_API_VERSION=legacy' >"${fixture_root}/run/env/api.env"
-printf 'CHALK_SYNC_INSTANCE_ID=sync-test-instance\nCHALK_SYNC_RELEASE_ID=legacy\nCHALK_SYNC_SOURCE_COMMIT=%s\nOTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=legacy,deployment.environment.name=production,service.instance.id=sync-test-instance' "$source_revision" >"${fixture_root}/run/env/sync.env"
+printf 'CHALK_SYNC_INSTANCE_ID=sync-test-instance\nCHALK_SYNC_RELEASE_ID=legacy\nCHALK_SYNC_SOURCE_COMMIT=%s\nOTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=legacy,deployment.environment.name=production,service.instance.id=sync-test-instance\nCHALK_SYNC_DATABASE_POOL_SIZE=8' "$source_revision" >"${fixture_root}/run/env/sync.env"
 printf '%s' test-only-secret-bytes >"${fixture_root}/run/evidence/planetscale-sync-proof.json"
 for component_file in api:chalk-api.container sync:chalk-sync.container redis:chalk-redis.container cloudflared:chalk-cloudflared.container; do
   component="${component_file%%:*}"
@@ -2164,7 +2175,11 @@ if [[ "$*" != *--fail* ]]; then
     [[ "${FAKE_SOME_LEFT:-false}" != true ]] || count=$((count > 20 ? 20 : count))
     printf 'sockets %s\n' "$count" >>"$FAKE_COMMAND_LOG"
   fi
-  printf '{"open_sockets":%s}\n' "$count"
+  # FAKE_FREE_CONNECTIONS lists the numbers that one question after the other finds; the last one stays.
+  IFS=',' read -r -a free <<<"${FAKE_FREE_CONNECTIONS:-30}"
+  checks="$(cat "${FAKE_COMMAND_LOG}.checks" 2>/dev/null || printf 0)"
+  printf '%s' "$((checks + 1))" >"${FAKE_COMMAND_LOG}.checks"
+  printf '{"open_sockets":%s,"dependencies":{"database":{"free_connections":%s}}}\n' "$count" "${free[checks]:-${free[${#free[@]}-1]}}"
   exit
 fi
 [[ " ${FAKE_UNREADY:-} " != *" ${unit} "* ]] || exit 22
@@ -2184,7 +2199,7 @@ cp "${CHALK_RUNTIME_QUADLET_DIR:?}/${unit}.container" "$seen/"
 [[ "$unit" != chalk-api-standin ]] || cp "${CHALK_CONTROLLER_RUN_ROOT:?}/env-standin/api.env" "$seen/"
 CURL
 chmod 0755 "${fixture_root}/bin/curl"
-export CHALK_STAND_IN_READY_SECONDS=1 CHALK_STAND_IN_BACK_LIMIT=60 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
+export CHALK_STAND_IN_READY_SECONDS=1 CHALK_STAND_IN_BACK_LIMIT=60 CHALK_STAND_IN_ROOM_LIMIT=1 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
 printf 'MemTotal: 4000000 kB\nMemAvailable: 750000 kB\n' >"$CHALK_MEMINFO_FILE"
 commands="${fixture_root}/commands.log"
 running="${commands}.running-units"
@@ -2200,7 +2215,7 @@ handover() {
   make_manifest "$1" >"${fixture_root}/handover-manifest.json"
   : >"$commands"
   printf '0' >"${fixture_root}/health-index"
-  rm -f "${fixture_root}/systemctl-failed" "${commands}.back" "${commands}.late-"*
+  rm -f "${fixture_root}/systemctl-failed" "${commands}.back" "${commands}.checks" "${commands}.late-"*
   run_controller "$handover_state" "${fixture_root}/handover-request.json" "${fixture_root}/handover-manifest.json" "$2" >"${fixture_root}/handover.log" 2>&1
 }
 command_line() {
@@ -2320,8 +2335,21 @@ if FAKE_TARGET_FAILS_ONCE=true handover halfway ok; then fail "a release that st
 grep -Fq '"status":"rolled_back"' "${fixture_root}/handover.log" || fail "a release that started only in part was not rolled back"
 [[ "$(times "$stops_api")" == 2 && "$(times "$stops_sync")" == 2 ]] || fail "the rollback kept the units of the release it replaced"
 assert_settled "a release that started only in part" chalk-sync
+# When the rollback fails as well, what still answers goes on serving. Its health check fails for less than that.
 if handover hopeless fail,fail; then fail "a release that is unhealthy after its rollback was deployed"; fi
-! compgen -G "${running}/chalk-*standin*" >/dev/null || fail "a failed rollback left its stand-in"
+grep -Fq 'rollback health failed; what still serves was left running' "${fixture_root}/handover.log" || fail "a failed rollback did not say what is left"
+! grep -Eq '^systemctl .*stop chalk-runtime\.target' "$commands" || fail "a failed rollback stopped an API and a Sync that still served"
+assert_settled "a failed rollback" chalk-sync
+# Nothing vouches for what runs, so a restore replaces it. When its health check fails too, people keep what serves them.
+: >"$commands"
+if run_restore "$handover_state" fail >"${fixture_root}/restore.log" 2>&1; then fail "an unhealthy restore passed"; fi
+grep -Fq 'what still serves was left running' "${fixture_root}/restore.log" || fail "a failed restore did not say what is left"
+grep -Eq "$stops_api" "$commands" || fail "the restore kept a unit that nothing vouches for"
+! grep -Eq '^systemctl .*stop chalk-runtime\.target' "$commands" || fail "a failed restore stopped an API and a Sync that still served"
+# A runtime that serves nobody is stopped.
+if FAKE_UNREADY="chalk-api chalk-api-standin" handover hopeless2 fail,fail; then fail "a release without an API was deployed"; fi
+grep -Fq 'runtime fenced' "${fixture_root}/handover.log" || fail "a runtime that serves nobody was not fenced"
+! compgen -G "${running}/chalk-*" >/dev/null || fail "a fenced runtime still runs"
 
 # A deploy that was killed leaves its copies behind; the next one replaces them.
 handover three ok || fail "the host did not recover from a failed rollback"
@@ -2383,6 +2411,19 @@ run_restore "$handover_state" ok >"${fixture_root}/reboot.log" 2>&1 || fail "the
 ! grep -Eq "$starts_copy" "$commands" || fail "the restart started a second copy"
 assert_settled "a restarted host" chalk-sync
 
+# Right after it took over, the new Sync can start again. People still need the time to come back to it.
+FAKE_ACTIVATING=chalk-sync-b handover restarting ok || fail "a new Sync that started again failed the deploy"
+grep -Eq '^INFO Sync handed over .* sockets_before=30 sockets_after=30 ' "${fixture_root}/handover.log" || fail "the deploy did not wait for the people of a Sync that started again"
+assert_settled "a new Sync that started again" chalk-sync-b
+# A Sync that crashed and is about to come back still has its slot, so a deploy that fails early leaves it alone.
+if FAKE_ACTIVATING=chalk-sync-b FAKE_SYSTEMCTL_FAIL_ALWAYS='start chalk-api-migrate.service' handover unmigrated ok; then fail "a release without its migration was deployed"; fi
+! grep -q 'stop chalk-sync-b' "$commands" || fail "a failed deploy stopped a Sync that was about to come back"
+assert_settled "a Sync that crashed" chalk-sync-b
+# One that gets past that replaces it, without second copies.
+FAKE_ACTIVATING=chalk-sync-b handover crashed ok || fail "a Sync that is about to come back failed the deploy"
+assert_report sync_not_running
+assert_settled "the release after a crash" chalk-sync
+
 # People who left do not hold the deploy.
 CHALK_STAND_IN_BACK_LIMIT=6 FAKE_SOME_LEFT=true handover left ok || fail "people who left failed the deploy"
 grep -Eq '^INFO Sync handed over .* sockets_before=30 sockets_after=(0|10|20) ' "${fixture_root}/handover.log" || fail "the deploy did not go on without the people who left"
@@ -2398,6 +2439,19 @@ handover five ok || fail "a host without spare memory did not deploy"
 assert_report memory_available_kb_700000
 ! grep -Eq "$starts_copy" "$commands" || fail "a second copy was started without the memory for it"
 printf 'MemTotal: 4000000 kB\nMemAvailable: 750000 kB\n' >"$CHALK_MEMINFO_FILE"
+# The database has 5 connections to spare beside what the copies may open: 13 for this Sync and 11 for this API.
+FAKE_FREE_CONNECTIONS=28 handover crowdeddb ok || fail "a database without spare connections failed the deploy"
+assert_report database_connections_free_28_needed_24
+! grep -Eq "$starts_copy" "$commands" || fail "a second copy was started without the connections for it"
+FAKE_FREE_CONNECTIONS=null handover uncounted ok || fail "a Sync that does not count connections failed the deploy"
+assert_report database_connections_unknown
+! grep -Eq "$starts_copy" "$commands" || fail "a second copy was started beside a Sync that may hold too many connections"
+assert_settled "a deploy without the connections for a second copy" chalk-sync
+# The migration's own connections are gone a moment later.
+FAKE_FREE_CONNECTIONS=28,29 handover roomier ok || fail "a database with room again failed the deploy"
+assert_report used
+handover roomiest ok || fail "the next release did not deploy"
+assert_settled "a deploy with the connections for a second copy" chalk-sync
 # When only the memory of the stand-in makes the check fail, it goes after the second low reading and the release stays.
 CONTROLLER_HEALTH_ATTEMPTS=6 handover crowded crowded || fail "the memory of the stand-in rolled a healthy release back"
 assert_report memory_pressure

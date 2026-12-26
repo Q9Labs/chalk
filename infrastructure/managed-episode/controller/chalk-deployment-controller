@@ -36,6 +36,7 @@ health_attempts="${CHALK_HEALTH_ATTEMPTS:-36}"
 health_interval_seconds="${CHALK_HEALTH_INTERVAL_SECONDS:-5}"
 stand_in_ready_seconds="${CHALK_STAND_IN_READY_SECONDS:-120}"
 stand_in_back_limit="${CHALK_STAND_IN_BACK_LIMIT:-10}"
+stand_in_room_limit="${CHALK_STAND_IN_ROOM_LIMIT:-12}"
 lock_wait_seconds=0
 meminfo_file="${CHALK_MEMINFO_FILE:-/proc/meminfo}"
 lock_file="${CHALK_CONTROLLER_LOCK_FILE:-${state_root}/deployment.lock}"
@@ -804,8 +805,15 @@ install_runtime_files() {
 # second slot serves: the tunnel connector Wants chalk-sync, so systemd would start it with any restart of the connector.
 # After a reboot chalk-sync serves, because this record is gone and nothing starts the second slot.
 sync_source=""
+
+# Whether systemd runs a unit or is about to. To `is-active` a unit that starts is not active, also when it only comes
+# back from a crash.
+unit_up() {
+  [[ "$(run_user_systemctl show --property ActiveState --value "${1}.service" 2>/dev/null)" != @(failed|inactive) ]]
+}
+
 serving_sync() {
-  if [[ "$(cat "${run_root}/serving-sync" 2>/dev/null)" == chalk-sync-b ]] && run_user_systemctl is-active --quiet chalk-sync-b.service; then
+  if [[ "$(cat "${run_root}/serving-sync" 2>/dev/null)" == chalk-sync-b ]] && unit_up chalk-sync-b; then
     printf 'chalk-sync-b\n'
   else
     printf 'chalk-sync\n'
@@ -1607,13 +1615,14 @@ runtime_fingerprint_dir() {
 # so the tunnel stays up and recordings keep their leases. Systemd stops a stopped unit's dependants itself: the API
 # Requires Redis.
 stop_changed_runtime() {
-  local unit recorded current failed=false
+  local unit unit_name recorded current failed=false
   local -a active=()
   local -A restart=()
   restarted_units=()
   kept_units=()
   for unit in "${RUNTIME_UNITS[@]}"; do
-    run_user_systemctl is-active --quiet "$(runtime_unit_name "$unit")" || continue
+    unit_name="$(runtime_unit_name "$unit")"
+    unit_up "${unit_name%.service}" || continue
     active+=("$unit")
     current="$(runtime_unit_fingerprint "$unit")"
     recorded="$(cat "$(runtime_fingerprint_dir)/${unit}" 2>/dev/null || true)"
@@ -1709,7 +1718,7 @@ stop_runtime() {
   for unit in chalk-api-migrate.service chalk-cloudflared.service chalk-sync-b.service chalk-sync.service chalk-api.service chalk-redis.service; do
     # A connector from an earlier release keeps running after its Quadlet is removed, so stop it when it is up.
     [[ "$unit" == chalk-cloudflared.service ]] && ! tunnel_connector_enabled && ! run_user_systemctl is-active --quiet "$unit" && continue
-    [[ "$unit" == chalk-sync-b.service ]] && ! run_user_systemctl is-active --quiet "$unit" && continue
+    [[ "$unit" == chalk-sync-b.service ]] && ! unit_up chalk-sync-b && continue
     if ! stop_runtime_unit "$unit"; then
       failed=true
     fi
@@ -1835,6 +1844,26 @@ fence_runtime() {
     remove_staged_tree "${stage_root}/migration"
   fi
   return "$status"
+}
+
+# For when the release before could not be put back either. An API and a Sync that answer stay, because a health check also
+# fails for less than people notice; a runtime that serves nobody is stopped. Nothing vouches for the release of what stays,
+# so the next deploy replaces it.
+runtime_left=""
+fence_unless_serving() {
+  if ! people_are_served; then
+    runtime_left="runtime fenced"
+    fence_runtime
+    return
+  fi
+  runtime_left="what still serves was left running"
+  local failed=false
+  rm -rf -- "$(runtime_fingerprint_dir)"
+  # Systemd ends the stand-in after 30 minutes, so it stays only while the installed API does not answer.
+  ! second_copy_ready chalk-api || remove_stand_in || failed=true
+  remove_migrator_secret || failed=true
+  [[ ! -d "${stage_root}/migration" ]] || remove_staged_tree "${stage_root}/migration"
+  [[ "$failed" == false ]]
 }
 
 validate_live_release_manifest() {
@@ -2184,6 +2213,10 @@ ensure_runtime_user_manager() {
 readonly STAND_IN_MIN_AVAILABLE_KB=512000
 readonly STAND_IN_GUARD=chalk-stand-in-guard
 
+# The production database takes 47 connections from everybody together. Sync opens 13 and the API 5, so two of each leave
+# 6 beside the 5 that others hold. A second copy that uses up the last ones would lock people out instead of helping them.
+readonly STAND_IN_MIN_FREE_CONNECTIONS=5
+
 unit_changed() {
   local recorded
   recorded="$(cat "$(runtime_fingerprint_dir)/${1}" 2>/dev/null || true)"
@@ -2219,7 +2252,56 @@ stand_in_refusal() {
   total="$(awk '/^MemTotal:/ {print $2}' "$meminfo_file" 2>/dev/null || true)"
   if [[ "$available" =~ ^[0-9]+$ && "$total" =~ ^[0-9]+$ ]] && ((available < STAND_IN_MIN_AVAILABLE_KB + total / 20)); then
     printf 'memory_available_kb_%s\n' "$available"
+    return 0
   fi
+  database_room_refusal
+}
+
+# sync_state <port> <jq filter>: what the Sync on this port says of itself to the host.
+sync_state() {
+  run_user_command curl --silent --max-time 3 "http://127.0.0.1:${1}/readyz" 2>/dev/null | jq -r "$2" 2>/dev/null
+}
+
+# connections_opened_by <sync|api>: how many connections the staged release opens for one copy. Nothing for a Sync from
+# before its unit said so, which opened 22.
+connections_opened_by() {
+  local pool beside=1 # The API listens on one beside its pool.
+  if [[ "$1" == sync ]]; then
+    pool="$(read_env_value "${stage_root}/env/sync.env" CHALK_SYNC_DATABASE_POOL_SIZE || true)"
+    beside="$(sed -n 's/^Label=chalk\.database-connections-beside-pool=//p' "$sync_source")"
+  else
+    pool="$(read_env_value "${stage_root}/env/api.env" CHALK_DATABASE_MAX_CONNS || printf 10)"
+  fi
+  pool="${pool//\"/}"
+  [[ ! "$pool" =~ ^[0-9]+$ || ! "$beside" =~ ^[0-9]+$ ]] || printf '%s\n' "$((pool + beside))"
+}
+
+# The serving Sync counts the free connections with its readiness check, every five seconds. The migration that just ended
+# can still be in that number, so a low one is asked for again.
+database_room_refusal() {
+  local unit opens needed=0 free port=14100 started="$SECONDS"
+  [[ "$(serving_sync)" == chalk-sync ]] || port=14101
+  for unit in sync api; do
+    unit_changed "chalk-${unit}" || continue
+    [[ "$unit" != api || "$api_stand_in" == false ]] || continue
+    opens="$(connections_opened_by "$unit")"
+    if [[ -z "$opens" ]]; then
+      printf 'database_connections_unknown\n'
+      return 0
+    fi
+    needed=$((needed + opens))
+  done
+  while true; do
+    free="$(sync_state "$port" '.dependencies.database.free_connections' || true)"
+    if [[ ! "$free" =~ ^-?[0-9]+$ ]]; then
+      printf 'database_connections_unknown\n'
+      return 0
+    fi
+    ((free < needed + STAND_IN_MIN_FREE_CONNECTIONS)) || return 0
+    ((SECONDS - started < stand_in_room_limit)) || break
+    sleep 1
+  done
+  printf 'database_connections_free_%s_needed_%s\n' "$free" "$needed"
 }
 
 # The rendered API unit under the stand-in's name, port and environment file. Its container keeps the network alias and the
@@ -2264,16 +2346,9 @@ people_are_served() {
   local unit
   wait_until_ready "$(serving_sync)" 15 || return 1
   for unit in chalk-api-standin chalk-api; do
-    if second_copy_running "$unit"; then
-      wait_until_ready "$unit" 15
-      return
-    fi
+    ! wait_until_ready "$unit" 15 || return 0
   done
   return 1
-}
-
-second_copy_running() {
-  run_user_systemctl is-active --quiet "${1}.service"
 }
 
 second_copy_ready() {
@@ -2291,8 +2366,7 @@ wait_until_ready() {
   local unit="$1" limit="$2" started="$SECONDS"
   while true; do
     if second_copy_ready "$unit"; then return 0; fi
-    # A unit that systemd still starts is not active, so only one that failed or ended stops the wait.
-    [[ "$(run_user_systemctl show --property ActiveState --value "${unit}.service" 2>/dev/null)" != @(failed|inactive) ]] || return 1
+    unit_up "$unit" || return 1
     ((SECONDS - started < limit)) || return 1
     sleep 0.5
   done
@@ -2309,8 +2383,7 @@ stand_in_out_of_memory() {
 
 remove_second_copy() {
   local unit="$1" failed=false
-  # Also one that systemd still starts, which is not active yet.
-  if [[ "$(run_user_systemctl show --property ActiveState --value "${unit}.service" 2>/dev/null)" == @(active|activating|reloading|deactivating) ]]; then
+  if unit_up "$unit"; then
     stop_runtime_unit "${unit}.service" || failed=true
   fi
   if [[ -e "${runtime_quadlet_dir}/${unit}.container" ]]; then
@@ -2396,7 +2469,7 @@ start_second_copies() {
 prepare_stand_in() {
   local runtime_source="$1" new_release="$2" refusal gave_up=not_ready
   stand_in=used
-  if second_copy_running chalk-api-standin && wait_until_ready chalk-api-standin 15; then
+  if unit_up chalk-api-standin && wait_until_ready chalk-api-standin 15; then
     api_stand_in=true
     remove_second_copy "$(free_sync)" || fail "an earlier Sync could not be removed"
   else
@@ -2432,7 +2505,7 @@ prepare_stand_in() {
 open_sockets() {
   local port total=0 count
   for port in 14100 14101; do
-    count="$(run_user_command curl --silent --max-time 3 "http://127.0.0.1:${port}/readyz" 2>/dev/null | jq -r '.open_sockets // 0' 2>/dev/null)" || continue
+    count="$(sync_state "$port" '.open_sockets // 0')" || continue
     [[ ! "$count" =~ ^[0-9]+$ ]] || total=$((total + count))
   done
   printf '%s\n' "$total"
@@ -2458,7 +2531,7 @@ hand_over_sync() {
   started="$SECONDS"
   while ((SECONDS - started < stand_in_back_limit)); do
     now="$(open_sockets)"
-    if ((now >= before)) || ! second_copy_running "$next_sync"; then break; fi
+    if ((now >= before)) || ! unit_up "$next_sync"; then break; fi
     sleep 0.2
   done
   printf 'INFO Sync handed over from=%s to=%s sockets_before=%s sockets_after=%s took_ms=%s\n' "$serving" "$next_sync" "$before" "$now" "$(($(now_ms) - started_ms))" >&2
@@ -2763,10 +2836,10 @@ deploy() {
     emit_result failed failed false "${candidate_failure}; ${rollback_failure}; the running release was not stopped"
     exit 1
   fi
-  if ! fence_runtime; then
-    rollback_failure="${rollback_failure}; runtime fencing reported errors"
+  if ! fence_unless_serving; then
+    rollback_failure="${rollback_failure}; runtime cleanup reported errors"
   fi
-  emit_result failed failed false "${candidate_failure}; ${rollback_failure}; candidate fenced"
+  emit_result failed failed false "${candidate_failure}; ${rollback_failure}; ${runtime_left}"
   exit 1
 }
 
@@ -2801,8 +2874,8 @@ restore() {
   restore_status=$?
   set -e
   if ((restore_status != 0)); then
-    fence_runtime || printf 'WARN runtime fencing reported errors\n' >&2
-    fail "active release restore health failed; runtime fenced"
+    fence_unless_serving || printf 'WARN runtime cleanup reported errors\n' >&2
+    fail "active release restore health failed; ${runtime_left}"
   fi
   request_release_id="$(jq -er '.release_id' "$active_pointer")"
   request_id="$(jq -er '.request_id' "$active_pointer")"
