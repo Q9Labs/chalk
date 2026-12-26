@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -100,15 +99,11 @@ func (b *captureBudget) loseToTheAttemptLimit(t *testing.T, codec string) {
 
 func (b *captureBudget) requestRecovery(t *testing.T) error {
 	t.Helper()
-	var tenantID pgtype.UUID
-	if err := b.tx.QueryRow(t.Context(), `select tenant_id from recordings where id=$1`, b.f.recordingID.Bytes()).Scan(&tenantID); err != nil {
-		t.Fatal(err)
-	}
 	requestID, err := utilities.NewID()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b.repository.RequestCompletionRecovery(t.Context(), recordingpipeline.CompletionRecoveryInput{
-		TenantID: utilities.IDFromBytes(tenantID.Bytes), RecordingID: b.f.recordingID, RequestID: requestID, Operator: "test", Reason: "lost to the attempt limit",
+		TenantID: b.tenantID(t), RecordingID: b.f.recordingID, RequestID: requestID, Operator: "test", Reason: "lost to the attempt limit",
 	}, budgetObjects{digest: b.f.digest})
 }
