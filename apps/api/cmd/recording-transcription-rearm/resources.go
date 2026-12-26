@@ -103,6 +103,8 @@ func openRearmDatabase(ctx context.Context, apply bool, url string) (*pgxpool.Po
 	if err != nil {
 		return nil, errors.New("invalid database configuration")
 	}
+	// The API's address leads to a pooler, which can drop the read-only setting or refuse it.
+	poolConfig.ConnConfig = postgres.DirectConnConfig(poolConfig.ConnConfig)
 	if !apply {
 		poolConfig.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	}

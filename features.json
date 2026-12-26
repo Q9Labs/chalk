@@ -341,6 +341,7 @@
         "apps/api/internal/transcriptionpreparation",
         "apps/api/internal/transcripts",
         "apps/transcription-dispatcher",
+        "docs/operators/recording-tools-on-the-server.md",
         "docs/operators/recording-transcription-rearm.md",
         "docs/operators/transcript-redrive.md",
         "infrastructure/transcription-dispatcher",

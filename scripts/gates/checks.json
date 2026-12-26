@@ -1591,6 +1591,17 @@
       "reason": "A contract test of a script the managed deploy runs on a real host; deploy-managed would catch a failure there, so the pull request run is early notice only."
     },
     {
+      "id": "workflow:release-contracts.yml#api-image-tools",
+      "owner": "Release chain",
+      "catches": "An API image without the two recording repair tools, or in which they don't start with the runbook's options.",
+      "runs": ["pull_request"],
+      "blocks": "advisory",
+      "minutes": 4.0,
+      "record": "never-failed",
+      "sample": "New check, no runs yet.",
+      "reason": "An operator needs these tools after a fault, when it is too late to find out that they are missing. The release build repeats the check on each image it pushes."
+    },
+    {
       "id": "workflow:release-contracts.yml#contracts",
       "owner": "Release chain",
       "catches": "Release workflow lint, dispatcher release allowlists, exact-plan driver checks, recorder image contracts or Alchemy stack typechecking breaking.",
