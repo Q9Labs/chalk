@@ -12,6 +12,7 @@ defmodule ChalkSync.Stateholder.WebhookObservationPostgresTest do
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.UUID
+  alias ChalkSync.Webhooks.SQL, as: WebhookSQL
 
   @database_url System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
                   System.get_env("CHALK_DATABASE_URL")
@@ -36,6 +37,40 @@ defmodule ChalkSync.Stateholder.WebhookObservationPostgresTest do
     {:ok, episode: seed.episode}
   end
 
+  # Reading by key prefix went through every event the Tenant had, for each transition of every Episode.
+  test "finds a transition's own event, and the departures only when the Episode ended", %{
+    connection: connection,
+    episode: episode
+  } do
+    [[participant]] =
+      Postgrex.query!(connection, "select id::text from participants where episode_id = $1", [
+        UUID.dump!(episode.episode_id)
+      ]).rows
+
+    ended = "sync_external:#{UUID.generate()}:episode.ended"
+
+    for key <- [
+          ended,
+          "episode_end:#{episode.episode_id}:participant:#{participant}",
+          "episode_end:#{UUID.generate()}:participant:#{participant}",
+          "another_transition"
+        ],
+        do: insert_event(connection, episode, key)
+
+    found = fn ended_episode ->
+      Postgrex.query!(connection, WebhookSQL.production_summary(), [
+        UUID.dump!(episode.tenant_id),
+        ended,
+        ended_episode
+      ]).rows
+      |> Enum.map(&hd/1)
+      |> Enum.sort()
+    end
+
+    assert found.(nil) == ["episode.ended"]
+    assert found.(UUID.dump!(episode.episode_id)) == ["episode.ended", "participant.left"]
+  end
+
   test "a stuck webhook table holds the caller for one read", %{episode: episode} do
     decision = %{result: :applied, event: %{name: "participant_joined"}}
 
@@ -54,5 +89,20 @@ defmodule ChalkSync.Stateholder.WebhookObservationPostgresTest do
 
     assert {held, :ok} = StuckDatabase.held("episodes", observe)
     assert held in 900..1_899
+  end
+
+  defp insert_event(connection, episode, key) do
+    name =
+      if String.starts_with?(key, "episode_end:"), do: "participant.left", else: "episode.ended"
+
+    Postgrex.query!(
+      connection,
+      """
+      insert into webhook_events (id, tenant_id, event_name, api_version, occurred_at, body, body_sha256,
+        semantic_transition_key, resource_type, resource_id, journey_id)
+      values (gen_random_uuid(), $1, $2, 1, now(), '{}', sha256('{}'), $3, 'episode', $4, gen_random_uuid())
+      """,
+      [UUID.dump!(episode.tenant_id), name, key, UUID.dump!(episode.episode_id)]
+    )
   end
 end

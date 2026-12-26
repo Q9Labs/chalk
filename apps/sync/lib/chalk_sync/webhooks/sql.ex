@@ -61,6 +61,10 @@ defmodule ChalkSync.Webhooks.SQL do
     """
   end
 
+  @doc """
+  The events one transition produced. When it ended the Episode in `$3`, also the departure of everyone still in it,
+  by exact key: a key prefix would read every event the Tenant has.
+  """
   def production_summary do
     """
     select
@@ -73,9 +77,13 @@ defmodule ChalkSync.Webhooks.SQL do
     from webhook_events event
     left join webhook_deliveries delivery
       on delivery.tenant_id = event.tenant_id and delivery.event_id = event.id
-    where event.tenant_id = $1 and (
-      event.semantic_transition_key = $2
-      or ($3 != '' and starts_with(event.semantic_transition_key, $3))
+      and delivery.parent_delivery_id is null
+    where event.tenant_id = $1 and event.semantic_transition_key in (
+      select $2::text
+      union all
+      select 'episode_end:' || participant.episode_id || ':participant:' || participant.id
+      from participants participant
+      where participant.tenant_id = $1 and participant.episode_id = $3::uuid
     )
     group by
       event.id,
