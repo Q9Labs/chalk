@@ -18,6 +18,10 @@ defmodule ChalkSync.Obs.EvidenceSink do
 
   @handler "chalk_sync-obs-evidence-sink"
 
+  # A fact is stored in the process that emits it, often a person's socket. DBConnection would run a timed-out insert
+  # up to 3 more times and hold that person for 4 s.
+  @one_try [timeout: 1_000, checkout_retries: 0]
+
   @spec attach() :: :ok
   def attach do
     case :telemetry.attach(
@@ -54,7 +58,7 @@ defmodule ChalkSync.Obs.EvidenceSink do
       connection,
       "insert into telemetry_outbox (tenant_id, payload, witness) values ($1, $2::text::jsonb, $3)",
       [UUID.dump!(tenant), payload, witness],
-      timeout: 1_000
+      @one_try
     )
 
     :ok

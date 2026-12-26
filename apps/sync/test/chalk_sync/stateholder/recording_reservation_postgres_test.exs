@@ -9,6 +9,7 @@ defmodule ChalkSync.Stateholder.RecordingReservationPostgresTest do
 
   alias ChalkSync.Stateholder.Operation
   alias ChalkSync.Stateholder.Postgres
+  alias ChalkSync.Stateholder.Postgres.Recording.Epoch
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.UUID
@@ -129,6 +130,50 @@ defmodule ChalkSync.Stateholder.RecordingReservationPostgresTest do
              Postgres.finalize_operation(ctx.fixture.episode, id, {:confirmed, :recording})
 
     assert reservation_ends_ms(ctx, reservation) == ctx.now_ms + @hour_ms + 1_800_000
+  end
+
+  # The last attempt can end at the limit without media. The API then settles the capture on the epoch
+  # that holds the media, which can happen before Sync reads this attempt's report.
+  test "a stop at the time limit counts until a newer attempt has started", ctx do
+    reservation = insert_reservation(ctx, @hour_ms)
+    id = UUID.dump!(reservation)
+
+    %{rows: [[recording_id, deadline_at_ms]]} =
+      Postgrex.query!(
+        ctx.connection,
+        "update recording_reservations set starts_at = starts_at - interval '2 hours', ends_at = ends_at - interval '2 hours' where id = $1 returning recording_id, (extract(epoch from ends_at) * 1000)::bigint",
+        [id]
+      )
+
+    for {pipeline_epoch, expected} <- [{1, :ok}, {2, :ok}, {3, :error}] do
+      Postgrex.query!(
+        ctx.connection,
+        "insert into recording_pipelines (recording_id, tenant_id, reservation_id, capture_epoch, state) values ($1, $2, $3, $4, 'capture_complete') on conflict (recording_id) do update set capture_epoch = excluded.capture_epoch",
+        [recording_id, UUID.dump!(ctx.fixture.episode.tenant_id), id, pipeline_epoch]
+      )
+
+      stopped = %{
+        payload: %{
+          "recordingId" => UUID.load!(recording_id),
+          "deadlineAtMs" => deadline_at_ms,
+          "captureEpoch" => 2
+        }
+      }
+
+      assert {^expected, _result} =
+               Epoch.validate_capture_stopped(
+                 ctx.connection,
+                 ctx.fixture.episode,
+                 stopped,
+                 "recording",
+                 nil,
+                 %{"capture_epoch" => 1}
+               )
+    end
+
+    Postgrex.query!(ctx.connection, "delete from recording_pipelines where reservation_id = $1", [
+      id
+    ])
   end
 
   defp extend(identity, seconds) do

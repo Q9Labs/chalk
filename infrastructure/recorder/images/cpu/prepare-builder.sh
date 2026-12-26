@@ -5,7 +5,7 @@ go_version="1.26.12"
 go_archive_sha256="625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
 node_version="22.23.2"
 node_archive_sha256="d60acfe00a2932254bb0ad20e01b0d74397a0875595de719654b214f4b03f307"
-pnpm_version="12.8.1"
+pnpm_version="12.10.0"
 toolchain_root="/opt/chalk-recorder/toolchains"
 
 [[ "$(id -u)" == "0" ]] || { echo "prepare-builder must run as root" >&2; exit 1; }

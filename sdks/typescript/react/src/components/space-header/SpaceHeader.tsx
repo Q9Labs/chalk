@@ -135,6 +135,7 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
             {content(false)}
           </ChalkPopover>
         )}
+        {props.timeControl}
         {phone ? null : noticeSlot}
         {isRecording ? (
           <span className="chalk-shell-recording">

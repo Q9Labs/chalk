@@ -131,7 +131,7 @@ defmodule ChalkSync.DocumentAnnotation.Repository do
           page
         ]
 
-    case Postgrex.query(connection, SQL.read(), params, Database.projection_read()) do
+    case Database.projection_read(connection, SQL.read(), params) do
       {:ok, %{rows: [row]}} -> decode(row, identity, target)
       {:ok, %{rows: []}} -> {:error, "not_active"}
       {:error, _reason} -> {:retryable, :storage_unavailable}

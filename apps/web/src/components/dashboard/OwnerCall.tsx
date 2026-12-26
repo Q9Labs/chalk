@@ -16,7 +16,8 @@ import { problemReporter } from "../../lib/send-problem-report";
 import { publicAPIBaseURL, webSpaceCredential } from "../../lib/chalk-access";
 import { createLocalSpaceClient } from "../../lib/local-space-client";
 import { ownerAccess } from "./owner-seat";
-const EXTENSION_MINUTES = 30;
+import { useCallExtension } from "../../lib/call-extension";
+import { CallTimeTitle } from "../../lib/call-time-title";
 
 /** The call screen for the call's owner, through the React SDK's own call UI. */
 export function OwnerCall({ spaceId }: { readonly spaceId: string }) {
@@ -127,27 +128,10 @@ function OwnerCallSurface({
 }: Omit<React.ComponentProps<typeof Chalk>, "client" | "space" | "getAccess"> & { readonly client: SpaceClient; readonly owner: ReturnType<typeof ownerAccess>; readonly accountId?: string; readonly baseURL: string; readonly onStartNewCall: () => void }) {
   const access = useSyncExternalStore(owner.subscribe, owner.reportAccess, owner.reportAccess);
   const connection = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot).connection;
-  const [extension, setExtension] = useState<"idle" | "pending" | "failed">("idle");
   const deadline = connection.episode?.deadline;
   const ceiling = owner.deadlineCeiling();
   const atCeiling = !!(deadline && ceiling && Date.parse(deadline) >= Date.parse(ceiling));
-  useEffect(() => {
-    setExtension("idle");
-  }, [deadline]);
-  useEffect(() => {
-    if (extension !== "pending") return;
-    const timer = window.setTimeout(() => setExtension("failed"), 30000);
-    return () => window.clearTimeout(timer);
-  }, [extension]);
-  const extend = async () => {
-    if (extension === "pending" || !deadline || atCeiling) return;
-    setExtension("pending");
-    try {
-      await client.extendEpisode(EXTENSION_MINUTES);
-    } catch {
-      setExtension("failed");
-    }
-  };
+  const extension = useCallExtension(client, deadline, !!ceiling && !atCeiling);
   const tenantId = access?.subject.tenant_id;
   const reportsAvailable = useProblemReports(baseURL, tenantId);
   const reportExpired = useReportCredentialExpired(access ? Date.parse(access.media.expires_at) : undefined);
@@ -180,17 +164,20 @@ function OwnerCallSurface({
       </SiteRoot>
     );
   return (
-    <Chalk
-      screenAnnotation={annotation}
-      {...props}
-      client={client}
-      timeLimit={{
-        message: atCeiling ? "This is the longest this call can run." : extension === "pending" ? "Adding time…" : extension === "failed" ? "Couldn’t add time. Try again." : "Need more time?",
-        action: deadline && ceiling && !atCeiling && extension !== "pending" ? { label: `Add ${EXTENSION_MINUTES} min`, onClick: () => void extend() } : undefined,
-        endAction: { label: "Start a new call", onClick: onStartNewCall },
-      }}
-      onReportProblem={reportsAvailable ? onReportProblem : undefined}
-      reportUnavailableReason={reportExpired ? reportCredentialExpiredReason : undefined}
-    />
+    <>
+      <CallTimeTitle deadline={deadline} />
+      <Chalk
+        screenAnnotation={annotation}
+        {...props}
+        client={client}
+        timeLimit={{
+          message: atCeiling ? "This is the longest this call can run." : extension.message,
+          action: extension.action,
+          endAction: { label: "Start a new call", onClick: onStartNewCall },
+        }}
+        onReportProblem={reportsAvailable ? onReportProblem : undefined}
+        reportUnavailableReason={reportExpired ? reportCredentialExpiredReason : undefined}
+      />
+    </>
   );
 }

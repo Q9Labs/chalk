@@ -27,6 +27,7 @@ boot_id_file="${CHALK_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 runtime_dir_root="${CHALK_RUNTIME_DIR_ROOT:-/run/user}"
 user_manager_attempts="${CHALK_USER_MANAGER_ATTEMPTS:-30}"
 podman_bin="${CHALK_PODMAN_BIN:-podman}"
+gateway_address_timeout="${CHALK_GATEWAY_ADDRESS_TIMEOUT:-10}"
 quadlet_generator_bin="${CHALK_QUADLET_GENERATOR_BIN:-/usr/lib/systemd/system-generators/podman-system-generator}"
 aws_bin="${CHALK_AWS_BIN:-aws}"
 health_script="${CHALK_HEALTH_SCRIPT:-}"
@@ -147,6 +148,7 @@ require_host_commands() {
   require_command install
   require_command sed
   require_command tail
+  require_command timeout
   if [[ "$direct_user_commands" != true ]]; then
     require_command runuser
   fi
@@ -527,17 +529,20 @@ manifest_component_value() {
 }
 
 inject_runtime_identity() {
-  local api_release_id sync_release_id sync_source_revision sync_instance_id
+  local api_release_id api_source_revision sync_release_id sync_source_revision sync_instance_id
+  api_source_revision="$(manifest_component_value api source_revision)" || fail "release manifest API source revision is invalid"
   api_release_id="$(manifest_component_value api release_id)" || fail "release manifest API identity is invalid"
   sync_release_id="$(manifest_component_value sync release_id)" || fail "release manifest Sync identity is invalid"
   sync_source_revision="$(manifest_component_value sync source_revision)" || fail "release manifest Sync source revision is invalid"
   [[ "$api_release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._:@+=-]{0,127}$ ]] || fail "release manifest API identity is unsafe"
+  [[ "$api_source_revision" =~ ^[0-9a-f]{40}$ ]] || fail "release manifest API source revision is unsafe"
   [[ "$sync_release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._:@+=-]{0,127}$ ]] || fail "release manifest Sync identity is unsafe"
   [[ "$sync_source_revision" =~ ^[0-9a-f]{40}$ ]] || fail "release manifest Sync source revision is unsafe"
 
   if [[ -f "${stage_root}/env/api.env" ]]; then
     require_regular_file "${stage_root}/env/api.env"
     set_env_value "${stage_root}/env/api.env" CHALK_API_VERSION "$api_release_id"
+    set_env_value "${stage_root}/env/api.env" CHALK_API_SOURCE_COMMIT "$api_source_revision"
   fi
   if [[ -f "${stage_root}/env/sync.env" ]]; then
     require_regular_file "${stage_root}/env/sync.env"
@@ -1620,7 +1625,30 @@ stop_runtime() {
 }
 
 start_runtime() {
-  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log"
+  run_user_systemctl start chalk-runtime.target >/dev/null 2>"${stage_root}/start-runtime.log" || return
+  keep_gateway_address
+}
+
+# Every container leaves the host through the bridge of the runtime network. The bridge borrows its hardware address
+# from the containers on it, so one that starts or stops can change it. The others keep sending to the old address
+# until they ask again: the API and Sync lose Postgres and the tunnel loses Cloudflare, 5 to 41 s when measured. Setting
+# the address that the bridge has now makes the kernel keep it for as long as the bridge exists. Netavark does this
+# itself from 1.9.0; Ubuntu 24.04 has 1.4.0.
+keep_gateway_address() {
+  local log="${stage_root}/gateway-address.log" bridge
+  if bridge="$(podman_in_time network inspect chalk-runtime --format '{{.NetworkInterface}}' 2>"$log")" &&
+    podman_in_time unshare --rootless-netns bash -c 'set -euo pipefail; address="$(ip -o link show dev "$0" | grep -oP "link/ether \K\S+")"; ip link set dev "$0" address "$address"' "$bridge" 2>>"$log"; then
+    return
+  fi
+  printf 'WARN the runtime network may change its gateway address when a container starts or stops: %s\n' "$(tail -n 1 "$log")" >&2
+}
+
+# The runtime may be down while this runs, so a Podman that hangs must not hold the deploy.
+podman_in_time() {
+  local status=0
+  run_user_command timeout --kill-after=2 "$gateway_address_timeout" "$podman_bin" "$@" || status=$?
+  ((status != 124 && status != 137)) || printf 'podman did not answer within %s s\n' "$gateway_address_timeout" >&2
+  return "$status"
 }
 
 run_migrations() {
@@ -2213,6 +2241,8 @@ deploy() {
     cp "$active_pointer" "$stable_pointer_copy"
     chmod 600 "$stable_pointer_copy"
   fi
+  # A host that already runs a release keeps its address before the first container of this one comes or goes.
+  [[ "$stable_exists" != true ]] || keep_gateway_address
   check_cutover "$rendered_root"
   if sfu_window_controller_enabled; then
     require_regular_file "${rendered_root}/systemd/${SFU_WINDOW_UNIT}"
