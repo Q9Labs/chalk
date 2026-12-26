@@ -10,7 +10,7 @@ import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connecti
 import { chatDigest, chatMessageFor, chatReceiptFor, compareChatSequence, MAX_CHAT_PAGE_SIZE, MAX_LOADED_CHAT_MESSAGES, mergeChatMessage, validateChatMessage, validateChatUpload } from "./chat-controller-helpers";
 import { makeScopedFork, type ScopedFork } from "./scoped-fork";
 import { foreign, failureFromError, normalizeClientError, SpaceClientError, type ClientEffect } from "./errors";
-import type { OfflineActionsHold } from "./offline-actions";
+import { deliver, type OfflineActionsHold } from "./offline-actions";
 import * as apiUrls from "../api-urls";
 import { DEFAULT_API_BASE_URL } from "../urls";
 import { SpaceStore } from "./store";
@@ -83,18 +83,18 @@ class ChatControllerRuntime implements ChatControllerEffects {
     return Effect.try({ try: () => validate(input), catch: normalizeClientError }).pipe(
       Effect.map((attachments) => ({ clientMessageId: this.#connection.createId(), attachments })),
       Effect.flatMap(({ clientMessageId, attachments }) => {
-        const report = reportChatSend(this.#connection, () => this.#ports, { clientMessageId, text: input.text, attachments });
-        const command = this.#connection.runCommand(({ sync }) => foreign(() => (report.attempted(), sync.sendChatMessage({ text: input.text, attachments, clientMessageId }))));
-        const sendNow = () => Effect.sync(() => this.#upsertPending(clientMessageId, input.text, attachments, "sending", null)).pipe(Effect.andThen(command));
-        const held = this.#offline?.hold({ kind: "chat_message", text: input.text, clientMessageId, attachments }, sendNow);
-        if (held) this.#upsertPending(clientMessageId, input.text, attachments, "queued", null);
-        const sent = (held ?? sendNow()).pipe(
+        const message = { text: input.text, attachments, clientMessageId };
+        const report = reportChatSend(this.#connection, () => this.#ports, message);
+        const show = (status: PendingChatSend["status"], error: PendingChatSend["error"] = null) => this.#upsertPending(clientMessageId, input.text, attachments, status, error);
+        const sendNow = () => Effect.sync(() => show("sending")).pipe(Effect.andThen(this.#connection.runCommand(({ sync }) => foreign(() => (report.attempted(), sync.sendChatMessage(message))))));
+        let held = false;
+        const sent = deliver(this.#offline, { kind: "chat_message", ...message }, sendNow, () => ((held = true), show("queued"))).pipe(
           Effect.map(chatMessageFor),
           Effect.tap(() => Effect.sync(() => this.#removePending(clientMessageId))),
           Effect.map((message) => this.#observeMessage(message, false)),
           Effect.catch((cause) => {
             const error = report.failed(cause, normalizeClientError(cause, "chat.payload_invalid"));
-            return Effect.sync(() => (error.code === "offline.discarded" ? this.#removePending(clientMessageId) : this.#upsertPending(clientMessageId, input.text, attachments, "failed", failureFromError(error)))).pipe(Effect.andThen(Effect.fail(error)));
+            return Effect.sync(() => (error.code === "offline.discarded" ? this.#removePending(clientMessageId) : show("failed", failureFromError(error)))).pipe(Effect.andThen(Effect.fail(error)));
           }),
         );
         return report.track(held ? "queued" : "direct", sent);
@@ -109,7 +109,7 @@ class ChatControllerRuntime implements ChatControllerEffects {
     }).pipe(
       Effect.flatMap(() => {
         const sendNow = () => this.#connection.runCommand(({ sync }) => foreign(() => sync.reactToChatMessage(input)));
-        return (this.#offline?.hold({ kind: "chat_reaction", reaction: input }, sendNow) ?? sendNow()).pipe(
+        return deliver(this.#offline, { kind: "chat_reaction", reaction: input }, sendNow).pipe(
           Effect.tap((state) => Effect.sync(() => this.#mergeReactions(state))),
           Effect.mapError(normalizeClientError),
         );

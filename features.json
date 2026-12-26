@@ -1105,6 +1105,7 @@
         "sdks/typescript/client/src/space-client/hand-order.ts",
         "sdks/typescript/client/src/space-client/index.ts",
         "sdks/typescript/client/src/space-client/media-types.ts",
+        "sdks/typescript/client/src/space-client/actions-on-a-lost-socket.test.ts",
         "sdks/typescript/client/src/space-client/offline-actions-storage.ts",
         "sdks/typescript/client/src/space-client/offline-actions.ts",
         "sdks/typescript/client/src/space-client/promise-facade.ts",

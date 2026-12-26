@@ -6,6 +6,7 @@ import { reportChatSend } from "./chat-send-report";
 import { validateChatMessage } from "./chat-controller-helpers";
 import { SpaceClientError } from "./errors";
 import { SpaceStore } from "./store";
+import { V1SyncError } from "../sync/v1-error";
 import type { OfflineActionKind, OfflineActionsPolicy, OfflineSlice } from "./types";
 
 type Waiter = { readonly action: StoredOfflineAction; readonly resume: (effect: Effect.Effect<void, SpaceClientError>) => void };
@@ -22,7 +23,7 @@ type HeldAction = { readonly kind: OfflineActionKind; readonly text?: string; re
 
 /** Internal seam used by the chat and participants controllers. */
 export type OfflineActionsHold = {
-  /** Returns the held version of `run`, or null when the connection is live and nothing is waiting. */
+  /** Returns the held version of `run`, or null when Sync can take it now and nothing is waiting. */
   readonly hold: <A, E>(input: HeldAction, run: () => Effect.Effect<A, E>) => Effect.Effect<A, E | SpaceClientError> | null;
 };
 
@@ -39,6 +40,20 @@ const validStoredAction = (action: StoredOfflineAction, now: number): boolean =>
   action.queuedAt <= now &&
   (action.kind !== "chat_message" || (!!action.clientMessageId && action.text !== null && validateChatMessage({ text: action.text, attachments: action.attachments }) === null));
 
+/**
+ * Runs an action now, or once the connection is back when Sync cannot take it. The socket can also close before Sync has
+ * answered; then the action waits and runs again, so only pass one that Sync recognizes when it comes a second time.
+ */
+export function deliver<A, E>(offline: OfflineActionsHold | undefined, action: HeldAction, run: () => Effect.Effect<A, E>, onHeld?: () => void): Effect.Effect<A, E | SpaceClientError> {
+  const attempt = (): Effect.Effect<A, E | SpaceClientError> => run().pipe(Effect.catch((cause) => (cause instanceof V1SyncError && cause.code === "disconnected_before_delivery" && hold()) || Effect.fail(cause)));
+  const hold = () => {
+    const held = offline?.hold(action, attempt);
+    if (held) onHeld?.();
+    return held;
+  };
+  return hold() ?? attempt();
+}
+
 const discardedError = () => new SpaceClientError({ code: "offline.discarded", recoverable: false, message: "This action was not sent." });
 
 /** Holds actions taken while the connection is reconnecting, then applies the policy once it is live again. */
@@ -52,7 +67,8 @@ export const makeOfflineActions = (input: { readonly connection: ConnectionLifec
 class OfflineActionsRuntime implements OfflineActionsControllerEffects, OfflineActionsHold {
   readonly #connection: ConnectionLifecycleCapability;
   readonly #store: SpaceStore;
-  readonly #unsubscribe: () => void;
+  readonly #unsubscribe: readonly (() => void)[];
+  #ports: ConnectionPorts | null = null;
   #waiters: readonly Waiter[] = [];
   #decisionNeeded = false;
   #policy: OfflineActionsPolicy = "send";
@@ -68,7 +84,7 @@ class OfflineActionsRuntime implements OfflineActionsControllerEffects, OfflineA
     this.#store = store;
     this.#storage = storage;
     this.#storageKey = storageKey;
-    this.#unsubscribe = connection.subscribe(() => this.#connectionChanged());
+    this.#unsubscribe = [connection.subscribePorts((ports) => (this.#ports = ports)), connection.subscribe(() => this.#connectionChanged())];
     this.#connectionChanged();
   }
 
@@ -83,8 +99,9 @@ class OfflineActionsRuntime implements OfflineActionsControllerEffects, OfflineA
     });
 
   hold = <A, E>(input: HeldAction, run: () => Effect.Effect<A, E>): Effect.Effect<A, E | SpaceClientError> | null => {
-    if (this.#connection.getSnapshot().state !== "reconnecting" && !this.#decisionNeeded) return null;
-    const queuedSubject = this.#connection.getSnapshot().subject;
+    const { state, subject: queuedSubject } = this.#connection.getSnapshot();
+    const waits = state === "reconnecting" || (state === "live" && !this.#canSend());
+    if (!waits && !this.#decisionNeeded) return null;
     const action: StoredOfflineAction = Object.freeze({ ...input, id: this.#connection.createId(), text: input.text ?? null, queuedAt: this.#connection.nowUnsafe() });
     return Effect.callback<void, SpaceClientError>((resume) => {
       if (this.#waiters.length === 0) this.#subject = queuedSubject;
@@ -97,24 +114,29 @@ class OfflineActionsRuntime implements OfflineActionsControllerEffects, OfflineA
   };
 
   dispose(): void {
-    this.#unsubscribe();
+    for (const unsubscribe of this.#unsubscribe) unsubscribe();
     // Disposal can be a page teardown. Keep durable actions for the next instance.
     const waiters = this.#waiters;
     this.#waiters = [];
     for (const waiter of waiters) waiter.resume(Effect.fail(discardedError()));
   }
 
+  /** The connection counts as live for a moment after the socket is lost, so its state alone does not say it. */
+  #canSend(): boolean {
+    return this.#connection.getSnapshot().state === "live" && this.#ports?.sync.getSnapshot().connection.phase === "live";
+  }
+
   #connectionChanged(): void {
     const snapshot = this.#connection.getSnapshot();
-    const state = snapshot.state;
+    const live = this.#canSend();
     // A reload while offline can fail before fresh access arrives. Keep the queue for retry.
     const terminal = terminalConnection(snapshot);
-    if (state === "live") this.#restore();
+    if (live) this.#restore();
     if (this.#waiters.length === 0) {
       if (terminal) this.#discardSaved();
       return;
     }
-    if (state === "live") {
+    if (live) {
       if (!this.#validScope()) {
         this.#notice = NOTICE_SCOPE_CHANGED;
         this.#settle("discard");
@@ -132,7 +154,7 @@ class OfflineActionsRuntime implements OfflineActionsControllerEffects, OfflineA
   }
 
   #settle(decision: "send" | "discard"): void {
-    if (decision === "send" && this.#connection.getSnapshot().state !== "live") return;
+    if (decision === "send" && !this.#canSend()) return;
     if (decision === "send" && !this.#validScope()) {
       this.#notice = NOTICE_SCOPE_CHANGED;
       decision = "discard";
