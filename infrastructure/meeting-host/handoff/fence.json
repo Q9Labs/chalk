@@ -3,7 +3,7 @@
     "set -eu",
     "uid=$(id -u chalk)",
     "user() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user \"$@\"; }",
-    "units='chalk-runtime-watchdog.timer chalk-runtime.target chalk-recorder-capture.service chalk-recorder-render.service chalk-recorder-issuer.service chalk-cloudflared.service chalk-sync.service chalk-api.service chalk-redis.service'",
+    "units='chalk-runtime-watchdog.timer chalk-runtime.target chalk-recorder-capture.service chalk-recorder-render.service chalk-recorder-issuer.service chalk-cloudflared.service chalk-sync-b.service chalk-sync.service chalk-api-standin.service chalk-api.service chalk-redis.service'",
     "down() { state=$(\"$@\" 2>/dev/null || true); case \"$state\" in inactive | failed) return 0 ;; *) return 1 ;; esac; }",
     "for unit in chalk-runtime-restore.service chalk-sfu-window-controller.service; do if systemctl cat \"$unit\" >/dev/null 2>&1; then systemctl disable --now \"$unit\"; fi; done",
     "for unit in $units; do user stop \"$unit\" || true; done",
