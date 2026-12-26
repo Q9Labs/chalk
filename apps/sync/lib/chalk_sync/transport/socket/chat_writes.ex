@@ -2,110 +2,138 @@ defmodule ChalkSync.Transport.Socket.ChatWrites do
   @moduledoc """
   Saves the chat messages and chat reactions of one person, one after the other, in the order they were sent.
 
-  Every try runs in a process of its own. A busy database therefore holds up this person's next messages and nothing
-  else: the socket goes on with pings, mute, a raised hand, leaving, and what other people do.
+  They are written by a process of their own. A busy database therefore holds up this person's next messages and nothing
+  else: the socket goes on with pings, mute, a raised hand, and what other people do.
 
   A database that had no time is asked again for five seconds, counted from the moment the frame arrived. So ten
   messages wait side by side, not one after the other. A real refusal is passed on at once.
 
-  The frames wait in the state of the socket and are gone with it. Only a try that is under way ends by itself,
-  because stopping it would close the connection that the whole class shares.
+  The writer outlives the socket until everything it was given is saved, because somebody who sends a message and closes
+  the page has sent it. Leaving and ending the class are for the same reason not ahead of the messages that came before:
+  who left can write no more, so those operations wait in the same line.
   """
 
   alias ChalkSync.Chat
   alias ChalkSync.Database.Patience
   alias ChalkSync.Transport.Socket.Collaboration
+  alias ChalkSync.Transport.Socket.Commands
   alias ChalkSync.Transport.Socket.Lifecycle
 
   # As many requests as an SDK has under way at most.
   @waiting_limit 64
+  @writers __MODULE__.Writers
 
-  # `waiting` starts with the write that is being tried. `status` is :idle, :trying, :turned_away (the try was, and is
-  # about to end) or :pausing.
-  defstruct waiting: [], status: :idle
+  # A Sync that stops lets the messages have the time they were promised.
+  @shutdown_ms 6_000
 
-  def add(name, input, %{chat_writes: %{waiting: waiting, status: status}} = state) do
-    write = %{name: name, input: input, until: Patience.until()}
+  # `waiting` counts what the writer still has to answer.
+  defstruct writer: nil, waiting: 0
 
-    cond do
-      length(waiting) >= @waiting_limit -> refuse([write], :overloaded, state)
-      status == :idle -> {:ok, try_first(state, [write])}
-      true -> {:ok, put(state, waiting: waiting ++ [write])}
-    end
+  def supervisor_child, do: {Task.Supervisor, name: @writers}
+
+  def add(name, input, %{chat_writes: %{waiting: waiting}} = state)
+      when waiting >= @waiting_limit,
+      do: answer(name, Chat.refusal(name, input, :overloaded), state)
+
+  def add(name, input, state) do
+    %{identity: identity, collaboration_version: version, observability: observability} = state
+    options = [version: version, observability: observability]
+    {:ok, hand_over({name, input, identity, options, Patience.until()}, state)}
   end
 
-  @doc "What became of a try. A class that ended, or a socket that is leaving, has no more tries."
-  def event(event, %{phase: phase, chat_writes: %{waiting: [_ | _]}} = state) when phase != :live,
-    do: event(event, put(state, waiting: []))
+  @doc "Runs an operation of this person, after the messages they sent before it."
+  def operation(operation, %{phase: :live, chat_writes: %{waiting: waiting}} = state)
+      when waiting > 0,
+      do: {:ok, hand_over({:operation, operation, state.identity, state.observability}, state)}
 
-  def event({:answer, %{"error_code" => "dependency_unavailable"}}, state) do
-    {over, waiting} = Enum.split_with(state.chat_writes.waiting, &(&1.until <= now()))
-    refuse(over, :dependency_unavailable, put(state, waiting: waiting, status: :turned_away))
+  def operation(operation, state), do: Commands.operation(operation, state)
+
+  def event({:answer, name, frame}, state), do: answer(name, frame, answered(state))
+
+  def event({:operation, operation, decision}, state),
+    do: Commands.decided(operation, decision, answered(state))
+
+  # Nobody knows what became of the messages it had, so the client connects again and asks.
+  def event({:ended, _reason}, state),
+    do: Lifecycle.stop(state, 1012, "service restart", :dependency_unavailable)
+
+  defp answered(state), do: update_in(state.chat_writes.waiting, &(&1 - 1))
+
+  defp hand_over(work, %{chat_writes: %{writer: nil}} = state) do
+    socket = self()
+
+    {:ok, writer} =
+      Task.Supervisor.start_child(@writers, fn -> start_writing(socket) end,
+        shutdown: @shutdown_ms
+      )
+
+    Process.monitor(writer)
+    hand_over(work, put_in(state.chat_writes.writer, writer))
   end
 
-  def event({:answer, frame}, %{chat_writes: %{waiting: [write | waiting]}} = state) do
-    state = observe(put(state, waiting: waiting), write, frame)
+  defp hand_over(work, %{chat_writes: %{writer: writer}} = state) do
+    send(writer, {:write, work})
+    update_in(state.chat_writes.waiting, &(&1 + 1))
+  end
+
+  defp answer(name, frame, state) do
+    operation = if name == :chat_send, do: "chat.send", else: "chat.react"
+    outcome = frame["error_code"] || frame["outcome"]
+    state = Collaboration.observe_collaboration(state, operation, outcome)
     Collaboration.enqueue_collaboration(frame, state)
   end
 
-  def event({:answer, _frame}, state), do: {:ok, state}
-
-  def event({:ended, reason}, state) when reason != :normal,
-    do: Lifecycle.stop(state, 1012, "service restart", :dependency_unavailable)
-
-  def event(_ended_or_again, %{chat_writes: %{waiting: []}} = state),
-    do: {:ok, put(state, status: :idle)}
-
-  def event({:ended, :normal}, %{chat_writes: %{status: :turned_away}} = state) do
-    Process.send_after(self(), {:chat_write, :again}, Patience.pause_ms())
-    {:ok, put(state, status: :pausing)}
+  defp start_writing(socket) do
+    Process.flag(:trap_exit, true)
+    Process.monitor(socket)
+    write_all(socket, :infinity)
   end
 
-  def event(_ended_or_again, state), do: {:ok, try_first(state, state.chat_writes.waiting)}
+  # Once the socket is gone or Sync stops, only what is already there is left to do.
+  defp write_all(socket, wait) do
+    receive do
+      {:write, work} ->
+        write(work, socket)
+        write_all(socket, wait)
 
-  defp try_first(state, [write | _] = waiting) do
-    %{identity: identity, collaboration_version: version, observability: observability} = state
-    socket = self()
+      {:DOWN, _monitor, :process, ^socket, _reason} ->
+        write_all(socket, 0)
 
-    spawn_monitor(fn ->
-      {frame, tell_others} =
-        write(write, identity, version: version, observability: observability)
-
-      send(socket, {:chat_write, {:answer, frame}})
-      tell_others.()
-    end)
-
-    put(state, waiting: waiting, status: :trying)
-  end
-
-  defp write(%{name: :chat_send, input: input}, identity, options),
-    do: Chat.send_chat(identity, input, options)
-
-  defp write(%{name: :chat_reaction_set, input: input}, identity, options),
-    do: Chat.react(identity, input, options)
-
-  defp refuse(writes, reason, state) do
-    writes
-    |> Enum.reduce_while({:ok, state}, fn write, {:ok, state} ->
-      frame = Chat.refusal(write.name, write.input, reason)
-
-      case Collaboration.buffer_collaboration(frame, observe(state, write, frame)) do
-        {:ok, state} -> {:cont, {:ok, state}}
-        stop -> {:halt, stop}
-      end
-    end)
-    |> case do
-      {:ok, state} -> Collaboration.push_collaboration(state)
-      stop -> stop
+      {:EXIT, _supervisor, _reason} ->
+        write_all(socket, 0)
+    after
+      wait -> :ok
     end
   end
 
-  defp observe(state, %{name: name}, frame) do
-    operation = if name == :chat_send, do: "chat.send", else: "chat.react"
-    outcome = frame["error_code"] || frame["outcome"]
-    Collaboration.observe_collaboration(state, operation, outcome)
+  defp write({:operation, operation, identity, observability}, socket) do
+    decision = Commands.decide(operation, identity, observability)
+    send(socket, {:chat_write, {:operation, operation, decision}})
   end
 
-  defp put(state, changes), do: %{state | chat_writes: struct!(state.chat_writes, changes)}
-  defp now, do: System.monotonic_time(:millisecond)
+  defp write({name, input, identity, options, until}, socket) do
+    {frame, tell_others} =
+      with {:error, reason} <- save_until(until, name, identity, input, options),
+           do: {Chat.refusal(name, input, reason), fn -> :ok end}
+
+    send(socket, {:chat_write, {:answer, name, frame}})
+    tell_others.()
+  end
+
+  defp save_until(until, name, identity, input, options) do
+    if until > System.monotonic_time(:millisecond),
+      do: Patience.run(fn -> save(name, identity, input, options) end, until),
+      else: {:error, :dependency_unavailable}
+  end
+
+  defp save(name, identity, input, options) do
+    written =
+      case name do
+        :chat_send -> Chat.send_chat(identity, input, options)
+        :chat_reaction_set -> Chat.react(identity, input, options)
+      end
+
+    with {%{"error_code" => "dependency_unavailable"}, _nothing} <- written,
+         do: {:error, :dependency_unavailable}
+  end
 end

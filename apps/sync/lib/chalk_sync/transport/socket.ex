@@ -259,7 +259,7 @@ defmodule ChalkSync.Transport.SocketV1 do
   defp handle_frame({:request_ack, id}, state), do: Acknowledgements.request_ack(id, state)
 
   defp handle_frame({:command, command}, state), do: Commands.command(command, state)
-  defp handle_frame({:operation, operation}, state), do: Commands.operation(operation, state)
+  defp handle_frame({:operation, operation}, state), do: ChatWrites.operation(operation, state)
 
   defp handle_frame({:live_target, target}, state), do: LiveRequests.live_target(target, state)
 

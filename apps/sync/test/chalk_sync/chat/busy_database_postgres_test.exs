@@ -11,7 +11,7 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.TestWSClient, as: Client
-  alias ChalkSync.Transport.Socket.ChatWrites
+  alias ChalkSync.UUID
 
   defmodule BusyRepository do
     @moduledoc "Gives the answers of a list before its own. `:lost` saves the message first, `:away` stays for good."
@@ -69,7 +69,7 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
       Enum.each(connections, &TestProcess.stop/1)
     end)
 
-    %{sender: hd(fixture.identities), episode: fixture.episode}
+    %{sender: hd(fixture.identities), episode: fixture.episode, connection: connection}
   end
 
   test "the messages of one person stay in the order they were sent", ctx do
@@ -140,16 +140,43 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     assert (now() - asked) in 5_000..7_500
   end
 
-  test "a message is not tried again for somebody who left", ctx do
-    busy([:away])
-    client = ctx |> join() |> say("goodbye")
+  test "messages that wait are saved for somebody who closed the page", ctx do
+    busy([:dependency_unavailable, :dependency_unavailable])
+    client = ctx |> join() |> say("goodbye") |> say("and thanks")
     Process.sleep(200)
     Client.close_tcp(client)
-    Process.sleep(2_500)
-    assert BusyRepository.tries() == 1
+    assert saved(ctx, 2) == ["goodbye", "and thanks"]
   end
 
-  test "a message is not tried again once the class ended", ctx do
+  test "leaving waits for the messages that were sent before", ctx do
+    busy([:dependency_unavailable, :dependency_unavailable])
+
+    client =
+      ctx |> join() |> say("goodbye") |> say("and thanks") |> operation("participant_leave")
+
+    client = Client.send_json(client, %{"type" => "ping"})
+    {_pong, client} = await(client, &(&1["type"] == "pong"))
+
+    assert {%{"outcome" => "accepted"}, client} = result(client, "goodbye")
+    assert {%{"outcome" => "accepted"}, client} = result(client, "and thanks")
+    {_decision, _client} = await(client, &(&1["command_id"] == "chat-writes-operation-1"))
+    assert saved(ctx, 2) == ["goodbye", "and thanks"]
+  end
+
+  test "somebody who leaves and closes the page at once has left, after their message", ctx do
+    busy([:dependency_unavailable])
+    client = ctx |> join() |> say("goodbye") |> operation("participant_leave")
+    Process.sleep(100)
+    Client.close_tcp(client)
+    assert saved(ctx, 1) == ["goodbye"]
+
+    sql =
+      "select count(*) from sync_external_operations where episode_id = $1 and operation_name = 'participant_leave'"
+
+    assert eventually(fn -> rows(ctx, sql) == [[1]] end)
+  end
+
+  test "a message that the end of the class overtook is not saved", ctx do
     busy([:away])
     client = ctx |> join() |> say("one more thing")
     {:ok, operation} = Operation.new("chat_writes_end_0001", :tenant_end_episode, %{})
@@ -162,20 +189,7 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     Coordinator.hint(ctx.episode, revision)
     # The socket closes, because the new one starts from the state of an ended class.
     assert closed(client) == 1012
-    tries = BusyRepository.tries()
-    Process.sleep(2_500)
-    assert BusyRepository.tries() == tries
-  end
-
-  test "a socket that shows the end of the class has no more tries" do
-    write = %{name: :chat_send, input: %{client_message_id: "too-late"}, until: now() + 5_000}
-
-    for status <- [:trying, :turned_away] do
-      state = %{phase: :terminal, chat_writes: %ChatWrites{waiting: [write], status: status}}
-
-      assert {:ok, %{chat_writes: %ChatWrites{waiting: [], status: :idle}}} =
-               ChatWrites.event({:ended, :normal}, state)
-    end
+    assert saved(ctx, 0) == []
   end
 
   defp busy(answers), do: start_supervised!({BusyRepository, answers})
@@ -203,6 +217,28 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     message = %{"type" => "chat_send", "client_message_id" => id(text), "text" => text}
     Client.send_json(client, Map.put(message, "attachment_ids", []))
   end
+
+  defp operation(client, name) do
+    operation = %{
+      "type" => "operation",
+      "command_id" => "chat-writes-operation-1",
+      "name" => name
+    }
+
+    Client.send_json(client, Map.put(operation, "payload", %{}))
+  end
+
+  defp saved(ctx, count) do
+    sql = "select message_text from sync_chat_messages where episode_id = $1 order by sequence"
+    eventually(fn -> length(rows(ctx, sql)) >= count end)
+    List.flatten(rows(ctx, sql))
+  end
+
+  defp rows(ctx, sql),
+    do: Postgrex.query!(ctx.connection, sql, [UUID.dump!(ctx.episode.episode_id)]).rows
+
+  defp eventually(done?),
+    do: Enum.any?(1..40, fn _ -> done?.() or (Process.sleep(100) && false) end)
 
   defp closed(client) do
     case Client.recv(client) do
