@@ -104,7 +104,7 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
     Client.close_tcp(client)
   end
 
-  test "a cards read that finds the database stuck holds the call for one try of a second", %{
+  test "a cards read that finds the database stuck holds the call for one try of two seconds", %{
     first: first
   } do
     state = %{agents: true, identity: first, observability: nil}
@@ -112,7 +112,7 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
     for table <- ["sync_agent_cards", "sync_agent_card_responses", "sync_agent_private_messages"] do
       {held, result} = StuckDatabase.held(table, fn -> SocketAgents.resync(state, :enter) end)
       assert {:ok, %{agents_resync_failures: 1} = failed} = result
-      assert held in 900..1_899, "#{table}: the read held the socket for #{held} ms"
+      assert held in 1_900..3_799, "#{table}: the read held the socket for #{held} ms"
 
       assert_receive {:agents_resync, :enter}, 2_100
       assert {:push, [{:text, snapshot}], _state} = SocketAgents.resync(failed, :enter)

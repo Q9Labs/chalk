@@ -33,7 +33,8 @@ defmodule ChalkSync.ScreenAnnotation.PresenceRelay do
           "select pg_notify($1, payload) from unnest($2::text[]) as pending(payload)",
           [channel, payloads],
           log: nil,
-          timeout: 250
+          # A read that runs out of time closes the connection, which others use too.
+          timeout: 1_000
         )
     end
 

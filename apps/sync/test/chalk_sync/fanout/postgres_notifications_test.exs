@@ -1,6 +1,7 @@
 defmodule ChalkSync.Fanout.PostgresNotificationsTest do
   use ExUnit.Case, async: true
 
+  alias ChalkSync.Database.Listener
   alias ChalkSync.Fanout.PostgresNotifications
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.UUID
@@ -19,11 +20,7 @@ defmodule ChalkSync.Fanout.PostgresNotificationsTest do
         nil
       )
 
-    notification_ref = make_ref()
-
     state = %{
-      notifications: self(),
-      publication_ref: notification_ref,
       received_count: 0,
       malformed_count: 0,
       last_received_at_ms: nil
@@ -33,7 +30,7 @@ defmodule ChalkSync.Fanout.PostgresNotificationsTest do
 
     assert {:noreply, %{received_count: 1}} =
              PostgresNotifications.handle_info(
-               {:notification, self(), notification_ref, "chalk_media_publications", payload},
+               {Listener, "chalk_media_publications", payload},
                state
              )
 
@@ -50,11 +47,7 @@ defmodule ChalkSync.Fanout.PostgresNotificationsTest do
     {:ok, _} =
       Registry.register(ChalkSync.Episodes.Registry, EpisodeKey.authority_key(episode), nil)
 
-    reference = make_ref()
-
     state = %{
-      notifications: self(),
-      publication_ref: reference,
       received_count: 0,
       malformed_count: 0,
       last_received_at_ms: nil
@@ -65,7 +58,7 @@ defmodule ChalkSync.Fanout.PostgresNotificationsTest do
 
       assert {:noreply, %{received_count: 1}} =
                PostgresNotifications.handle_info(
-                 {:notification, self(), reference, "chalk_media_publications", payload},
+                 {Listener, "chalk_media_publications", payload},
                  state
                )
 
@@ -75,7 +68,7 @@ defmodule ChalkSync.Fanout.PostgresNotificationsTest do
     payload = "#{episode.tenant_id}:#{episode.space_id}:#{episode.episode_id}"
 
     PostgresNotifications.handle_info(
-      {:notification, self(), reference, "chalk_media_publications", payload},
+      {Listener, "chalk_media_publications", payload},
       state
     )
 

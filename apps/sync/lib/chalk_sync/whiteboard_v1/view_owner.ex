@@ -3,6 +3,7 @@ defmodule ChalkSync.WhiteboardV1.ViewOwner do
   use GenServer, restart: :temporary
 
   alias ChalkSync.Episodes.Reducer
+  alias ChalkSync.Retry
   alias ChalkSync.UUID
   alias ChalkSync.WhiteboardV1.Authority
 
@@ -16,21 +17,23 @@ defmodule ChalkSync.WhiteboardV1.ViewOwner do
   end
 
   def join(episode, participant_id) do
-    join(episode, participant_id, System.monotonic_time(:millisecond) + @join_retry_ms)
+    until = System.monotonic_time(:millisecond) + @join_retry_ms
+
+    Retry.run(
+      fn -> try_join(episode, participant_id) end,
+      until,
+      5,
+      &(&1 == {:error, :restarting})
+    )
   end
 
-  defp join(episode, participant_id, deadline) do
+  defp try_join(episode, participant_id) do
     with {:ok, owner} <- owner(episode) do
       GenServer.call(owner, {:join, self(), participant_id})
     end
   catch
     :exit, {reason, _call} when reason in [:noproc, :normal, :shutdown, :killed] ->
-      if System.monotonic_time(:millisecond) < deadline do
-        Process.sleep(5)
-        join(episode, participant_id, deadline)
-      else
-        {:error, :restarting}
-      end
+      {:error, :restarting}
   end
 
   def move(owner, frame, input), do: GenServer.call(owner, {:view, self(), frame, input})

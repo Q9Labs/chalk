@@ -3,6 +3,8 @@ defmodule ChalkSync.Transport.Socket.Lifecycle do
   Timers and close steps of a v1 socket.
   """
 
+  require Logger
+
   alias ChalkSync.Observability
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
   alias ChalkSync.Transport.Socket.Frames
@@ -35,6 +37,12 @@ defmodule ChalkSync.Transport.Socket.Lifecycle do
   def stop(state, close_code, message, reason) do
     {:stop, :normal, {close_code, message},
      %{state | terminal: %{close_code: close_code, reason: reason}}}
+  end
+
+  @doc "Ends a connection that has lost its place in the event stream. The client reconnects and asks for the rest."
+  def delivery_failed(state, reason) do
+    Logger.warning("sync v1 delivery recovery required: reason=#{reason}")
+    stop(state, 1012, "delivery recovery required", :delivery_failure)
   end
 
   # The closed span names which bound the queue hit, so a weak link (age_limit) reads apart from a burst (event_limit).

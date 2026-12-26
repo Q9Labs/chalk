@@ -31,17 +31,21 @@ defmodule ChalkSync.AgentCards.SocketCase do
     Application.put_env(:chalk_sync, :stateholder, Postgres)
     Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
 
+    unique = System.unique_integer([:positive])
+    listener_name = String.to_atom("agents_listener_#{unique}")
+    listener = SyncPostgres.start_listener(listener_name)
+
     {:ok, notifications} =
       PostgresNotifications.start_link(
-        url: database_url(),
-        sync_connect: true,
+        listener: listener_name,
         reader: Map.get(context, :notifications_reader, ChalkSync.AgentCards.Repository),
-        name: String.to_atom("agents_notifications_#{System.unique_integer([:positive])}")
+        name: String.to_atom("agents_notifications_#{unique}")
       )
 
     on_exit(fn ->
       for {key, value} <- previous, do: SyncPostgres.restore_env(key, value)
       TestProcess.stop(notifications)
+      TestProcess.stop(listener)
       for pid <- connections, do: TestProcess.stop(pid)
     end)
 

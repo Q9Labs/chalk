@@ -9,7 +9,8 @@ defmodule ChalkSync.Database do
 
   @registry __MODULE__.Registry
   @default_pool_size 8
-  @purposes [:background, :retention, :readiness]
+  @beside_pool 5
+  @purposes [:background, :retention, :notices]
 
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(options) do
@@ -103,23 +104,15 @@ defmodule ChalkSync.Database do
   end
 
   @doc """
-  Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
-  subscription is held and applied on connect (and again after every reconnect), so a database
-  outage at boot never fails the caller.
-  """
-  @spec listen(GenServer.server(), String.t()) :: reference()
-  def listen(notifications, channel) do
-    case Postgrex.Notifications.listen(notifications, channel) do
-      {:ok, reference} -> reference
-      {:eventually, reference} -> reference
-    end
-  end
-
-  @doc """
   A connection for work that belongs to no Episode. Each purpose has its own connection beside the Episode
   shards, so a poll or a long retention sweep never queues ahead of a live call or times out its connection.
+  `:notices` carries what is short and may be lost: cursors for the other Syncs and the readiness questions.
+
+  Production's database has 47 connections for everything, and a deploy runs two Syncs and two APIs side by side. With
+  the presence session and `ChalkSync.Database.Listener` a Sync opens #{@beside_pool} beside its pool. The label in
+  `chalk-sync.container.in` tells the deploy controller so, and `database_outage_boot_test.exs` compares it with a Sync that runs.
   """
-  @spec connection_for(:background | :retention | :readiness) :: GenServer.server()
+  @spec connection_for(:background | :retention | :notices) :: GenServer.server()
   def connection_for(purpose) when purpose in @purposes do
     case Application.get_env(:chalk_sync, :database_connections) do
       nil ->
@@ -130,6 +123,10 @@ defmodule ChalkSync.Database do
         connection(%EpisodeKey{tenant_id: name, space_id: name, episode_id: name})
     end
   end
+
+  @doc "How many connections a Sync opens beside its pool."
+  @spec beside_pool() :: pos_integer()
+  def beside_pool, do: @beside_pool
 
   @doc "The pool connection next to the Episode's own, for a retry after the first one failed."
   @spec alternate_connection(EpisodeKey.t()) :: GenServer.server()
@@ -205,22 +202,24 @@ defmodule ChalkSync.Database do
     pool_size = Keyword.get(options, :pool_size, @default_pool_size)
     {:ok, connection_options} = connection_options(url)
 
-    # Each Episode shard is one connection and an Episode transaction takes several ~15 ms round trips to
-    # PlanetScale, so two or three queued transactions must not count as an overloaded queue and be dropped.
-    postgrex_options =
-      connection_options ++
-        [queue_target: 250, queue_interval: 2_000, backoff_max: 5_000, timeout: 2_000]
+    postgrex_options = connection_options ++ [backoff_max: 5_000, timeout: 2_000]
 
     children =
       [{Registry, keys: :unique, name: @registry}] ++
         Enum.map(Enum.to_list(0..(pool_size - 1)) ++ @purposes, fn key ->
-          Supervisor.child_spec({Postgrex, [name: via(key)] ++ postgrex_options},
-            id: {:postgrex, key}
-          )
+          options = [name: via(key)] ++ queue(key) ++ postgrex_options
+          Supervisor.child_spec({Postgrex, options}, id: {:postgrex, key})
         end)
 
     Supervisor.init(children, strategy: :one_for_one)
   end
+
+  # An Episode has one connection, so all its people queue there. DBConnection turns away who waited twice the target,
+  # once nobody got through faster for an interval. That has to happen before the two seconds a read may take here: a
+  # read that runs out of time in the queue closes the connection for everybody. `ChalkSync.Database.Patience` asks
+  # again for the person who waits.
+  defp queue(shard) when is_integer(shard), do: [queue_target: 500, queue_interval: 500]
+  defp queue(_purpose), do: [queue_target: 250, queue_interval: 2_000]
 
   defp index(episode, pool_size, offset) do
     rem(:erlang.phash2(EpisodeKey.authority_key(episode), pool_size) + offset, pool_size)

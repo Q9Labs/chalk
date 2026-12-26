@@ -3,6 +3,7 @@ defmodule ChalkSync.Presenting.FanoutReconnectTest do
 
   alias ChalkSync.Presenting.Fanout
   alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.SyncPostgres
   alias ChalkSync.UUID
 
   @database_url System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
@@ -21,7 +22,9 @@ defmodule ChalkSync.Presenting.FanoutReconnectTest do
     Fanout.join(key)
     on_exit(fn -> Fanout.leave(key) end)
 
-    start_supervised!({Fanout, url: @database_url, name: :presenting_fanout_reconnect_test})
+    start_supervised!({Fanout, name: :presenting_fanout_reconnect_test})
+    refute_receive :presenting_changed, 100
+    start_supervised!(SyncPostgres.listener(@database_url))
     assert_receive :presenting_changed, 5_000
   end
 end

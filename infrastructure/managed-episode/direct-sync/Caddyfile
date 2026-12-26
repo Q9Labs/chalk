@@ -30,8 +30,12 @@
 	}
 
 	handle /v1/sync {
-		reverse_proxy 127.0.0.1:14100 {
+		# Sync serves on one of these ports, and a deploy moves it to the other.
+		reverse_proxy 127.0.0.1:14100 127.0.0.1:14101 {
 			import direct_ingress
+			lb_policy first
+			lb_try_duration 3s
+			fail_duration 1s
 		}
 	}
 
@@ -46,8 +50,12 @@
 			max_size 1MB
 		}
 		# The API answers CORS itself; this proxy adds no CORS headers and passes preflights through.
-		reverse_proxy 127.0.0.1:18080 {
+		# The second port answers while a deploy restarts the API.
+		reverse_proxy 127.0.0.1:18080 127.0.0.1:18081 {
 			import direct_ingress
+			lb_policy first
+			lb_try_duration 3s
+			fail_duration 1s
 			transport http {
 				dial_timeout 3s
 				response_header_timeout 25s

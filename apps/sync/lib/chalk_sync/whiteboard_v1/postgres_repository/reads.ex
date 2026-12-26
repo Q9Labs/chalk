@@ -23,7 +23,7 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Reads do
     ]
 
     case Postgrex.query(Database.connection(episode), SQL.episode_access(), params,
-           timeout: 1_000
+           timeout: 2_000
          ) do
       {:ok, %Postgrex.Result{rows: []}} ->
         {:error, :not_found}

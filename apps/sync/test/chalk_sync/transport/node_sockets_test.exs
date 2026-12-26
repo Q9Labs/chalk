@@ -36,6 +36,35 @@ defmodule ChalkSync.Transport.NodeSocketsTest do
     assert {:ok, _client} = TestWSClient.connect(port, "/v1/whiteboard")
   end
 
+  test "readiness tells the host, never the public, how many sockets are open", %{
+    port: port
+  } do
+    before = NodeSockets.count()
+    assert {:ok, _open} = TestWSClient.connect(port, "/v1/whiteboard")
+    wait_until(fn -> NodeSockets.count() == before + 1 end)
+    assert %{"open_sockets" => open} = readiness(port)
+    assert open == before + 1
+
+    public = readiness(port, "cf-connecting-ip: 203.0.113.7\r\n")
+    assert %{"status" => _status} = public
+    refute Map.has_key?(public, "open_sockets")
+  end
+
+  defp readiness(port, headers \\ "") do
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+    request = "GET /readyz HTTP/1.1\r\nhost: localhost\r\n#{headers}connection: close\r\n\r\n"
+    :ok = :gen_tcp.send(socket, request)
+    socket |> read_all("") |> String.split("\r\n\r\n", parts: 2) |> List.last() |> JSON.decode!()
+  end
+
+  # The answer can come in more than one piece; the server closes the connection after it.
+  defp read_all(socket, read) do
+    case :gen_tcp.recv(socket, 0, 2_000) do
+      {:ok, more} -> read_all(socket, read <> more)
+      {:error, :closed} -> read
+    end
+  end
+
   test "a socket that passed the router as the node filled closes with 1013" do
     Application.put_env(:chalk_sync, :max_node_sockets, NodeSockets.count())
 

@@ -9,12 +9,12 @@ defmodule ChalkSync.Chat do
   alias ChalkSync.Stateholder.Identity
   @type options :: [repository: module(), fanout: GenServer.server(), observability: term()]
 
-  @spec send_chat(Identity.t(), map()) :: {:ok, map()}
-  def send_chat(%Identity{} = identity, input) do
-    send_chat(identity, input, [])
-  end
+  @typedoc "The answer for the sender, and what tells the others, to be called once the sender has that answer."
+  @type written :: {map(), (-> term())}
 
-  @spec send_chat(Identity.t(), map(), options()) :: {:ok, map()}
+  @spec send_chat(Identity.t(), map(), options()) :: written()
+  def send_chat(identity, input, options \\ [])
+
   def send_chat(
         %Identity{} = identity,
         %{client_message_id: client_message_id, text: text} = input,
@@ -22,77 +22,68 @@ defmodule ChalkSync.Chat do
       )
       when is_binary(client_message_id) and is_binary(text) and is_list(options) do
     repository = Collaborators.repository(options)
-    attachment_ids = Map.get(input, :attachment_ids, [])
+    message = Map.put_new(input, :attachment_ids, [])
 
-    append_result =
-      repository.append(
-        identity,
-        input
-        |> Map.put(:client_message_id, client_message_id)
-        |> Map.put(:text, text)
-        |> Map.put(:attachment_ids, attachment_ids)
-      )
-
-    case append_result do
+    case repository.append(identity, message) do
       {:ok, %{outcome: outcome, message: message}} ->
-        if outcome == :committed do
-          Collaboration.publish_chat_head(Collaborators.fanout(options), identity.episode, %{
-            head_sequence: message.sequence,
-            retained_floor_sequence: retained_floor(repository, identity)
-          })
-        end
+        frame = %{
+          "type" => "chat_send_result",
+          "client_message_id" => client_message_id,
+          "outcome" => "accepted",
+          "message" => Message.wire(message, Keyword.get(options, :version, 2))
+        }
 
-        {:ok,
-         %{
-           "type" => "chat_send_result",
-           "client_message_id" => client_message_id,
-           "outcome" => "accepted",
-           "message" => Message.wire(message, Keyword.get(options, :version, 2))
-         }}
+        {frame, fn -> publish_head(outcome, message, repository, identity, options) end}
 
       {:error, reason} ->
-        {:ok, rejected_chat(client_message_id, reason)}
+        refused(:chat_send, input, reason)
     end
   end
 
-  def send_chat(%Identity{}, input, _options) do
-    client_message_id =
-      if is_map(input) do
-        Map.get(input, :client_message_id, "")
-      else
-        ""
-      end
+  def send_chat(%Identity{}, input, _options), do: refused(:chat_send, input, :invalid_payload)
 
-    {:ok, rejected_chat(client_message_id, :invalid_payload)}
-  end
-
+  @spec react(Identity.t(), map(), options()) :: written()
   def react(%Identity{} = identity, input, options \\ []) do
-    case Collaborators.repository(options).react(identity, input) do
-      {:ok, state} ->
-        Collaboration.publish_chat_reactions(
-          Collaborators.fanout(options),
-          identity.episode,
-          state
-        )
+    repository = Collaborators.repository(options)
 
-        {:ok,
-         %{
-           "type" => "chat_reaction_result",
-           "request_id" => input.request_id,
-           "outcome" => "accepted",
-           "state" => state
-         }}
+    case repository.react(identity, input) do
+      {:ok, state} ->
+        frame = %{
+          "type" => "chat_reaction_result",
+          "request_id" => input.request_id,
+          "outcome" => "accepted",
+          "state" => state
+        }
+
+        fanout = Collaborators.fanout(options)
+        {frame, fn -> Collaboration.publish_chat_reactions(fanout, identity.episode, state) end}
 
       {:error, reason} ->
-        {:ok,
-         %{
-           "type" => "chat_reaction_result",
-           "request_id" => input.request_id,
-           "outcome" => "rejected",
-           "error_code" => Input.error_code(reason)
-         }}
+        refused(:chat_reaction_set, input, reason)
     end
   end
+
+  @spec refusal(:chat_send | :chat_reaction_set, term(), atom()) :: map()
+  def refusal(:chat_send, input, reason) do
+    %{
+      "type" => "chat_send_result",
+      "client_message_id" =>
+        if(is_map(input), do: Map.get(input, :client_message_id, ""), else: ""),
+      "outcome" => "rejected",
+      "error_code" => Input.error_code(reason)
+    }
+  end
+
+  def refusal(:chat_reaction_set, input, reason) do
+    %{
+      "type" => "chat_reaction_result",
+      "request_id" => input.request_id,
+      "outcome" => "rejected",
+      "error_code" => Input.error_code(reason)
+    }
+  end
+
+  defp refused(name, input, reason), do: {refusal(name, input, reason), fn -> :ok end}
 
   @spec mark_chat_read(Identity.t(), map(), options()) :: {:ok, map()}
   def mark_chat_read(identity, input, options \\ [])
@@ -170,14 +161,23 @@ defmodule ChalkSync.Chat do
     end
   end
 
-  defp rejected_chat(client_message_id, reason) do
-    %{
-      "type" => "chat_send_result",
-      "client_message_id" => client_message_id,
-      "outcome" => "rejected",
-      "error_code" => Input.error_code(reason)
-    }
+  defp publish_head(outcome, message, repository, identity, options) do
+    with {:ok, head} <- head_after(outcome, message, repository, identity),
+         do:
+           Collaboration.publish_chat_head(Collaborators.fanout(options), identity.episode, head)
   end
+
+  defp head_after(:committed, message, repository, identity) do
+    {:ok,
+     %{
+       head_sequence: message.sequence,
+       retained_floor_sequence: retained_floor(repository, identity)
+     }}
+  end
+
+  # An earlier try saved this message. If its answer was lost, nobody else has heard of the message yet.
+  defp head_after(:duplicate, _message, repository, identity),
+    do: repository.head(identity.episode)
 
   defp retained_floor(repository, identity) do
     case repository.head(identity.episode) do

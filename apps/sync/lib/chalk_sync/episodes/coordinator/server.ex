@@ -10,7 +10,9 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   alias ChalkSync.Episodes.Coordinator.SocketRecovery.Pop
   alias ChalkSync.Episodes.Coordinator.Subscribers
   alias ChalkSync.Live.Episode, as: LiveEpisode
+  alias ChalkSync.Operations.Handover.Notice
   alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.Transport.CompanionSockets
 
   @repair_interval_ms 5000
   @queue_check_interval_ms 1000
@@ -18,6 +20,7 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
 
   @impl GenServer
   def init(episode) do
+    :ok = Notice.arrived(episode)
     Process.send_after(self(), :repair, @repair_interval_ms)
     Process.send_after(self(), :check_queues, @queue_check_interval_ms)
     Process.send_after(self(), :expire_live_requests, @queue_check_interval_ms)
@@ -194,10 +197,6 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
     {:noreply, LiveFrames.start_live_reconcile(state)}
   end
 
-  def handle_cast(:drain, state) do
-    state |> Outbound.drain_sockets() |> Subscribers.stop_if_empty()
-  end
-
   def handle_cast({:hint, revision}, state) do
     if revision > state.target_revision do
       send(self(), :repair_now)
@@ -207,11 +206,22 @@ defmodule ChalkSync.Episodes.Coordinator.Server do
   end
 
   @impl GenServer
+  def handle_info(:drain, state) do
+    :ok = CompanionSockets.close(state.episode)
+    state |> Outbound.drain_sockets() |> Subscribers.stop_if_empty()
+  end
+
   def handle_info(:repair, state),
     do: state |> Delivery.repair() |> reschedule(:repair, @repair_interval_ms)
 
-  def handle_info(:repair_now, state),
-    do: state |> Delivery.repair() |> Subscribers.stop_if_empty()
+  # One repair answers every request for one that waits by now. Each reads from the database, so they must not pile up.
+  def handle_info(:repair_now, state) do
+    receive do
+      :repair_now -> handle_info(:repair_now, state)
+    after
+      0 -> state |> Delivery.repair() |> Subscribers.stop_if_empty()
+    end
+  end
 
   def handle_info(:check_queues, state),
     do:

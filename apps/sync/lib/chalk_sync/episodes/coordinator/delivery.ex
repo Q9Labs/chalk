@@ -11,20 +11,28 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
   alias ChalkSync.Telemetry
   alias ChalkSync.Transport.OutboundQueue
 
+  @busy_wait_ms 250
+
   def catch_up_live_sockets(state) do
-    {sockets, state} =
-      Enum.reduce(state.sockets, {%{}, state}, fn {socket, subscriber}, {kept, current_state} ->
-        case catch_up_live_socket(current_state, socket, subscriber) do
+    {sockets, state, database} =
+      Enum.reduce(state.sockets, {%{}, state, :ready}, fn {socket, subscriber},
+                                                          {kept, current_state, database} ->
+        case database == :ready && catch_up_live_socket(current_state, socket, subscriber) do
           {:ok, next_subscriber, next_state} ->
-            {Map.put(kept, socket, next_subscriber), next_state}
+            {Map.put(kept, socket, next_subscriber), next_state, :ready}
 
           {:error, reason} ->
             Subscribers.notify_reconnect(socket, reason, subscriber.acknowledged_revision)
             Subscribers.close_subscriber(subscriber)
-            {kept, current_state}
+            {kept, current_state, :ready}
+
+          _busy ->
+            {Map.put(kept, socket, subscriber), current_state, :busy}
         end
       end)
 
+    # One missed read says enough about the database. Everybody stays, and one repair later reads for them all.
+    if database == :busy, do: Process.send_after(self(), :repair_now, @busy_wait_ms)
     %{state | sockets: sockets}
   end
 
@@ -34,6 +42,7 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
 
   defp catch_up_live_socket(state, socket, subscriber) do
     with true <- subscriber.enqueued_revision < state.target_revision,
+         true <- Process.alive?(socket),
          true <- Subscribers.unsent_empty?(subscriber.queue),
          {:ok, [_ | _] = events} <-
            Stateholder.recovery_page(
@@ -49,7 +58,7 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
       false -> {:ok, subscriber, state}
       {:ok, []} -> {:error, :revision_gap}
       {:error, reason} -> {:error, reason}
-      {:retryable, _reason} -> {:error, :dependency_unavailable}
+      {:retryable, _reason} -> :busy
     end
   rescue
     ArgumentError -> {:error, :invalid_event}

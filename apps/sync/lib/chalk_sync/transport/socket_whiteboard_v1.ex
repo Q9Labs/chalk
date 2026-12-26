@@ -77,6 +77,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
        pending_bring: nil,
        pending_views: %{},
        awaiting_snapshot: false,
+       snapshot_until: nil,
        missed_head: nil,
        multipart: nil,
        multipart_timer: nil,
@@ -135,6 +136,10 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
 
   defp handle_message({:DOWN, ref, :process, _pid, _reason}, %{view_owner_ref: ref} = state) do
     Lifecycle.stop(state, 1012, "view owner restarted", :view_owner_restarted)
+  end
+
+  defp handle_message(:server_draining, state) do
+    Lifecycle.stop(state, 1012, "server draining", :server_shutdown)
   end
 
   defp handle_message(:whiteboard_authority_tick, state) do

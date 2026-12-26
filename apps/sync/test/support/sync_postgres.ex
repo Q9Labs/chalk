@@ -2,6 +2,8 @@ defmodule ChalkSync.SyncPostgres do
   @moduledoc false
 
   alias ChalkSync.Database
+  alias ChalkSync.Database.Channels
+  alias ChalkSync.Database.Listener
   alias ChalkSync.Episodes.Reducer
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.Identity
@@ -36,11 +38,29 @@ defmodule ChalkSync.SyncPostgres do
   defdelegate seed_pending_join(connection), to: PendingJoin
   defdelegate seed_pending_join(connection, policy), to: PendingJoin
 
+  @doc "The child that LISTENs for all of Sync."
+  def listener(url \\ database_url!()), do: {Listener, url: url, channels: Channels.all()}
+
+  @doc "A LISTEN connection of the test's own, already listening."
+  def start_listener(name) do
+    {:ok, listener} =
+      Listener.start_link(url: database_url!(), channels: Channels.all(), name: name)
+
+    Task.await(
+      Task.async(fn ->
+        Listener.subscribe([], name)
+        receive do: ({Listener, :ready} -> :ok)
+      end)
+    )
+
+    listener
+  end
+
   def restore_env(key, nil), do: Application.delete_env(:chalk_sync, key)
   def restore_env(key, value), do: Application.put_env(:chalk_sync, key, value)
 
   def selector(connections) do
-    {first, second} = Enum.split(connections, div(length(connections), 2))
+    {first, second} = Enum.split(connections, div(length(connections) + 1, 2))
 
     fn _episode, offset ->
       node_connections =

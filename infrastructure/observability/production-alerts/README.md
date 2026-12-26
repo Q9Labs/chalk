@@ -35,7 +35,7 @@ Install the collector only after the API release that runs the `sfu_retirement_d
 
 Tenant display names and stable IDs are read at run time and exported to the private Axiom dataset; only names appear in alert messages, capped at 80 characters with control and chat formatting characters stripped, and mentions disabled. Names may reveal internal tests but no rule suppresses a Tenant by name. No job IDs, connection strings, error details or customer payloads are exported. API and Sync events have no safe Tenant attribution, so their messages say so rather than guess.
 
-The collector also probes Sync at `http://127.0.0.1:14100/readyz` (override with `CHALK_ALERT_SYNC_READY_URL`): 200 emits zero, anything else one. Redirects are not followed, the HTTP probe is bounded to five seconds and SQL to ten, so readiness is still ingested when SQL fails. Only allowlisted reason codes are exported; no body, endpoint or exception text.
+The collector also probes Sync at `http://127.0.0.1:14100/readyz`, or on port 14101 when nothing listens there, because a deploy moves Sync from one port to the other (override with `CHALK_ALERT_SYNC_READY_URL`): 200 emits zero, anything else one. Redirects are not followed, the HTTP probe is bounded to five seconds and SQL to ten, so readiness is still ingested when SQL fails. Only allowlisted reason codes are exported; no body, endpoint or exception text.
 
 ### Certificate expiry
 

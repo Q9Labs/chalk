@@ -65,6 +65,7 @@ func Load() (Config, error) {
 	cfg.API.Address = envOrDefault(APIAddress, DefaultAPIAddress)
 	cfg.API.CORSAllowedOrigins = envList(APICORSAllowedOrigins)
 	cfg.API.TrustedProxyCIDRs = envList(APITrustedProxyCIDRs)
+	cfg.API.StandIn = envBool(APIStandIn)
 	cfg.ProblemReportsDiscordWebhookURL = strings.TrimSpace(os.Getenv("CHALK_PROBLEM_REPORTS_DISCORD_WEBHOOK_URL"))
 	cfg.RecordingBundleV2Enabled = envBool(RecordingBundleV2Enabled)
 	cfg.Redis.URL = envOrDefault(RedisURL, DefaultRedisURL)

@@ -43,7 +43,7 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                order by p.id
                """,
                Scope.episode(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: rows}} ->
             {:ok,

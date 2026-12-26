@@ -6,7 +6,8 @@
     "systemctl enable chalk-runtime-restore.service",
     "if systemctl cat chalk-sfu-window-controller.service >/dev/null 2>&1; then systemctl enable --now chalk-sfu-window-controller.service; fi",
     "if [ -f \"${CHALK_RUN_ROOT:-/run/chalk}/release/release-manifest.json\" ]; then user start chalk-runtime.target; else systemctl start chalk-runtime-restore.service; fi",
-    "for unit in chalk-api.service chalk-sync.service chalk-cloudflared.service; do user is-active --quiet \"$unit\"; done",
+    "for unit in chalk-api.service chalk-cloudflared.service; do user is-active --quiet \"$unit\"; done",
+    "user is-active --quiet chalk-sync.service || user is-active --quiet chalk-sync-b.service",
     "echo unfenced"
   ]
 }

@@ -12,7 +12,7 @@ defmodule ChalkSync.Operations.Probe.Database do
   @query_timeout_ms 1_000
 
   def database_observations do
-    connection = Database.connection_for(:readiness)
+    connection = Database.connection_for(:notices)
 
     with {:ok,
           %{
@@ -24,7 +24,8 @@ defmodule ChalkSync.Operations.Probe.Database do
                 server_version_num,
                 fsync,
                 full_page_writes,
-                data_checksums
+                data_checksums,
+                free_connections
               ]
             ]
           }} <-
@@ -61,6 +62,8 @@ defmodule ChalkSync.Operations.Probe.Database do
          fsync: fsync,
          full_page_writes: full_page_writes,
          data_checksums: data_checksums,
+         # A deploy asks for this before it starts a second Sync or API beside the running ones.
+         free_connections: free_connections,
          synchronous_standby_names_configured: String.trim(standby_names) != "",
          synchronous_standbys: synchronous_standbys,
          wal_lag_bytes: wal_lag_bytes,
