@@ -117,7 +117,12 @@ export function fitGrid(box: StageBox, ids: readonly string[], options: GridFitO
   // Prefer keeping content on the stage; an explicit tile limit can move it into the content-aware overflow.
   const lastContent = ids.reduce((last, id, index) => (wideIds.includes(id) ? index : last), -1);
   const fewest = Math.min(ids.length, Math.max(wideIds.includes(ids[0] ?? "") ? 2 : 1, lastContent + 2));
-  for (let count = Math.min(ids.length, Math.floor(options.maxPerPage)); count >= 1; count -= 1) {
+  // A row holds c units only if c * minTileWidth + (c - 1) * gap <= width, so c <= (width + gap) / (minTileWidth + gap), and rows are bounded alike by height.
+  // Every tile is at least one unit, so no count above across * down can fit. The tiny addition covers float rounding.
+  const across = Math.floor((box.width + options.gap) / (options.minTileWidth + options.gap) + 1e-6);
+  const down = Math.floor((box.height + options.gap) / (options.minTileHeight + options.gap) + 1e-6);
+  const most = Math.max(across * down || 0, fewest);
+  for (let count = Math.min(ids.length, Math.floor(options.maxPerPage), most); count >= 1; count -= 1) {
     overflowCount = count < ids.length ? ids.length - count + 1 : 0;
     keys = overflowCount ? [...ids.slice(0, count - 1), MORE_TILE_ID] : ids;
     plan = rowPlan(box, keys.map(weight), options);
