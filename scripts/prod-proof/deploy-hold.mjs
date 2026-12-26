@@ -25,6 +25,9 @@ const exists = (path) =>
  * The deploy is outside this proof. It reads DEPLOY_HOLD_STARTED_FILE and DEPLOY_HOLD_DONE_FILE, which the operator creates when the deploy starts and when it ends.
  */
 export async function deployHoldProof(run, receiver) {
+  if (process.env.OLD_JOINS) return (await import("./old-joins.mjs")).oldJoins(run, receiver);
+  if (process.env.OLD_BOARDS) return (await import("./old-boards.mjs")).oldBoards(run, receiver, (await import("./held-classes.mjs")).stroke);
+  if (process.env.CLASSES_OUT) return (await import("./held-classes.mjs")).heldClasses(run, receiver);
   check(startedFile && doneFile, "DEPLOY_HOLD_STARTED_FILE and DEPLOY_HOLD_DONE_FILE are required");
   check(!(await exists(doneFile)), `${doneFile} exists from an earlier run: remove it before the proof starts`);
   const joined = [];
