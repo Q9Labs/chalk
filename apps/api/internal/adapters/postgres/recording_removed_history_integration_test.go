@@ -67,7 +67,7 @@ func classmate(t *testing.T, name string, joined int64) captureplan.ParticipantS
 }
 
 // plan stores what the current attempt sees that long after the Recording began.
-func (call *endedBeforeReady) plan(t *testing.T, revision captureplane.PlanRevision, at time.Duration, who ...captureplan.ParticipantSnapshot) {
+func (call *recordedCall) plan(t *testing.T, revision captureplane.PlanRevision, at time.Duration, who ...captureplan.ParticipantSnapshot) {
 	t.Helper()
 	plan, err := captureplan.NewPlan(captureplan.PlanInput{
 		Authority: captureplan.PlanAuthority{
@@ -90,7 +90,7 @@ func (call *endedBeforeReady) plan(t *testing.T, revision captureplane.PlanRevis
 }
 
 // nextAttempt is a recorder that takes the class over from the one before.
-func (call *endedBeforeReady) nextAttempt(t *testing.T) {
+func (call *recordedCall) nextAttempt(t *testing.T) {
 	t.Helper()
 	execCleanupFixture(t, call.tx, `insert into recording_job_attempt_authorities(job_id,attempt_count,fencing_generation,capture_epoch,claim_request_id,kind,lease_owner,lease_token,lease_expires_at,envelope_bytes,envelope_digest)
 		select job_id,attempt_count+1,fencing_generation+1,capture_epoch+1,$3,kind,lease_owner,lease_token,lease_expires_at,envelope_bytes,envelope_digest
@@ -102,14 +102,14 @@ func (call *endedBeforeReady) nextAttempt(t *testing.T) {
 	execCleanupFixture(t, call.tx, `update recording_pipelines set capture_epoch=$2 where recording_id=$1`, call.RecordingID.Bytes(), call.lease.CaptureEpoch)
 }
 
-func (call *endedBeforeReady) syncCleansUp(t *testing.T) {
+func (call *recordedCall) syncCleansUp(t *testing.T) {
 	t.Helper()
 	digest := sha256.Sum256(nil)
 	execCleanupFixture(t, call.tx, `update sync_episode_control set retention_cleaned_at=now(),retention_checkpoint_revision=0,retention_checkpoint_state_digest=$2,retention_checkpoint_event_count=0 where episode_id=$1`, call.EpisodeID.Bytes(), digest[:])
 }
 
 // attendance is who came and went after the Recording began, as its finish would read it now.
-func (call *endedBeforeReady) attendance(t *testing.T) []string {
+func (call *recordedCall) attendance(t *testing.T) []string {
 	t.Helper()
 	source, err := postgres.NewRecordingPresentationCompletionSourceRepository(sqlc.New(call.tx)).LoadCompletionSource(t.Context(), recordingpresentation.CompletionAuthority{
 		JobID: call.lease.JobID, AttemptCount: call.lease.AttemptCount, FencingGeneration: call.lease.FencingGeneration, CaptureEpoch: call.lease.CaptureEpoch,
