@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
@@ -23,6 +24,7 @@ import (
 
 type episodeLifecycleTransactor interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+	Acquire(context.Context) (*pgxpool.Conn, error)
 }
 
 type EpisodeLifecycleRepository struct {
@@ -152,7 +154,7 @@ func mapLifecycleEpisode(row sqlc.Episode) episodes.Episode {
 
 func (r EpisodeLifecycleRepository) GetEpisode(ctx context.Context, tenantID, spaceID, episodeID utilities.ID) (episodes.Episode, error) {
 	var result episodes.Episode
-	err := r.transaction(ctx, func(queries *sqlc.Queries, _ pgx.Tx) error {
+	err := r.read(ctx, func(ctx context.Context, queries *sqlc.Queries) error {
 		row, err := queries.GetTenantEpisode(ctx, sqlc.GetTenantEpisodeParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ID: uuid(episodeID)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return episodes.ErrEpisodeNotFound
@@ -168,7 +170,7 @@ func (r EpisodeLifecycleRepository) GetEpisode(ctx context.Context, tenantID, sp
 
 func (r EpisodeLifecycleRepository) ListEpisodes(ctx context.Context, tenantID, spaceID utilities.ID, page pagination.PageRequest) (episodes.EpisodeList, error) {
 	var result episodes.EpisodeList
-	err := r.transaction(ctx, func(queries *sqlc.Queries, _ pgx.Tx) error {
+	err := r.read(ctx, func(ctx context.Context, queries *sqlc.Queries) error {
 		params := sqlc.ListTenantEpisodesParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID), PageSize: int32(page.Size())}
 		if cursor := page.Cursor(); cursor != nil {
 			params.CursorSet = true
