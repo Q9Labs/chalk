@@ -74,6 +74,11 @@ export function requireDisplayVideoTrack(stream: MediaStream): MediaStreamTrack 
   return video;
 }
 
+// A 4K or Retina screen is captured at 1440p at most. A share is held to 1.2 Mbps, so more
+// pixels would make each slide change take longer to sharpen and cost the sharer's and every
+// viewer's computer more. The browser scales the capture down in shape and never up.
+const SCREEN_CAPTURE_MAX = { width: { max: 2560 }, height: { max: 1440 } };
+
 /**
  * Browser picker hints, not guarantees about the selected source.
  *
@@ -88,7 +93,7 @@ export function requireDisplayVideoTrack(stream: MediaStream): MediaStreamTrack 
  */
 export function displayMediaConstraints(options: ScreenShareOptions = {}): DisplayMediaStreamOptions & { selfBrowserSurface: "exclude"; surfaceSwitching: "include"; systemAudio: "exclude"; audio: boolean | (MediaTrackConstraints & { suppressLocalAudioPlayback: boolean }) } {
   return {
-    video: { displaySurface: options.surface ?? "browser" },
+    video: { displaySurface: options.surface ?? "browser", ...SCREEN_CAPTURE_MAX },
     audio: options.audio ? { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     systemAudio: "exclude",
     selfBrowserSurface: "exclude",
