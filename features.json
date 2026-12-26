@@ -200,6 +200,8 @@
         "apps/api/internal/adapters/postgres/recording_capture_process_fence_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_capture_process_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_capture_process_kill_linux_test.go",
+        "apps/api/internal/adapters/postgres/recording_attempt_connecting_at_end_integration_test.go",
+        "apps/api/internal/adapters/postgres/recording_job_without_source_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_capture_attempt_budget_fixture_test.go",
         "apps/api/internal/adapters/postgres/recording_capture_attempt_budget_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_completion_recovery_integration_test.go",

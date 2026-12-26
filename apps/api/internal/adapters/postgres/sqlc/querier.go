@@ -394,6 +394,8 @@ type Querier interface {
 	// few: count them once and join.
 	ListRecordingFleetNodeObservations(ctx context.Context, arg ListRecordingFleetNodeObservationsParams) ([]ListRecordingFleetNodeObservationsRow, error)
 	ListRecordingJobsForReconciliation(ctx context.Context, arg ListRecordingJobsForReconciliationParams) ([]RecordingJob, error)
+	// The jobs that ClaimRecordingJob passes over because their capture has no key or no presentation.
+	ListRecordingJobsWithoutSource(ctx context.Context) ([]ListRecordingJobsWithoutSourceRow, error)
 	ListRecordingPresentationAssetsForRender(ctx context.Context, arg ListRecordingPresentationAssetsForRenderParams) ([]ListRecordingPresentationAssetsForRenderRow, error)
 	ListRecordingPresentationReactions(ctx context.Context, arg ListRecordingPresentationReactionsParams) ([]RecordingPresentationReaction, error)
 	// A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON
