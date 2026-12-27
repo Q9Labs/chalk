@@ -18,6 +18,7 @@ defmodule ChalkSync.Stateholder.Postgres do
   alias ChalkSync.Stateholder.LifecycleDecision
   alias ChalkSync.Stateholder.Postgres.CommandDecision
   alias ChalkSync.Stateholder.Postgres.FaultHooks
+  alias ChalkSync.Stateholder.Postgres.HeadCheck
   alias ChalkSync.Stateholder.Postgres.JoinSeats
   alias ChalkSync.Stateholder.Postgres.Lifecycle
   alias ChalkSync.Stateholder.Postgres.Media
@@ -203,7 +204,7 @@ defmodule ChalkSync.Stateholder.Postgres do
   def recover_episode(%EpisodeKey{} = episode, nil), do: recover(episode, nil)
 
   def recover_episode(%EpisodeKey{} = episode, cursor) do
-    case RecoveryReader.unchanged(episode, cursor) do
+    case HeadCheck.unchanged(episode, cursor) do
       {:ok, %Recovery{} = recovery} -> {:ok, recovery}
       :changed -> recover(episode, cursor)
       {:retryable, reason} -> {:retryable, reason}
