@@ -70,6 +70,9 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 	}
 	span.AddEvent("presentation_built")
 	stage = "object_io"
+	if err := freezer.addPresentedFiles(ctx, source, &built); err != nil {
+		return PreparedPresentation{}, err
+	}
 	assets, timelineObject, manifestObject, timelineDigest, err := freezer.prepareObjects(ctx, source, built)
 	if err != nil {
 		return PreparedPresentation{}, err
@@ -98,9 +101,12 @@ func (freezer Freezer) prepareObjects(ctx context.Context, source CompletionSour
 	assets := make([]PreparedAsset, 0, len(built.Assets))
 	for ordinal, material := range built.Assets {
 		var facts ObjectFact
-		if material.Existing != nil {
+		switch {
+		case material.Stored != nil:
+			facts = *material.Stored
+		case material.Existing != nil:
 			facts, err = freezer.copyExistingCanonical(ctx, source, material.Asset.ObjectKey, *material.Existing)
-		} else {
+		default:
 			facts, err = freezer.putCanonical(ctx, source, material.Asset.ObjectKey, material.Asset.ContentType, material.Body)
 		}
 		if err != nil {

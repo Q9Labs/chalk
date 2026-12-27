@@ -78,6 +78,7 @@ type CompletionSource struct {
 	CapturePlans             []CapturePlanFact
 	Reactions                []ReactionFact
 	ScreenAnnotation         []ScreenAnnotationFact
+	PresentedFiles           []PresentedFileFact
 
 	BaselineControlState json.RawMessage
 }

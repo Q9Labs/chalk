@@ -18,6 +18,7 @@ import (
 
 type recordingPresentationCompletionQuerier interface {
 	GetRecordingPresentationCompletionSource(context.Context, sqlc.GetRecordingPresentationCompletionSourceParams) (sqlc.GetRecordingPresentationCompletionSourceRow, error)
+	ListRecordingPresentedFiles(context.Context, sqlc.ListRecordingPresentedFilesParams) ([]sqlc.ListRecordingPresentedFilesRow, error)
 	ListRecordingPresentationWhiteboardTail(context.Context, sqlc.ListRecordingPresentationWhiteboardTailParams) ([]sqlc.ListRecordingPresentationWhiteboardTailRow, error)
 }
 
@@ -61,10 +62,31 @@ func (repository RecordingPresentationCompletionSourceRepository) LoadCompletion
 	if source.WhiteboardTailEvents, err = mapWhiteboardTail(receipts); err != nil {
 		return recordingpresentation.CompletionSource{}, completionSourceError("tail whiteboard events", err)
 	}
+	presented, err := repository.queries.ListRecordingPresentedFiles(ctx, sqlc.ListRecordingPresentedFilesParams{
+		TenantID: row.TenantID, RecordingID: row.RecordingID,
+	})
+	if err != nil {
+		return recordingpresentation.CompletionSource{}, fmt.Errorf("load recording presented files: %w", err)
+	}
+	source.PresentedFiles = mapPresentedFiles(presented)
 	if row.ControlHistoryRemoved {
 		return recordingpresentation.RestoreAttendance(source)
 	}
 	return source, nil
+}
+
+func mapPresentedFiles(rows []sqlc.ListRecordingPresentedFilesRow) []recordingpresentation.PresentedFileFact {
+	facts := make([]recordingpresentation.PresentedFileFact, 0, len(rows))
+	for _, row := range rows {
+		fact := recordingpresentation.PresentedFileFact{
+			AtMS: row.AtMs, Page: row.Page.Int32, StartedAtMS: row.StartedAtMs.Int64, ImageKey: row.ImageKey.String,
+		}
+		if row.DocumentID.Valid {
+			fact.DocumentID = utilities.IDFromBytes(row.DocumentID.Bytes).String()
+		}
+		facts = append(facts, fact)
+	}
+	return facts
 }
 
 func mapRecordingPresentationCompletionSource(row sqlc.GetRecordingPresentationCompletionSourceRow) (recordingpresentation.CompletionSource, error) {

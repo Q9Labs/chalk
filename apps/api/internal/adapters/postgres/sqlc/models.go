@@ -1042,6 +1042,15 @@ type RecordingPresentationSource struct {
 	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
 }
 
+type RecordingPresentedFile struct {
+	RecordingID pgtype.UUID `json:"recording_id"`
+	Revision    int32       `json:"revision"`
+	AtMs        int64       `json:"at_ms"`
+	DocumentID  pgtype.UUID `json:"document_id"`
+	Page        pgtype.Int4 `json:"page"`
+	StartedAtMs pgtype.Int8 `json:"started_at_ms"`
+}
+
 type RecordingRenderCommit struct {
 	RenderJobID           pgtype.UUID        `json:"render_job_id"`
 	TenantID              pgtype.UUID        `json:"tenant_id"`

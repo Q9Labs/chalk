@@ -235,6 +235,16 @@ where sources.tenant_id = sqlc.arg(tenant_id)
   and sources.recording_id = sqlc.arg(recording_id)
   and sources.capture_epoch = sqlc.arg(capture_epoch);
 
+-- name: ListRecordingPresentedFiles :many
+select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, page.image_key
+from recording_presented_files moment
+join recordings recording on recording.id = moment.recording_id and recording.tenant_id = sqlc.arg(tenant_id)
+left join presenting_document_pages page
+  on page.tenant_id = recording.tenant_id and page.space_id = recording.space_id
+ and page.document_id = moment.document_id and page.page = moment.page and page.status = 'ready'
+where moment.recording_id = sqlc.arg(recording_id)
+order by moment.revision;
+
 -- name: ListRecordingPresentationWhiteboardTail :many
 -- A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON
 -- value holding them all took over a hundred and got the connection killed.
