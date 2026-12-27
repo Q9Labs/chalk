@@ -1,148 +1,123 @@
-import { ComputerScreenShareIcon, MicOff01Icon, WavingHand01Icon } from "@hugeicons/core-free-icons";
-import { DANGER, drawContained, drawCovered, drawIcon, ellipsize, hash, HAND, IDENTITY_COLORS, initials, inset, NAME_TAG, roundedPath, SPEAKING, strokeTile, TAG_RADIUS, THEMES, TILE_RADIUS, type IconNode, type PaintKit, type Theme } from "./draw.js";
+import { ComputerScreenShareIcon, WavingHand01Icon } from "@hugeicons/core-free-icons";
 import { paintAnnotation } from "@q9labsai/chalk-screen-annotation";
-import type { Rect, Scene, SceneParticipant, SceneTile } from "./scene.js";
+import { COLORS, drawContained, drawIcon, ellipsize, inset, roundedPath, strokeTile, TILE_RADIUS, type PaintKit } from "./draw.js";
+import { paintFace } from "./paint-face.js";
+import type { Rect, SceneParticipant, SceneTile } from "./scene.js";
 
-type WhiteboardTile = Extract<SceneTile, { kind: "whiteboard" }>;
-type PersonTile = Exclude<SceneTile, { kind: "whiteboard" }>;
+type Tile<Kind extends SceneTile["kind"]> = Extract<SceneTile, { kind: Kind }>;
 
-export async function paintTile(kit: PaintKit, tile: SceneTile, scene: Scene): Promise<void> {
-  const theme = THEMES[scene.colorScheme];
-  if (tile.kind === "whiteboard") await paintWhiteboardTile(kit, tile, scene, theme);
-  else await paintPersonTile(kit, tile, theme);
+export async function paintTile(kit: PaintKit, tile: SceneTile): Promise<void> {
+  if (tile.kind === "whiteboard") await paintWhiteboardTile(kit, tile);
+  else if (tile.kind === "more") paintMoreTile(kit, tile);
+  else if (tile.kind === "screen_share") paintScreenTile(kit, tile);
+  else await paintParticipantTile(kit, tile);
 }
 
-async function paintWhiteboardTile(kit: PaintKit, tile: WhiteboardTile, scene: Scene, theme: Theme): Promise<void> {
-  const { context, px } = kit;
-  const board = await kit.renderWhiteboard(tile.stateAssetId, scene.colorScheme, tile.rect, tile.revision);
+/** Leaves a hole for the video the compositor places underneath, with rounded corners. */
+export function clearVideo({ context }: PaintKit, rect: Rect, radius: number, paintOver?: () => void): void {
   context.save();
-  roundedPath(context, tile.rect, px(TILE_RADIUS));
+  roundedPath(context, rect, radius);
   context.clip();
-  context.fillStyle = scene.colorScheme === "dark" ? "#121212" : "#FFFFFF";
-  context.fillRect(tile.rect.x, tile.rect.y, tile.rect.width, tile.rect.height);
-  drawContained(context, board, inset(tile.rect, px(12)));
+  context.clearRect(rect.x, rect.y, rect.width, rect.height);
+  paintOver?.();
   context.restore();
-  strokeTile(kit, tile.rect, theme.line, px(1));
 }
 
-async function paintPersonTile(kit: PaintKit, tile: PersonTile, theme: Theme): Promise<void> {
-  const { context, px } = kit;
-  const radius = px(TILE_RADIUS);
-  if (tile.video !== undefined) {
-    paintVideoMask(kit, tile);
-  } else if (tile.kind === "screen_share") {
-    paintUnavailableScreen(kit, tile, theme);
-  } else {
-    context.fillStyle = theme.washes[hash(tile.participant.id) % theme.washes.length]!;
-    roundedPath(context, tile.rect, radius);
-    context.fill();
-    await paintAvatar(kit, tile.participant, tile.rect);
-  }
-  paintPersonTileDetails(kit, tile);
+function fillTile(kit: PaintKit, rect: Rect, color: string): void {
+  kit.context.fillStyle = color;
+  roundedPath(kit.context, rect, kit.px(TILE_RADIUS));
+  kit.context.fill();
 }
 
-function paintVideoMask({ context, px }: PaintKit, tile: PersonTile): void {
-  const radius = px(TILE_RADIUS);
-  // The compositor places video underneath; the rounded clear keeps its corners.
-  context.save();
-  roundedPath(context, tile.rect, radius);
-  context.clip();
-  context.clearRect(tile.rect.x, tile.rect.y, tile.rect.width, tile.rect.height);
-  if (tile.kind === "screen_share" && tile.annotation !== undefined) {
-    const { content, marks, atMs } = tile.annotation;
-    paintAnnotation(context, { rect: content, marks, nowMs: atMs });
+async function paintWhiteboardTile(kit: PaintKit, tile: Tile<"whiteboard">): Promise<void> {
+  fillTile(kit, tile.rect, COLORS.raised);
+  drawContained(kit.context, await kit.renderWhiteboard(tile.stateAssetId, tile.rect, tile.revision), inset(tile.rect, kit.px(12)));
+  strokeTile(kit, tile.rect, COLORS.lineStrong, kit.px(1));
+}
+
+function paintScreenTile(kit: PaintKit, tile: Tile<"screen_share">): void {
+  const { annotation } = tile;
+  if (tile.video === undefined) paintUnavailableScreen(kit, tile);
+  else {
+    clearVideo(kit, tile.rect, kit.px(TILE_RADIUS), () => {
+      if (annotation !== undefined) paintAnnotation(kit.context, { rect: annotation.content, marks: annotation.marks, nowMs: annotation.atMs });
+    });
   }
-  context.restore();
+  strokeTile(kit, tile.rect, COLORS.lineStrong, kit.px(1));
 }
 
 // Matches the live ScreenShareView empty state, for gaps in the shared screen.
-function paintUnavailableScreen(kit: PaintKit, tile: Extract<SceneTile, { kind: "screen_share" }>, theme: Theme): void {
+function paintUnavailableScreen(kit: PaintKit, { rect, participant }: Tile<"screen_share">): void {
   const { context, px, font } = kit;
-  const { rect } = tile;
-  context.fillStyle = theme.surface;
-  roundedPath(context, rect, px(TILE_RADIUS));
-  context.fill();
-  strokeTile(kit, rect, theme.line, px(1));
+  fillTile(kit, rect, COLORS.raised);
   const centerX = rect.x + rect.width / 2;
   const centerY = rect.y + rect.height / 2;
   const iconSize = px(20);
-  drawIcon(kit, ComputerScreenShareIcon, centerX - iconSize / 2, centerY - px(40), iconSize, theme.ink2);
+  drawIcon(kit, ComputerScreenShareIcon, centerX - iconSize / 2, centerY - px(40), iconSize, COLORS.mutedText);
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.font = font(600, 14);
-  context.fillStyle = theme.ink;
+  context.fillStyle = COLORS.text;
   context.fillText(ellipsize(context, "Screen share unavailable", rect.width - px(32)), centerX, centerY);
   context.font = font(400, 13);
-  context.fillStyle = theme.ink2;
-  context.fillText(ellipsize(context, `${tile.participant.displayName}’s screen isn’t available at this moment.`, rect.width - px(32)), centerX, centerY + px(22));
+  context.fillStyle = COLORS.mutedText;
+  context.fillText(ellipsize(context, `${participant.displayName}’s screen isn’t available at this moment.`, rect.width - px(32)), centerX, centerY + px(22));
 }
 
-function paintPersonTileDetails(kit: PaintKit, tile: PersonTile): void {
-  if (tile.kind === "screen_share") paintNameTag(kit, tile.rect, `${tile.participant.displayName}’s screen`, ComputerScreenShareIcon, "#FFFFFF");
-  else paintParticipantDetails(kit, tile.rect, tile.participant);
-}
-
-function paintParticipantDetails(kit: PaintKit, rect: Rect, participant: SceneParticipant): void {
-  const tag = participant.microphoneMuted ? { icon: MicOff01Icon, color: DANGER } : { icon: undefined, color: "#FFFFFF" };
-  paintNameTag(kit, rect, participant.displayName, tag.icon, tag.color);
-  if (participant.handRaised) paintHand(kit, rect);
-  if (participant.speaking) strokeTile(kit, rect, SPEAKING, kit.px(2.5));
-}
-
-async function paintAvatar(kit: PaintKit, participant: SceneParticipant, rect: Rect): Promise<void> {
+function paintMoreTile(kit: PaintKit, { rect, count }: Tile<"more">): void {
   const { context, px, font } = kit;
-  const diameter = Math.max(px(28), Math.min(px(120), Math.min(rect.width, rect.height) * 0.38));
-  const centerX = rect.x + rect.width / 2;
-  const centerY = rect.y + rect.height / 2;
-  context.save();
-  context.beginPath();
-  context.arc(centerX, centerY, diameter / 2, 0, Math.PI * 2);
-  if (participant.avatarAssetId !== undefined) {
-    const avatar = await kit.loadAsset(participant.avatarAssetId);
-    context.clip();
-    drawCovered(context, avatar, { x: centerX - diameter / 2, y: centerY - diameter / 2, width: diameter, height: diameter });
-  } else {
-    context.fillStyle = IDENTITY_COLORS[hash(participant.id) % IDENTITY_COLORS.length]!;
-    context.fill();
-    context.fillStyle = "#FFFFFF";
-    context.font = font(600, (diameter / px(1)) * 0.38);
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillText(initials(participant.displayName), centerX, centerY + diameter * 0.02);
-  }
-  context.restore();
+  fillTile(kit, rect, COLORS.raised);
+  strokeTile(kit, rect, COLORS.lineStrong, px(1));
+  context.fillStyle = COLORS.mutedText;
+  context.font = font(500, 12);
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(`+${count} more`, rect.x + rect.width / 2, rect.y + rect.height / 2);
 }
 
-function paintNameTag(kit: PaintKit, rect: Rect, text: string, icon: IconNode | undefined, iconColor: string): void {
+async function paintParticipantTile(kit: PaintKit, { rect, participant, prominent, video }: Tile<"participant">): Promise<void> {
+  const { px } = kit;
+  if (video === undefined) {
+    fillTile(kit, rect, COLORS.raised);
+    const shorter = Math.min(rect.width, rect.height);
+    const size = prominent ? shorter * 0.4 : Math.max(px(40), Math.min(px(132), shorter * 0.58));
+    await paintFace(kit, participant, { x: rect.x + (rect.width - size) / 2, y: rect.y + (rect.height - size) / 2, width: size, height: size });
+  } else clearVideo(kit, rect, px(TILE_RADIUS));
+  strokeTile(kit, rect, COLORS.lineStrong, px(1));
+  if (participant.speaking) paintSpeakingBand(kit, rect);
+  paintNameTag(kit, rect, participant, prominent);
+}
+
+/** The live tile's band: white, with a dark edge inside it so it also shows on a bright picture. */
+function paintSpeakingBand(kit: PaintKit, rect: Rect): void {
+  const { context, px } = kit;
+  strokeTile(kit, rect, COLORS.scrim, px(4));
+  context.globalAlpha = 0.9;
+  strokeTile(kit, rect, COLORS.onOverlay, px(3));
+  context.globalAlpha = 1;
+}
+
+// token-ratchet-ignore: canvas pixels on the 1280-wide picture, where CSS spacing tokens do not exist.
+const TAG = { inset: 8, height: 24, padding: 8, gap: 6, radius: 6, icon: 14, weight: 500, size: 12 } as const;
+// token-ratchet-ignore: canvas pixels on the 1280-wide picture, where CSS spacing tokens do not exist.
+const PROMINENT_TAG = { inset: 16, height: 36, padding: 14, gap: 8, radius: 8, icon: 20, weight: 600, size: 20 } as const;
+
+function paintNameTag(kit: PaintKit, rect: Rect, participant: SceneParticipant, prominent: boolean): void {
   const { context, px, font } = kit;
-  const height = px(24);
-  const padding = px(8);
-  const iconSize = icon === undefined ? 0 : px(14);
-  const iconGap = icon === undefined ? 0 : px(6);
-  context.font = font(500, 12.5);
-  const maxTextWidth = Math.max(px(40), rect.width - px(16) - padding * 2 - iconSize - iconGap);
-  const label = ellipsize(context, text, maxTextWidth);
-  const width = padding * 2 + iconSize + iconGap + context.measureText(label).width;
-  const x = rect.x + px(8);
-  const y = rect.y + rect.height - px(8) - height;
-  context.fillStyle = NAME_TAG;
-  roundedPath(context, { x, y, width, height }, px(TAG_RADIUS));
+  const tag = prominent ? PROMINENT_TAG : TAG;
+  const hand = participant.handRaised ? px(tag.gap + tag.icon) : 0;
+  context.font = font(tag.weight, tag.size);
+  const label = ellipsize(context, participant.displayName, rect.width - px(tag.inset * 2 + tag.padding * 2) - hand);
+  const labelWidth = context.measureText(label).width;
+  const height = px(tag.height);
+  const x = rect.x + px(tag.inset);
+  const y = rect.y + rect.height - px(tag.inset) - height;
+  context.fillStyle = COLORS.overlay;
+  roundedPath(context, { x, y, width: px(tag.padding * 2) + labelWidth + hand, height }, px(tag.radius));
   context.fill();
-  if (icon !== undefined) drawIcon(kit, icon, x + padding, y + (height - iconSize) / 2, iconSize, iconColor);
-  context.fillStyle = "#FFFFFF";
+  context.fillStyle = COLORS.onOverlay;
   context.textAlign = "left";
   context.textBaseline = "middle";
-  context.fillText(label, x + padding + iconSize + iconGap, y + height / 2 + px(0.5));
-}
-
-function paintHand(kit: PaintKit, rect: Rect): void {
-  const { context, px } = kit;
-  const size = px(26);
-  const x = rect.x + px(8);
-  const y = rect.y + px(8);
-  context.fillStyle = HAND;
-  context.beginPath();
-  context.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-  context.fill();
-  drawIcon(kit, WavingHand01Icon, x + px(5), y + px(5), size - px(10), "#0C0E12");
+  context.fillText(label, x + px(tag.padding), y + height / 2 + px(0.5));
+  if (participant.handRaised) drawIcon(kit, WavingHand01Icon, x + px(tag.padding + tag.gap) + labelWidth, y + (height - px(tag.icon)) / 2, px(tag.icon), COLORS.overlayWarning);
 }

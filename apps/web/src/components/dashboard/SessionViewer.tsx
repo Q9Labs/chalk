@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
-import type { RecordingDTO, TranscriptDTO } from "../../lib/dashboard/contracts";
+import type { CueDTO, RecordingDTO, TranscriptDTO } from "../../lib/dashboard/contracts";
 import { act, errorMessage } from "../../lib/dashboard/client";
 import { completedTranscript, VIDEO, videoState } from "../../lib/dashboard/recording";
 import { selection, transcriptView, type Attempt, type TranscriptView } from "../../lib/dashboard/tracking";
@@ -35,6 +35,8 @@ export function SessionViewer({ ids, page, actions, children }: { readonly ids: 
   return <Viewer key={video?.recording.id ?? "none"} ids={ids} item={video} transcribed={transcript} newer={newer?.recording} actions={actions} render={children} />;
 }
 
+const NO_CUES: readonly CueDTO[] = [];
+
 function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly ids: Ids; readonly item: Attempt | undefined; readonly transcribed: Attempt | undefined; readonly newer: RecordingDTO | undefined; readonly actions: Actions; readonly render: (parts: Parts) => ReactNode }) {
   const { onRecording, onTranscript, onRefused } = actions;
   const recording = item?.recording;
@@ -65,7 +67,9 @@ function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly i
       setExporting(false);
     }
   }
-  const media = <RecordingMedia ids={ids} recording={recording} unreadable={unreadable} newer={newer} exporting={exporting} onTime={setTime} seekRef={seek} onPrepare={(target) => void prepareRecording(target)} />;
+  // Another attempt's transcript does not follow this video.
+  const cues = transcript.kind === "ready" && transcribed?.recording.id === recording.id ? transcript.cues : NO_CUES;
+  const media = <RecordingMedia ids={ids} recording={recording} cues={cues} unreadable={unreadable} newer={newer} exporting={exporting} onTime={setTime} seekRef={seek} onPrepare={(target) => void prepareRecording(target)} />;
   async function createTranscript(target: RecordingDTO) {
     const recordingId = target.id;
     try {
@@ -92,6 +96,7 @@ function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly i
 type MediaProps = {
   readonly ids: Ids;
   readonly recording: RecordingDTO;
+  readonly cues: readonly CueDTO[];
   readonly unreadable: string | null;
   readonly newer: RecordingDTO | undefined;
   readonly exporting: boolean;
@@ -134,7 +139,7 @@ function NewerNote({ newer, exporting, onPrepare }: { readonly newer: RecordingD
 const ALERTING = new Set(["capture_failed", "retryable", "export_failed"]);
 
 /** The video, or the reason there is none, with what the viewer can do about it. */
-function RecordingMedia({ ids, recording, unreadable, newer, exporting, onTime, seekRef, onPrepare }: MediaProps) {
+function RecordingMedia({ ids, recording, cues, unreadable, newer, exporting, onTime, seekRef, onPrepare }: MediaProps) {
   const video = videoState(recording);
   const note = VIDEO[video];
   if (unreadable)
@@ -150,7 +155,7 @@ function RecordingMedia({ ids, recording, unreadable, newer, exporting, onTime, 
   if (video === "play")
     return (
       <>
-        <Player ids={ids} recording={recording} onTime={onTime} seekRef={seekRef} />
+        <Player ids={ids} recording={recording} cues={cues} onTime={onTime} seekRef={seekRef} />
         {newer ? <NewerNote newer={newer} exporting={exporting} onPrepare={onPrepare} /> : null}
       </>
     );

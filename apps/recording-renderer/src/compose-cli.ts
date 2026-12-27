@@ -2,12 +2,16 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { annotationGeometryArgs, denseKeyframeArgs, keyframeProbeArgs, muxArgs, needsDenseKeyframes, overlayListFor, segmentArgs, segmentListFor, type ComposeOutput, type PlannedSource } from "./compose/plan.js";
+import { annotationGeometryArgs, audioArgs, muxArgs, overlayListFor, segmentArgs, segmentListFor, type ComposeOutput, type PlannedSource } from "./compose/plan.js";
 import { COMPOSE_RESULT_VERSION } from "./generated/render-contract.js";
 import { paintOverlays } from "./compose/overlay-files.js";
 import { createAnnotationTimeline, type AnnotationGeometry } from "./compose/annotation-timeline.js";
-import { buildSceneSpans, frameCountFor, groupVideoSegments, type VideoSegment } from "./compose/scene.js";
+import { buildSceneSpans, frameCountFor } from "./compose/scene.js";
+import { copySizeFor, denseKeyframeArgs, keyframeProbeArgs, needsDenseKeyframes, type FrameSize } from "./compose/seekable-copy.js";
+import { groupVideoSegments, splitVideoSegments, type VideoSegment } from "./compose/segments.js";
+import { detectSpeech, readVoiceTracks } from "./compose/speech.js";
 import { loadVerifiedRenderInputs, type VerifiedRenderInputs } from "./node/inputs.js";
 import { isMainModule } from "./node/main-module.js";
 import { readComposeRequest, validateResultPath } from "./node/request.js";
@@ -32,6 +36,20 @@ interface ComposeResultV1 {
 
 const running = new Set<ChildProcess>();
 
+/** Long enough that starting FFmpeg is cheap, short enough that every core stays busy until the end. */
+const PIECE_SECONDS = 30;
+
+/** Runs `work` over every item, at most one per core at a time, and keeps the results in order. */
+async function mapPerCore<Item, Result>(items: readonly Item[], output: ComposeOutput, work: (item: Item, index: number) => Promise<Result>): Promise<readonly Result[]> {
+  const results: Result[] = [];
+  const queue = items.entries();
+  const worker = async (): Promise<void> => {
+    for (const [index, item] of queue) results[index] = await work(item, index);
+  };
+  await Promise.all(Array.from({ length: Math.min(items.length, output.threads ?? availableParallelism()) }, worker));
+  return results;
+}
+
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const request = await readComposeRequest(args.requestPath);
@@ -41,17 +59,23 @@ async function main(): Promise<void> {
   const workDirectory = join(inputs.workspaceDirectory, "compose");
   await mkdir(workDirectory, { mode: 0o700 });
   try {
-    const spans = buildSceneSpans(inputs.timeline, inputs.media, output.fps, output);
-    const segments = groupVideoSegments(spans);
+    const speech = detectSpeech(await readVoiceTracks(inputs.media, (sourceId) => inputs.mediaFiles.get(sourceId)!.path));
+    const spans = buildSceneSpans({ timeline: inputs.timeline, media: inputs.media, speech, startedAtMs: request.captureReadyAtMs }, output.fps, output);
     const frameCount = frameCountFor(inputs.timeline.clock.durationMs, output.fps);
-
-    const sources = await seekableSources(args.ffmpegPath, inputs, segments, output, workDirectory);
-    const composedSegments = await annotateSegments(args.ffmpegPath, inputs, segments, sources, output);
-    const segmentPaths = await encodeSegments(args.ffmpegPath, composedSegments, sources, inputs, output, workDirectory);
+    const audioPath = join(workDirectory, "audio.m4a");
+    const drawn = async (): Promise<readonly string[]> => {
+      const videos = await recordedVideos(args.ffmpegPath, inputs, output);
+      const reshaped = new Set(videos.filter((video) => video.copySize === undefined).map((video) => video.source.sourceId));
+      const segments = splitVideoSegments(groupVideoSegments(spans), PIECE_SECONDS * output.fps, reshaped);
+      const sources = await seekableSources(args.ffmpegPath, inputs, videos, segments, output, workDirectory);
+      const composedSegments = await annotateSegments(args.ffmpegPath, inputs, segments, sources, output);
+      return await encodeSegments(args.ffmpegPath, composedSegments, sources, inputs, output, workDirectory);
+    };
+    const [segmentPaths] = await Promise.all([drawn(), runTool(args.ffmpegPath, audioArgs(inputs.mixPath, audioPath, frameCount, output), "ffmpeg audio")]);
 
     const segmentListPath = join(workDirectory, "segments.ffconcat");
     await writeFile(segmentListPath, segmentListFor(segmentPaths), { mode: 0o600 });
-    await runTool(args.ffmpegPath, muxArgs(segmentListPath, inputs.mixPath, args.outputPath, frameCount, output), "ffmpeg mux");
+    await runTool(args.ffmpegPath, muxArgs(segmentListPath, audioPath, args.outputPath, output), "ffmpeg mux");
 
     const result: ComposeResultV1 = {
       schema_version: COMPOSE_RESULT_VERSION,
@@ -102,8 +126,7 @@ async function encodeSegments(ffmpegPath: string, composedSegments: readonly { r
     workDirectory,
     FONTS_DIRECTORY,
   );
-  const segmentPaths: string[] = [];
-  for (const [index, { segment, annotated }] of composedSegments.entries()) {
+  return mapPerCore(composedSegments, output, async ({ segment, annotated }, index) => {
     const listPath = join(workDirectory, `overlays-${index}.ffconcat`);
     const segmentPath = join(workDirectory, `segment-${index}.ts`);
     await writeFile(
@@ -111,63 +134,57 @@ async function encodeSegments(ffmpegPath: string, composedSegments: readonly { r
       overlayListFor(segment, (sceneKey) => overlays.get(sceneKey)!, output.fps, annotated),
       { mode: 0o600 },
     );
-    await runTool(ffmpegPath, segmentArgs(segment, sources, listPath, segmentPath, output), `ffmpeg segment ${index}`);
-    segmentPaths.push(segmentPath);
-  }
+    await runTool(ffmpegPath, segmentArgs(segment, sources, listPath, segmentPath, { ...output, threads: 1 }), `ffmpeg segment ${index}`);
+    return segmentPath;
+  });
+}
 
-  return segmentPaths;
+type RecordedSource = VerifiedRenderInputs["media"]["sources"][number];
+
+interface RecordedVideo {
+  readonly source: RecordedSource;
+  readonly path: string;
+  readonly keyframes: readonly number[];
+  /** The largest size it was recorded at; undefined when its shape changes, as when a phone turns. */
+  readonly copySize: FrameSize | undefined;
+}
+
+async function recordedVideos(ffmpegPath: string, inputs: VerifiedRenderInputs, output: ComposeOutput): Promise<readonly RecordedVideo[]> {
+  const videos = inputs.media.sources.flatMap((source) => {
+    const file = inputs.mediaFiles.get(source.sourceId);
+    return source.kind === "microphone" || file === undefined ? [] : [{ source, path: file.path }];
+  });
+  return await mapPerCore(videos, output, async ({ source, path }) => {
+    const pictures = (await runTool(ffprobePathFor(ffmpegPath), keyframeProbeArgs(path), "ffprobe"))
+      .split("\n")
+      .map((line) => line.split(",").map(Number.parseFloat))
+      .filter(([time]) => Number.isFinite(time));
+    return { source, path, keyframes: pictures.map(([time]) => time!), copySize: copySizeFor(pictures.map(([, width, height]) => ({ width: width!, height: height! }))) };
+  });
 }
 
 /**
  * Video sources as recorded, except tracks whose sparse keyframes would make
  * the segments' seeks decode more than a one-off re-encode costs.
  */
-async function seekableSources(ffmpegPath: string, inputs: VerifiedRenderInputs, segments: readonly VideoSegment[], output: ComposeOutput, workDirectory: string): Promise<ReadonlyMap<string, PlannedSource>> {
-  const sources = new Map<string, PlannedSource>();
-  let denseCount = 0;
-  for (const source of inputs.media.sources) {
-    const file = inputs.mediaFiles.get(source.sourceId);
-    if (source.kind === "microphone" || file === undefined) continue;
-    const starts = segments.filter((segment) => segment.placements.some((placement) => placement.sourceId === source.sourceId)).map((segment) => Math.max(0, segment.startFrame / output.fps - source.startMs / 1_000));
-    const prepared = await prepareSeekableSource(ffmpegPath, inputs.media, source, file.path, starts, output, join(workDirectory, `dense-${denseCount}.mkv`));
-    sources.set(source.sourceId, prepared.source);
-    if (prepared.densified) denseCount++;
-  }
-  return sources;
+async function seekableSources(ffmpegPath: string, inputs: VerifiedRenderInputs, videos: readonly RecordedVideo[], segments: readonly VideoSegment[], output: ComposeOutput, workDirectory: string): Promise<ReadonlyMap<string, PlannedSource>> {
+  const prepared = await mapPerCore(videos, output, async (video, index) => [video.source.sourceId, await prepareSeekableSource(ffmpegPath, inputs.media, video, segments, output, join(workDirectory, `dense-${index}.mkv`))] as const);
+  return new Map(prepared);
 }
 
-async function prepareSeekableSource(
-  ffmpegPath: string,
-  media: VerifiedRenderInputs["media"],
-  source: VerifiedRenderInputs["media"]["sources"][number],
-  path: string,
-  starts: readonly number[],
-  output: ComposeOutput,
-  densePath: string,
-): Promise<{ readonly source: PlannedSource; readonly densified: boolean }> {
-  if (starts.length === 0) return { source: { path, startMs: source.startMs, changingSize: false }, densified: false };
-  const { keyframes, changingSize, keepRecordedFrames } = await probeSourceFrames(ffmpegPath, path);
+async function prepareSeekableSource(ffmpegPath: string, media: VerifiedRenderInputs["media"], { source, path, keyframes, copySize }: RecordedVideo, segments: readonly VideoSegment[], output: ComposeOutput, densePath: string): Promise<PlannedSource> {
+  const { startMs } = source;
+  const uses = segments.flatMap((segment) => segment.placements.filter((placement) => placement.sourceId === source.sourceId).map((placement) => ({ placement, start: Math.max(0, segment.startFrame / output.fps - startMs / 1_000) })));
+  if (uses.length === 0) return { path, startMs, changingSize: false };
+  const starts = uses.map((use) => use.start);
   const frozenSeek = hasFrozenSeek(media, source, starts);
-  const duration = (source.endMs - source.startMs) / 1_000;
-  if (keepRecordedFrames && frozenSeek) return { source: { path, startMs: source.startMs, changingSize, decodeFromStartSeconds: duration }, densified: false };
-  // A fixed-size dense encode would discard changing aspect ratios/detail;
-  // yuv420p x264 also rejects odd dimensions. Compose these frames directly.
-  if (!keepRecordedFrames && (frozenSeek || needsDenseKeyframes(keyframes, starts, duration))) {
-    await runTool(ffmpegPath, denseKeyframeArgs(path, densePath, output, frozenSeek ? duration : undefined), `ffmpeg dense keyframes ${source.sourceId}`);
-    return { source: { path: densePath, startMs: source.startMs, changingSize }, densified: true };
-  }
-  return { source: { path, startMs: source.startMs, changingSize }, densified: false };
-}
-
-async function probeSourceFrames(ffmpegPath: string, path: string) {
-  const pictures = (await runTool(ffprobePathFor(ffmpegPath), keyframeProbeArgs(path), "ffprobe"))
-    .split("\n")
-    .map((line) => line.split(","))
-    .filter((fields) => Number.isFinite(Number.parseFloat(fields[0] ?? "")));
-  const keyframes = pictures.map((fields) => Number.parseFloat(fields[0]!));
-  const changingSize = new Set(pictures.map((fields) => fields.slice(1, 3).join("x"))).size > 1;
-  const oddSize = pictures.some((fields) => fields.slice(1, 3).some((dimension) => Number(dimension) % 2 !== 0));
-  return { keyframes, changingSize, keepRecordedFrames: changingSize || oddSize };
+  const duration = (source.endMs - startMs) / 1_000;
+  // One fixed size cannot hold a picture whose shape changes, so those frames are composed directly.
+  if (copySize === undefined) return { path, startMs, changingSize: true, ...(frozenSeek ? { decodeFromStartSeconds: duration } : {}) };
+  if (!frozenSeek && !needsDenseKeyframes(keyframes, starts, duration)) return { path, startMs, changingSize: false };
+  const shown = uses.map((use) => use.placement);
+  await runTool(ffmpegPath, denseKeyframeArgs(path, densePath, { ...output, threads: 1 }, copySize, shown, frozenSeek ? duration : undefined), `ffmpeg dense keyframes ${source.sourceId}`);
+  return { path: densePath, startMs, changingSize: false };
 }
 
 function hasFrozenSeek(media: VerifiedRenderInputs["media"], source: VerifiedRenderInputs["media"]["sources"][number], starts: readonly number[]): boolean {

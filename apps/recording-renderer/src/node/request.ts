@@ -22,11 +22,13 @@ export interface ComposeRequestV1 {
   readonly height: number;
   readonly fps: number;
   readonly durationMs: number;
+  /** When the Recording began, in Unix milliseconds. */
+  readonly captureReadyAtMs: number;
 }
 
 function parseComposeRequestV1(value: unknown): ComposeRequestV1 {
   const request = objectValue(value, "compose request request");
-  exactKeys(request, ["schema_version", "recording_id", "episode_id", "workspace_directory", "presentation_path", "presentation_sha256", "asset_directory", "decoded_media_path", "decoded_media_sha256", "width", "height", "fps", "duration_ms"], "compose request request");
+  exactKeys(request, ["schema_version", "recording_id", "episode_id", "workspace_directory", "presentation_path", "presentation_sha256", "asset_directory", "decoded_media_path", "decoded_media_sha256", "width", "height", "fps", "duration_ms", "capture_ready_at_ms"], "compose request request");
   literalField(request, "schema_version", COMPOSE_REQUEST_VERSION, "compose request schema_version is invalid");
   const workspaceDirectory = absolutePathField(request, "workspace_directory");
   const presentationPath = absolutePathField(request, "presentation_path");
@@ -51,6 +53,7 @@ function parseComposeRequestV1(value: unknown): ComposeRequestV1 {
     height,
     fps,
     durationMs,
+    captureReadyAtMs: requestIntegerField(request, "capture_ready_at_ms", 1, Number.MAX_SAFE_INTEGER),
   };
 }
 
