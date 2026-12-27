@@ -201,15 +201,15 @@ defmodule ChalkSync.Stateholder.Postgres do
   # A Coordinator asks this every few seconds and after every reconnect, and the answer is nearly always that nothing
   # changed. One question settles that, without loading and checking the whole folded state.
   @impl ChalkSync.Stateholder
-  def recover_episode(%EpisodeKey{} = episode, nil), do: recover(episode, nil)
-
-  def recover_episode(%EpisodeKey{} = episode, cursor) do
+  def recover_episode(%EpisodeKey{} = episode, %{state_schema_version: _version} = cursor) do
     case HeadCheck.unchanged(episode, cursor) do
       {:ok, %Recovery{} = recovery} -> {:ok, recovery}
       :changed -> recover(episode, cursor)
       {:retryable, reason} -> {:retryable, reason}
     end
   end
+
+  def recover_episode(%EpisodeKey{} = episode, cursor), do: recover(episode, cursor)
 
   @impl ChalkSync.Stateholder
   def recovery_page(%EpisodeKey{} = episode, after_revision, through_revision),
