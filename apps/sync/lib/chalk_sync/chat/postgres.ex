@@ -102,7 +102,6 @@ defmodule ChalkSync.Chat.Repository.Postgres do
     )
   end
 
-
   @impl true
   def read_receipts(%EpisodeKey{} = episode) do
     Database.guard(

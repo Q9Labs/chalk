@@ -19,6 +19,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
     connections = SyncPostgres.start_connections(@database_url, 8)
     Enum.each(connections, &Process.unlink/1)
     Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
+
     fixture =
       SyncPostgres.seed_episode(hd(connections), 2, %{}, %{
         participants: [%{role: "owner"}, %{role: "collaborator"}]

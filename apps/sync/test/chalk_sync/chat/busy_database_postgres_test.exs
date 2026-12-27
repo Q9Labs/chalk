@@ -61,7 +61,11 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     Application.put_env(:chalk_sync, :stateholder, Postgres)
     Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
     Application.put_env(:chalk_sync, :chat_repository, BusyRepository)
-    fixture = SyncPostgres.seed_episode(connection, 1)
+
+    fixture =
+      SyncPostgres.seed_episode(connection, 2, %{}, %{
+        participants: [%{role: "owner"}, %{role: "collaborator"}]
+      })
 
     on_exit(fn ->
       SyncPostgres.cleanup(connection, fixture.episode)
@@ -69,7 +73,8 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
       Enum.each(connections, &TestProcess.stop/1)
     end)
 
-    %{sender: hd(fixture.identities), episode: fixture.episode, connection: connection}
+    [sender, other] = fixture.identities
+    %{sender: sender, other: other, episode: fixture.episode, connection: connection}
   end
 
   test "the messages of one person stay in the order they were sent", ctx do
@@ -190,6 +195,38 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     # The socket closes, because the new one starts from the state of an ended class.
     assert closed(client) == 1012
     assert saved(ctx, 0) == []
+  end
+
+  test "somebody who was removed hears no more chat, although their page stays open", ctx do
+    busy([])
+    sender = join(ctx)
+    removed = join(%{ctx | sender: ctx.other})
+    sender = say(sender, "with them")
+    {%{"text" => "with them"}, removed} = await(removed, &(&1["type"] == "chat_message"))
+    {%{"outcome" => "accepted"}, sender} = result(sender, "with them")
+
+    target = %{"participantId" => ctx.other.participant_id}
+    {:ok, remove} = Operation.new("chat_writes_remove_001", :remove_participant, target)
+
+    {:ok, %{external_operation_id: id}} = Postgres.begin_operation(ctx.sender, remove)
+    {:ok, %{revision: revision}} = Postgres.finalize_operation(ctx.episode, id, {:confirmed, :provider})
+    Coordinator.hint(ctx.episode, revision)
+    {_left, removed} = await(removed, &(&1["name"] == "participant_left"))
+
+    sender = say(sender, "without them")
+    assert {%{"outcome" => "accepted"}, _sender} = result(sender, "without them")
+    # The answer to this ping comes after everything that was on its way to them.
+    Process.sleep(200)
+    removed = Client.send_json(removed, %{"type" => "ping"})
+    assert chat_until_pong(removed) == []
+  end
+
+  defp chat_until_pong(client) do
+    case Client.recv(client) do
+      {:json, %{"type" => "pong"}, _client} -> []
+      {:json, %{"type" => "chat_" <> _} = frame, client} -> [frame | chat_until_pong(client)]
+      {:json, _frame, client} -> chat_until_pong(client)
+    end
   end
 
   defp busy(answers), do: start_supervised!({BusyRepository, answers})

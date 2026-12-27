@@ -35,6 +35,11 @@ defmodule ChalkSync.Fanout.Collaboration do
     :exit, _reason -> :ok
   end
 
+  @doc "Somebody left or was removed: their socket hears nothing more, even while it stays open."
+  @spec departed(GenServer.server(), EpisodeKey.t(), pid()) :: :ok
+  def departed(server \\ __MODULE__, %EpisodeKey{} = episode, subscriber),
+    do: GenServer.cast(server, {:departed, key(episode), subscriber})
+
   @doc "Tells the people on this node. The database tells the other nodes in the transaction of the message."
   @spec publish_chat_message(GenServer.server(), EpisodeKey.t(), map(), map()) ::
           :ok | {:error, :dependency_unavailable}
@@ -146,6 +151,9 @@ defmodule ChalkSync.Fanout.Collaboration do
   def handle_cast({:external, episode_key, frame}, state),
     do: {:noreply, deliver(state, episode_key, frame)}
 
+  def handle_cast({:departed, episode_key, subscriber}, state),
+    do: {:noreply, remove_subscriber(state, episode_key, subscriber)}
+
   @impl true
   def handle_info({:DOWN, monitor, :process, _pid, _reason}, state) do
     case Map.pop(state.monitors, monitor) do
@@ -223,6 +231,7 @@ defmodule ChalkSync.Fanout.Collaboration do
 
     {monitor, monitors} = pop_monitor(state.monitors, episode_key, subscriber)
     if demonitor? and monitor, do: Process.demonitor(monitor, [:flush])
+
     messages =
       if MapSet.size(subscribers) == 0,
         do: Map.delete(state.messages, episode_key),
