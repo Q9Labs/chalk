@@ -25,7 +25,7 @@ defmodule ChalkSync.Chat do
     message = Map.put_new(input, :attachment_ids, [])
 
     case repository.append(identity, message) do
-      {:ok, %{outcome: outcome, message: message}} ->
+      {:ok, %{message: message} = saved} ->
         frame = %{
           "type" => "chat_send_result",
           "client_message_id" => client_message_id,
@@ -33,7 +33,7 @@ defmodule ChalkSync.Chat do
           "message" => Message.wire(message, Keyword.get(options, :version, 2))
         }
 
-        {frame, fn -> publish_head(outcome, message, repository, identity, options) end}
+        {frame, fn -> tell_others(saved, repository, identity, options) end}
 
       {:error, reason} ->
         refused(:chat_send, input, reason)
@@ -161,28 +161,20 @@ defmodule ChalkSync.Chat do
     end
   end
 
-  defp publish_head(outcome, message, repository, identity, options) do
-    with {:ok, head} <- head_after(outcome, message, repository, identity),
-         do:
-           Collaboration.publish_chat_head(Collaborators.fanout(options), identity.episode, head)
-  end
+  # The database told every other Sync when it saved the message. This tells the people here even when
+  # its notifications do not arrive.
+  defp tell_others(%{message: message, head: head}, _repository, identity, options),
+    do:
+      Collaboration.publish_chat_message(
+        Collaborators.fanout(options),
+        identity.episode,
+        Message.wire(message),
+        head
+      )
 
-  defp head_after(:committed, message, repository, identity) do
-    {:ok,
-     %{
-       head_sequence: message.sequence,
-       retained_floor_sequence: retained_floor(repository, identity)
-     }}
-  end
-
-  # An earlier try saved this message. If its answer was lost, nobody else has heard of the message yet.
-  defp head_after(:duplicate, _message, repository, identity),
-    do: repository.head(identity.episode)
-
-  defp retained_floor(repository, identity) do
-    case repository.head(identity.episode) do
-      {:ok, head} -> head.retained_floor_sequence
-      {:error, _reason} -> "1"
-    end
+  # An earlier try saved this message, so its head has to be read.
+  defp tell_others(saved, repository, identity, options) do
+    with {:ok, head} <- repository.head(identity.episode),
+         do: tell_others(Map.put(saved, :head, head), repository, identity, options)
   end
 end

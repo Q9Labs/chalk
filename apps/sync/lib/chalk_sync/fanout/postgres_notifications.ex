@@ -25,10 +25,7 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
   # Raised by an API migration, so this module is the only Sync reader of the name.
   @publication_channel "chalk_media_publications"
   @handover_channel Handover.Notice.channel()
-  @collaboration_channels [
-    CollaborationNotifications.head_channel(),
-    CollaborationNotifications.transient_channel()
-  ]
+  @collaboration_channels CollaborationNotifications.channels()
 
   def start_link(options \\ []) do
     name = Keyword.get(options, :name, __MODULE__)

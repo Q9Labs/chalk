@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.Socket.Collaboration do
 
   alias ChalkSync.Chat
   alias ChalkSync.Chat.Negotiation
+  alias ChalkSync.Chat.Repository.Message
   alias ChalkSync.Observability
   alias ChalkSync.Stateholder.Identity
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
@@ -108,6 +109,12 @@ defmodule ChalkSync.Transport.Socket.Collaboration do
   def frame(%{"type" => "chat_read_receipt"}, %{collaboration_version: version} = state)
       when version not in [1, 2],
       do: {:ok, state}
+
+  def frame(
+        %{"type" => "chat_message"} = frame,
+        %{phase: :live, collaboration_negotiated: true, collaboration_version: 1} = state
+      ),
+      do: enqueue_collaboration(Message.without_reactions(frame), state)
 
   def frame(frame, %{phase: :live, collaboration_negotiated: true} = state),
     do: enqueue_collaboration(frame, state)
