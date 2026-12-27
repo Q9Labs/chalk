@@ -12,8 +12,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
@@ -42,6 +45,11 @@ type sourceState struct {
 	track        recordingbundle.TrackIdentity
 	spoolPath    string
 	spoolGroups  []spoolRunGroup
+}
+
+type decodedSource struct {
+	source          Source
+	discontinuities []Discontinuity
 }
 
 type observedGap struct {
@@ -120,21 +128,32 @@ func Write(ctx context.Context, request Request) (result Result, resultErr error
 	sort.Slice(stateValues, func(i, j int) bool {
 		return stateValues[i].presentation.SourceID < stateValues[j].presentation.SourceID
 	})
+	decoded := make([]decodedSource, len(stateValues))
+	// Each video is checked by its own single-threaded FFmpeg, so one per core keeps every core busy.
+	group, groupContext := errgroup.WithContext(ctx)
+	group.SetLimit(runtime.NumCPU())
+	for index, state := range stateValues {
+		group.Go(func() error {
+			if err := groupContext.Err(); err != nil {
+				return err
+			}
+			state.spanStartMS, state.spanEndMS = visualSourceSpan(request.Presentation, state.presentation.SourceID)
+			state.visibleSpans = visualSourceSpans(request.Presentation, state.presentation.SourceID)
+			state.observedGaps = gaps
+			state.hasSpan = true
+			source, sourceDiscontinuities, err := decodeSource(groupContext, runner, ffmpegPath, temporaryDirectory, mediaDirectory, state, request.DurationMS, request.VideoPassthrough)
+			decoded[index] = decodedSource{source: source, discontinuities: sourceDiscontinuities}
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return Result{}, err
+	}
 	sources := make([]Source, 0, len(stateValues))
 	degradation := make([]recordingpipeline.VideoDegradation, 0)
 	discontinuities := make([]Discontinuity, 0)
-	for _, state := range stateValues {
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
-		}
-		state.spanStartMS, state.spanEndMS = visualSourceSpan(request.Presentation, state.presentation.SourceID)
-		state.visibleSpans = visualSourceSpans(request.Presentation, state.presentation.SourceID)
-		state.observedGaps = gaps
-		state.hasSpan = true
-		source, sourceDiscontinuities, err := decodeSource(ctx, runner, ffmpegPath, temporaryDirectory, mediaDirectory, state, request.DurationMS, request.VideoPassthrough)
-		if err != nil {
-			return Result{}, err
-		}
+	for index, state := range stateValues {
+		source, sourceDiscontinuities := decoded[index].source, decoded[index].discontinuities
 		if source.SourceID != "" {
 			sources = append(sources, source)
 		}

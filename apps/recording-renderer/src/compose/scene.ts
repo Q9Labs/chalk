@@ -281,3 +281,23 @@ function evenRect(rect: Rect): Rect {
 function even(value: number): number {
   return Math.round(value / 2) * 2;
 }
+
+/**
+ * Cuts long segments into pieces that can be drawn at the same time. A segment
+ * showing one of `slowSources` stays whole, because reaching the start of each
+ * piece would decode that source again from an earlier keyframe.
+ */
+export function splitVideoSegments(segments: readonly VideoSegment[], maxFrames: number, slowSources: ReadonlySet<string>): readonly VideoSegment[] {
+  return segments.flatMap((segment) => {
+    if (segment.placements.some((placement) => slowSources.has(placement.sourceId))) return [segment];
+    const count = Math.ceil((segment.endFrame - segment.startFrame) / maxFrames);
+    return Array.from({ length: count }, (_, index) => {
+      const startFrame = segment.startFrame + index * maxFrames;
+      const endFrame = Math.min(segment.endFrame, startFrame + maxFrames);
+      const spans = segment.spans
+        .filter((span) => span.startFrame < endFrame && span.endFrame > startFrame)
+        .map((span) => ({ ...span, startFrame: Math.max(span.startFrame, startFrame), endFrame: Math.min(span.endFrame, endFrame) }));
+      return { ...segment, startFrame, endFrame, spans };
+    });
+  });
+}

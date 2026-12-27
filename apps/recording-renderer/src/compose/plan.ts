@@ -61,12 +61,12 @@ function seekDecodeSeconds(keyframes: readonly number[], starts: readonly number
 }
 
 /**
- * Re-encoding a track costs about four decodes of it (camera minute: x264
- * ultrafast 3.5 CPU-s against 0.9 CPU-s to decode), so it pays once the
- * segments' seeks would decode more than that.
+ * Re-encoding a track at the size it is shown costs about two decodes of it
+ * (four camera minutes: 10.3 s against 5 s), so it pays once the segments'
+ * seeks would decode more than that.
  */
 export function needsDenseKeyframes(keyframes: readonly number[], starts: readonly number[], durationSeconds: number): boolean {
-  return seekDecodeSeconds(keyframes, starts) > 4 * durationSeconds;
+  return seekDecodeSeconds(keyframes, starts) > 2 * durationSeconds;
 }
 
 /** ffprobe arguments that print one line per keyframe time; only keyframes are decoded. */
@@ -74,11 +74,44 @@ export function keyframeProbeArgs(path: string): readonly string[] {
   return ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries", "frame=pts_time,width,height", "-of", "csv=p=0", path];
 }
 
-/** Re-encodes a track with a keyframe every 30 frames, keeping its timestamps, so each segment seek decodes at most about a second. */
-export function denseKeyframeArgs(inputPath: string, outputPath: string, output: ComposeOutput, frozenDurationSeconds?: number): readonly string[] {
+export interface FrameSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The largest size a track was recorded at, or undefined when its shape changes.
+ * A camera that only steps between sizes keeps its shape; rounding each side to
+ * whole pixels moves it slightly.
+ */
+export function copySizeFor(sizes: readonly FrameSize[]): FrameSize | undefined {
+  const largest = sizes.reduce<FrameSize | undefined>((left, right) => (left === undefined || right.width * right.height > left.width * left.height ? right : left), undefined);
+  if (largest === undefined) return undefined;
+  const sameShape = sizes.every(({ width, height }) => Math.abs((largest.width * height) / largest.height - width) <= 2);
+  return sameShape ? largest : undefined;
+}
+
+/** The recorded size, shrunk to the largest any tile shows it at and never enlarged. */
+function shownSize(recorded: FrameSize, shown: readonly VideoPlacement[]): FrameSize {
+  const scales = shown.map(({ rect, fit }) => {
+    const sides = [rect.width / recorded.width, rect.height / recorded.height];
+    return fit === "cover" ? Math.max(...sides) : Math.min(...sides);
+  });
+  const scale = Math.min(1, Math.max(...scales));
+  const even = (side: number) => 2 * Math.ceil((side * scale) / 2);
+  return { width: even(recorded.width), height: even(recorded.height) };
+}
+
+/**
+ * Re-encodes a track at the size and rate the export shows it, with a keyframe
+ * every 30 frames, so each segment seek decodes at most about two seconds.
+ */
+export function denseKeyframeArgs(inputPath: string, outputPath: string, output: ComposeOutput, recorded: FrameSize, shown: readonly VideoPlacement[], frozenDurationSeconds?: number): readonly string[] {
   // Materialize holds before seeking: a seek inside a sparse damaged span must
   // not jump to a future keyframe, nor lose the last image beyond input EOF.
-  const holds = frozenDurationSeconds === undefined ? [] : ["-vf", `tpad=stop_mode=clone:stop_duration=${seconds(frozenDurationSeconds)},fps=${output.fps}`, "-t", seconds(frozenDurationSeconds)];
+  const size = shownSize(recorded, shown);
+  const hold = frozenDurationSeconds === undefined ? "" : `tpad=stop_mode=clone:stop_duration=${seconds(frozenDurationSeconds)},`;
+  const filter = `${hold}fps=${output.fps},scale=${size.width}:${size.height}`;
   return [
     ...COMMON_ARGS,
     ...inputThreadArgs(output),
@@ -90,13 +123,17 @@ export function denseKeyframeArgs(inputPath: string, outputPath: string, output:
     "0:v:0",
     "-an",
     ...outputThreadArgs(output),
-    ...holds,
+    "-vf",
+    filter,
+    ...(frozenDurationSeconds === undefined ? [] : ["-t", seconds(frozenDurationSeconds)]),
     "-fps_mode",
     frozenDurationSeconds === undefined ? "passthrough" : "cfr",
     "-c:v",
     "libx264",
     "-preset",
     "ultrafast",
+    "-crf",
+    "16",
     "-g",
     "30",
     "-pix_fmt",
@@ -248,8 +285,13 @@ function segmentFilter(
   return chains.join(";");
 }
 
-export function muxArgs(segmentListPath: string, audioPath: string, outputPath: string, frameCount: number, output: ComposeOutput): readonly string[] {
-  const outputSeconds = frameCount / output.fps;
+/** Encodes the mixed audio on its own, so it can run beside the drawing. */
+export function audioArgs(mixPath: string, outputPath: string, frameCount: number, output: ComposeOutput): readonly string[] {
+  const filter = `asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,apad,atrim=end=${seconds(frameCount / output.fps)}`;
+  return [...COMMON_ARGS, "-i", mixPath, "-map", "0:a:0", "-af", filter, "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "128k", "-ar", "48000", "-ac", "2", outputPath];
+}
+
+export function muxArgs(segmentListPath: string, audioPath: string, outputPath: string, output: ComposeOutput): readonly string[] {
   return [
     ...COMMON_ARGS,
     "-f",
@@ -264,8 +306,7 @@ export function muxArgs(segmentListPath: string, audioPath: string, outputPath: 
     "0:v:0",
     "-map",
     "1:a:0",
-    ...outputThreadArgs(output),
-    "-c:v",
+    "-c",
     "copy",
     "-r",
     String(output.fps),
@@ -273,18 +314,6 @@ export function muxArgs(segmentListPath: string, audioPath: string, outputPath: 
     // Restore the composed cadence without adding, dropping, or encoding frames.
     "-bsf:v",
     `setts=ts=N/(${output.fps}*TB):duration=1/(${output.fps}*TB)`,
-    "-af",
-    `asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,apad,atrim=end=${seconds(outputSeconds)}`,
-    "-c:a",
-    "aac",
-    "-profile:a",
-    "aac_low",
-    "-b:a",
-    "128k",
-    "-ar",
-    "48000",
-    "-ac",
-    "2",
     "-tag:v",
     "avc1",
     "-movflags",
