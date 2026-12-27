@@ -209,7 +209,10 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     {:ok, remove} = Operation.new("chat_writes_remove_001", :remove_participant, target)
 
     {:ok, %{external_operation_id: id}} = Postgres.begin_operation(ctx.sender, remove)
-    {:ok, %{revision: revision}} = Postgres.finalize_operation(ctx.episode, id, {:confirmed, :provider})
+
+    {:ok, %{revision: revision}} =
+      Postgres.finalize_operation(ctx.episode, id, {:confirmed, :provider})
+
     Coordinator.hint(ctx.episode, revision)
     {_left, removed} = await(removed, &(&1["name"] == "participant_left"))
 
