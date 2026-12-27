@@ -6,8 +6,8 @@ defmodule ChalkSync.Chat do
   alias ChalkSync.Chat.Repository.Message
   alias ChalkSync.Fanout.Collaboration
   alias ChalkSync.Fanout.Collaboration.PostgresNotifications
+  alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.Identity
-  @head_retry_ms 1_000
   @type options :: [repository: module(), fanout: GenServer.server(), observability: term()]
 
   @typedoc "The answer for the sender, and what tells the others, to be called once the sender has that answer."
@@ -162,35 +162,20 @@ defmodule ChalkSync.Chat do
     end
   end
 
-  @doc """
-  Tells the people here how far the chat of their class is. Notifications sent while nobody listened are gone,
-  so without this a quiet class would miss its last message until somebody says something else.
-  """
-  @spec announce_heads(options()) :: :ok
-  def announce_heads(options \\ []) do
-    options |> Collaborators.fanout() |> Collaboration.episodes() |> announce_heads(options, 10)
-  end
+  @doc "Tells the people here how far the chat of each class is, and returns the classes it could not read."
+  @spec announce_heads([EpisodeKey.t()], options()) :: [EpisodeKey.t()]
+  def announce_heads(episodes, options \\ []) do
+    Enum.reject(episodes, fn episode ->
+      case Collaborators.repository(options).head(episode) do
+        {:ok, head} ->
+          frame = Collaboration.chat_head_frame(head)
+          fanout = Collaborators.fanout(options)
+          :ok == Collaboration.accept_external(fanout, :chat_head, episode, frame)
 
-  defp announce_heads([], _options, _tries), do: :ok
-  defp announce_heads(_episodes, _options, 0), do: :ok
-
-  defp announce_heads(episodes, options, tries) do
-    unread =
-      Enum.reject(episodes, fn episode ->
-        case Collaborators.repository(options).head(episode) do
-          {:ok, head} ->
-            frame = Collaboration.chat_head_frame(head)
-            fanout = Collaborators.fanout(options)
-            :ok == Collaboration.accept_external(fanout, :chat_head, episode, frame)
-
-          {:error, _reason} ->
-            false
-        end
-      end)
-
-    # The listener can be back before the connection of a class is.
-    if unread != [], do: Process.sleep(@head_retry_ms)
-    announce_heads(unread, options, tries - 1)
+        {:error, _reason} ->
+          false
+      end
+    end)
   end
 
   # The database told every other Sync when it saved the message. This tells the people here even when
