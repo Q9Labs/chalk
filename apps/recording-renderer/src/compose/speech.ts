@@ -140,3 +140,26 @@ function withoutInterjections(turns: readonly SpeechInterval[]): readonly Speech
   }
   return kept;
 }
+
+export interface SpeechMoment {
+  readonly speaking: ReadonlySet<string>;
+  /** People who have held the floor so far, the latest first. */
+  readonly floor: readonly string[];
+}
+
+/** Reads speech forwards only, like the timeline cursor. Before anyone has spoken, the first person who will holds the floor. */
+export function createSpeechCursor({ speaking, turns }: Speech): (elapsedMs: number) => SpeechMoment {
+  let floor: readonly string[] = turns.slice(0, 1).map((turn) => turn.participantId);
+  let nextTurn = 0;
+  let nextInterval = 0;
+  let heard: Speech["speaking"] = [];
+  return (elapsedMs) => {
+    for (; turns[nextTurn] !== undefined && turns[nextTurn]!.startMs <= elapsedMs; nextTurn += 1) {
+      const { participantId } = turns[nextTurn]!;
+      floor = [participantId, ...floor.filter((id) => id !== participantId)];
+    }
+    for (; speaking[nextInterval] !== undefined && speaking[nextInterval]!.startMs <= elapsedMs; nextInterval += 1) heard = [...heard, speaking[nextInterval]!];
+    heard = heard.filter((interval) => interval.endMs > elapsedMs);
+    return { speaking: new Set(heard.map((interval) => interval.participantId)), floor };
+  };
+}

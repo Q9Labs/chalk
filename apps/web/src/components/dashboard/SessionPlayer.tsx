@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 
-import type { RecordingDTO } from "../../lib/dashboard/contracts";
+import type { CueDTO, RecordingDTO } from "../../lib/dashboard/contracts";
 import { act } from "../../lib/dashboard/client";
 import { playbackTime } from "../../lib/dashboard/format";
 import { Icon } from "../site/Icon";
@@ -64,12 +64,30 @@ function SpeedButton({ video }: { readonly video: RefObject<HTMLVideoElement | n
   );
 }
 
-export function Player({ ids, recording, onTime, seekRef }: { readonly ids: Ids; readonly recording: RecordingDTO; readonly onTime: (seconds: number) => void; readonly seekRef: RefObject<(seconds: number) => void> }) {
+/** The transcript line being said, where the recorded picture leaves room for it. */
+function Caption({ cues, time }: { readonly cues: readonly CueDTO[]; readonly time: number }) {
+  const atMs = time * 1_000;
+  const cue = cues.findLast((line) => line.startMs <= atMs && atMs < line.endMs);
+  if (!cue) return null;
+  return (
+    <p className="pcap">
+      <span>
+        {cue.speaker?.name ? <b>{cue.speaker.name}</b> : null}
+        {cue.text}
+      </span>
+    </p>
+  );
+}
+
+type PlayerProps = { readonly ids: Ids; readonly recording: RecordingDTO; /** The lines of this recording's transcript, once there are any. */ readonly cues: readonly CueDTO[]; readonly onTime: (seconds: number) => void; readonly seekRef: RefObject<(seconds: number) => void> };
+
+export function Player({ ids, recording, cues, onTime, seekRef }: PlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const { source, failed } = useRecordingSource(ids, recording.id);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [captions, setCaptions] = useState(false);
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
 
@@ -92,7 +110,7 @@ export function Player({ ids, recording, onTime, seekRef }: { readonly ids: Ids;
     );
 
   return (
-    <div className="player" role="region" aria-label="Recording" ref={box}>
+    <div className={playing ? "player playing" : "player"} role="region" aria-label="Recording" ref={box}>
       <video
         ref={video}
         src={source ?? undefined}
@@ -108,6 +126,7 @@ export function Player({ ids, recording, onTime, seekRef }: { readonly ids: Ids;
           onTime(event.currentTarget.currentTime);
         }}
       />
+      {captions ? <Caption cues={cues} time={time} /> : null}
       <div className="pctl">
         <button type="button" className="pb" aria-label={playing ? "Pause" : "Play"} onClick={() => (playing ? video.current?.pause() : void video.current?.play())}>
           <Icon name={playing ? "pause" : "play"} />
@@ -120,6 +139,11 @@ export function Player({ ids, recording, onTime, seekRef }: { readonly ids: Ids;
         <button type="button" className="pb hide-ph" aria-label={muted ? "Unmute" : "Mute"} aria-pressed={muted} onClick={() => setMuted((value) => !value)}>
           <Icon name="vol" />
         </button>
+        {cues.length > 0 ? (
+          <button type="button" className="pb" aria-label="Captions" aria-pressed={captions} onClick={() => setCaptions((value) => !value)}>
+            <Icon name="captions" />
+          </button>
+        ) : null}
         <button type="button" className="pb" aria-label="Full screen" onClick={() => void box.current?.requestFullscreen?.()}>
           <Icon name="max" />
         </button>

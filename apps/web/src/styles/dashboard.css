@@ -1748,6 +1748,7 @@
 
 .site .dash .player {
   position: relative;
+  container-type: inline-size;
   aspect-ratio: 16/9;
   border-radius: var(--corner-xl);
   overflow: hidden;
@@ -1774,6 +1775,46 @@
   padding: 0 var(--space-2-5);
   height: 52px;
   background: var(--chalk-overlay-strong);
+}
+
+/* The controls step aside while the video plays, so they don't cover names and captions. */
+.site .dash .player .pctl {
+  transition: opacity 150ms ease-out;
+}
+
+.site .dash .player.playing:not(:hover):not(:has(:focus-visible)) .pctl {
+  opacity: 0;
+}
+
+.site .dash .pcap {
+  position: absolute;
+  left: 9%;
+  width: 66%;
+  bottom: 60px;
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  font-size: clamp(var(--type-body-sm), 2cqw, var(--type-title));
+  font-weight: 500;
+  line-height: 1.6;
+  pointer-events: none;
+}
+
+.site .dash .pcap span {
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--corner-sm);
+  background: var(--chalk-overlay-strong);
+  box-decoration-break: clone;
+}
+
+.site .dash .pcap b {
+  font-weight: 500;
+  margin-right: var(--space-2);
+  opacity: 0.65;
+}
+
+.site .dash .pctl .pb[aria-pressed="true"] {
+  background: var(--site-tint-soft);
 }
 
 .site .dash .pctl .pb {
