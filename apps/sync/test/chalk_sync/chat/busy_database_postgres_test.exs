@@ -2,7 +2,8 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
   # A message that meets a busy database is asked again for its sender, who writes it once. Nothing else waits for it.
   use ChalkSync.ServerCase, async: false
 
-  alias ChalkSync.AgentCards.SocketCase
+  import ChalkSync.ChatClient
+
   alias ChalkSync.Chat.Repository.Postgres, as: Repository
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.Fanout.Collaboration
@@ -234,30 +235,6 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
 
   defp busy(answers), do: start_supervised!({BusyRepository, answers})
 
-  defp join(%{port: port, sender: sender}) do
-    {:ok, client} = Client.connect(port, "/v1/sync")
-    cursor = %{"after_sequence" => nil, "retained_floor_sequence" => nil}
-
-    hello = %{
-      "type" => "hello",
-      "protocol" => 1,
-      "token" => SocketCase.token(sender),
-      "streams" =>
-        Map.new(["control", "media", "presence", "requests"], &{&1, %{"cursor" => nil}}),
-      "extensions" => [%{"name" => "collaboration_v2", "chat_cursor" => cursor}]
-    }
-
-    {welcome, client} = client |> Client.send_json(hello) |> await(&(&1["type"] == "welcome"))
-    client = Client.acknowledge_recovery(client, welcome)
-    {_complete, client} = await(client, &(&1["type"] == "recovery_complete"))
-    client
-  end
-
-  defp say(client, text) do
-    message = %{"type" => "chat_send", "client_message_id" => id(text), "text" => text}
-    Client.send_json(client, Map.put(message, "attachment_ids", []))
-  end
-
   defp operation(client, name) do
     operation = %{
       "type" => "operation",
@@ -290,20 +267,6 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
   defp raise_hand(client, id, raised) do
     command = %{"type" => "command", "command_id" => id, "name" => "set_hand_raised"}
     Client.send_json(client, Map.put(command, "payload", %{"raised" => raised}))
-  end
-
-  defp result(client, text), do: await(client, &(&1["client_message_id"] == id(text)))
-  defp id(text), do: "chat-writes-" <> Base.encode16(text)
-
-  # The next frame that fits. Frames of other kinds are skipped, but no answer to a message is.
-  defp await(client, wanted?) do
-    {:json, frame, client} = Client.recv(client)
-
-    cond do
-      wanted?.(frame) -> {frame, client}
-      frame["type"] == "chat_send_result" -> flunk("an unexpected answer: #{inspect(frame)}")
-      true -> await(client, wanted?)
-    end
   end
 
   defp now, do: System.monotonic_time(:millisecond)
