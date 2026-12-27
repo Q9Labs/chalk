@@ -4,13 +4,18 @@ import { COLORS, drawContained, drawIcon, ellipsize, inset, roundedPath, strokeT
 import { paintFace } from "./paint-face.js";
 import type { Rect, SceneParticipant, SceneTile } from "./scene.js";
 
-type Tile<Kind extends SceneTile["kind"]> = Extract<SceneTile, { kind: Kind }>;
+type Tile<Kind extends SceneTile["kind"]> = Kind extends unknown ? Extract<SceneTile, { kind: Kind }> : never;
 
 export async function paintTile(kit: PaintKit, tile: SceneTile): Promise<void> {
-  if (tile.kind === "whiteboard") await paintWhiteboardTile(kit, tile);
+  if (tile.kind === "participant") await paintParticipantTile(kit, tile);
   else if (tile.kind === "more") paintMoreTile(kit, tile);
-  else if (tile.kind === "screen_share") paintScreenTile(kit, tile);
-  else await paintParticipantTile(kit, tile);
+  else await paintSharedTile(kit, tile);
+}
+
+async function paintSharedTile(kit: PaintKit, tile: Tile<"document" | "whiteboard" | "screen_share">): Promise<void> {
+  if (tile.kind === "document") await paintDocumentTile(kit, tile);
+  else if (tile.kind === "whiteboard") await paintWhiteboardTile(kit, tile);
+  else paintScreenTile(kit, tile);
 }
 
 /** Leaves a hole for the video the compositor places underneath, with rounded corners. */
@@ -33,6 +38,19 @@ async function paintWhiteboardTile(kit: PaintKit, tile: Tile<"whiteboard">): Pro
   fillTile(kit, tile.rect, COLORS.raised);
   drawContained(kit.context, await kit.renderWhiteboard(tile.stateAssetId, tile.rect, tile.revision), inset(tile.rect, kit.px(12)));
   strokeTile(kit, tile.rect, COLORS.lineStrong, kit.px(1));
+}
+
+/** The whole page, as large as it fits, so a tall page has the raised tile on both sides. */
+async function paintDocumentTile(kit: PaintKit, { rect, pageAssetId }: Tile<"document">): Promise<void> {
+  fillTile(kit, rect, COLORS.raised);
+  const page = await kit.loadAsset(pageAssetId);
+  kit.context.save();
+  roundedPath(kit.context, rect, kit.px(TILE_RADIUS));
+  kit.context.clip();
+  kit.context.imageSmoothingQuality = "high";
+  drawContained(kit.context, page, rect);
+  kit.context.restore();
+  strokeTile(kit, rect, COLORS.lineStrong, kit.px(1));
 }
 
 function paintScreenTile(kit: PaintKit, tile: Tile<"screen_share">): void {
