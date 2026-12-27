@@ -73,7 +73,7 @@ async function main(): Promise<void> {
 
 async function sourceFor(participantId: string, kind: RecordingMediaSourceV1["kind"], trackId: string): Promise<RecordingMediaSourceV1> {
   const sourceId = await deriveRecordingMediaSourceId({ recordingId: RECORDING_ID, participantId, participantGeneration: 1, kind, trackId, epoch: 1 });
-  return { sourceId, participantId, participantGeneration: 1, kind, trackId, epoch: 1, visible: true };
+  return { sourceId, participantId, participantGeneration: 1, kind, trackId, epoch: 1, visible: kind !== "microphone" };
 }
 
 /** Stores both whiteboard revisions under their content hash, where the compositor looks for assets. */
