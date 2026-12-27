@@ -7,6 +7,7 @@
     "build": "pnpm run build:node",
     "build:node": "vite build --config vite.node.config.ts",
     "fixture": "vite build --config vite.node.config.ts --mode fixture && node ./dist/fixture/compose-fixture.js",
+    "test": "tsx --test test/*.test.ts",
     "check-types": "tsc-rs --noEmit",
     "lint": "pnpm exec oxfmt --check . && pnpm run check-types"
   },

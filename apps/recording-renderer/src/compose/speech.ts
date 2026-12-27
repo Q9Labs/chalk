@@ -23,7 +23,7 @@ export interface Speech {
   readonly turns: readonly SpeechInterval[];
 }
 
-export const WINDOW_MS = 100;
+const WINDOW_MS = 100;
 const SILENCE_DB = -100;
 const QUIETEST_VOICE_DB = -50;
 const LOUDEST_THRESHOLD_DB = -36;

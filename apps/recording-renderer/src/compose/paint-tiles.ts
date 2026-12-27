@@ -97,7 +97,9 @@ function paintSpeakingBand(kit: PaintKit, rect: Rect): void {
   context.globalAlpha = 1;
 }
 
+// token-ratchet-ignore: canvas pixels on the 1280-wide picture, where CSS spacing tokens do not exist.
 const TAG = { inset: 8, height: 24, padding: 8, gap: 6, radius: 6, icon: 14, weight: 500, size: 12 } as const;
+// token-ratchet-ignore: canvas pixels on the 1280-wide picture, where CSS spacing tokens do not exist.
 const PROMINENT_TAG = { inset: 16, height: 36, padding: 14, gap: 8, radius: 8, icon: 20, weight: 600, size: 20 } as const;
 
 function paintNameTag(kit: PaintKit, rect: Rect, participant: SceneParticipant, prominent: boolean): void {

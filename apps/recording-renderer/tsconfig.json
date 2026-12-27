@@ -23,5 +23,5 @@
       "@q9labsai/recording-presentation": ["../../packages/recording-presentation/src/index.ts"]
     }
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

@@ -32,10 +32,7 @@ export function createPainter(options: PainterOptions): Painter {
 
 async function paintTitle(kit: PaintKit, title: SceneTitle): Promise<void> {
   const { context, px, font, width, height } = kit;
-  for (const { rect, participant, video } of title.faces) {
-    if (video === undefined) await paintFace(kit, participant, rect);
-    else clearVideo(kit, rect, rect.width / 2);
-  }
+  await paintTitleFaces(kit, title);
   const centerX = width / 2;
   const nameY = height / 2 + px(24);
   if (title.faces.length === 0 && title.logoAssetId !== undefined) {
@@ -53,6 +50,13 @@ async function paintTitle(kit: PaintKit, title: SceneTitle): Promise<void> {
   context.fillStyle = COLORS.mutedText;
   context.font = font(500, 20);
   context.fillText(title.detail, centerX, nameY + px(58));
+}
+
+async function paintTitleFaces(kit: PaintKit, { faces }: SceneTitle): Promise<void> {
+  for (const { rect, participant, video } of faces) {
+    if (video === undefined) await paintFace(kit, participant, rect);
+    else clearVideo(kit, rect, rect.width / 2);
+  }
 }
 
 function paintReactions(kit: PaintKit, scene: Scene, main: SceneTile): void {

@@ -128,7 +128,11 @@ async function prepareMedia(args: FixtureArguments, mediaDirectory: string, scre
     for (const file of MEDIA_FILES) await copyFile(join(args.mediaDirectory, file), join(mediaDirectory, file));
     return;
   }
-  const seconds = String(args.durationMs / 1_000);
+  await encodeMedia(args.durationMs, mediaDirectory, screenDurationMs);
+}
+
+async function encodeMedia(durationMs: number, mediaDirectory: string, screenDurationMs: number): Promise<void> {
+  const seconds = String(durationMs / 1_000);
   const vp8 = ["-c:v", "libvpx", "-b:v", "1M", "-deadline", "realtime", "-cpu-used", "8", "-threads", "2", "-an"];
   const ffmpeg = (inputs: readonly string[], output: readonly string[]): Promise<void> => run("nice", ["-n", "15", "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", ...inputs, ...output]);
   for (const [index, person] of PEOPLE.entries()) {
