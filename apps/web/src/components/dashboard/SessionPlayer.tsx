@@ -67,7 +67,7 @@ function SpeedButton({ video }: { readonly video: RefObject<HTMLVideoElement | n
 /** The transcript line being said, where the recorded picture leaves room for it. */
 function Caption({ cues, time }: { readonly cues: readonly CueDTO[]; readonly time: number }) {
   const atMs = time * 1_000;
-  const cue = cues.findLast((line) => line.startMs <= atMs && atMs < line.endMs);
+  const cue = cues.filter((line) => line.startMs <= atMs && atMs < line.endMs).pop();
   if (!cue) return null;
   return (
     <p className="pcap">
