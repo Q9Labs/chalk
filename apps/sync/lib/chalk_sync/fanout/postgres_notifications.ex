@@ -14,6 +14,7 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
   alias ChalkSync.Chat
   alias ChalkSync.Database.Listener
   alias ChalkSync.Episodes.Coordinator
+  alias ChalkSync.Fanout.Collaboration
   alias ChalkSync.Fanout.Collaboration.PostgresNotifications, as: CollaborationNotifications
   alias ChalkSync.Operations.Handover
   alias ChalkSync.Stateholder.EpisodeKey
@@ -25,10 +26,9 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
   # Raised by an API migration, so this module is the only Sync reader of the name.
   @publication_channel "chalk_media_publications"
   @handover_channel Handover.Notice.channel()
-  @collaboration_channels [
-    CollaborationNotifications.head_channel(),
-    CollaborationNotifications.transient_channel()
-  ]
+  @collaboration_channels CollaborationNotifications.channels()
+  @chat_head_tries 10
+  @chat_head_retry_ms 1_000
 
   def start_link(options \\ []) do
     name = Keyword.get(options, :name, __MODULE__)
@@ -119,7 +119,26 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
     {:noreply, state}
   end
 
-  def handle_info({Listener, _status}, state), do: {:noreply, state}
+  # Notifications sent while nobody listened are gone, so without this a quiet class would miss its last chat
+  # message until somebody says something else. The listener can be back before the connection of a class is.
+  def handle_info({Listener, :ready}, state),
+    do: handle_info({:chat_heads, Collaboration.episodes(), @chat_head_tries}, state)
+
+  def handle_info({:chat_heads, episodes, tries}, state) when episodes != [] and tries > 0 do
+    server = self()
+
+    {:ok, _task} =
+      Task.Supervisor.start_child(ChalkSync.CommandTaskSupervisor, fn ->
+        unread = Chat.announce_heads(episodes)
+        Process.send_after(server, {:chat_heads, unread, tries - 1}, @chat_head_retry_ms)
+      end)
+
+    {:noreply, state}
+  end
+
+  def handle_info({:chat_heads, _episodes, _tries}, state), do: {:noreply, state}
+
+  def handle_info({Listener, :offline}, state), do: {:noreply, state}
 
   defp parse_payload(payload) do
     with [tenant_id, space_id, episode_id, encoded_revision] <- String.split(payload, ":"),

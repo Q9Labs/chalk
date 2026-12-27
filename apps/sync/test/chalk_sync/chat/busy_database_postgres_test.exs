@@ -2,7 +2,8 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
   # A message that meets a busy database is asked again for its sender, who writes it once. Nothing else waits for it.
   use ChalkSync.ServerCase, async: false
 
-  alias ChalkSync.AgentCards.SocketCase
+  import ChalkSync.ChatClient
+
   alias ChalkSync.Chat.Repository.Postgres, as: Repository
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.Fanout.Collaboration
@@ -61,7 +62,11 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     Application.put_env(:chalk_sync, :stateholder, Postgres)
     Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
     Application.put_env(:chalk_sync, :chat_repository, BusyRepository)
-    fixture = SyncPostgres.seed_episode(connection, 1)
+
+    fixture =
+      SyncPostgres.seed_episode(connection, 2, %{}, %{
+        participants: [%{role: "owner"}, %{role: "collaborator"}]
+      })
 
     on_exit(fn ->
       SyncPostgres.cleanup(connection, fixture.episode)
@@ -69,7 +74,8 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
       Enum.each(connections, &TestProcess.stop/1)
     end)
 
-    %{sender: hd(fixture.identities), episode: fixture.episode, connection: connection}
+    [sender, other] = fixture.identities
+    %{sender: sender, other: other, episode: fixture.episode, connection: connection}
   end
 
   test "the messages of one person stay in the order they were sent", ctx do
@@ -192,31 +198,42 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
     assert saved(ctx, 0) == []
   end
 
+  test "somebody who was removed hears no more chat, although their page stays open", ctx do
+    busy([])
+    sender = join(ctx)
+    removed = join(%{ctx | sender: ctx.other})
+    sender = say(sender, "with them")
+    {%{"text" => "with them"}, removed} = await(removed, &(&1["type"] == "chat_message"))
+    {%{"outcome" => "accepted"}, sender} = result(sender, "with them")
+
+    target = %{"participantId" => ctx.other.participant_id}
+    {:ok, remove} = Operation.new("chat_writes_remove_001", :remove_participant, target)
+
+    {:ok, %{external_operation_id: id}} = Postgres.begin_operation(ctx.sender, remove)
+
+    {:ok, %{revision: revision}} =
+      Postgres.finalize_operation(ctx.episode, id, {:confirmed, :provider})
+
+    Coordinator.hint(ctx.episode, revision)
+    {_left, removed} = await(removed, &(&1["name"] == "participant_left"))
+
+    sender = say(sender, "without them")
+    assert {%{"outcome" => "accepted"}, _sender} = result(sender, "without them")
+    # The answer to this ping comes after everything that was on its way to them.
+    Process.sleep(200)
+    removed = Client.send_json(removed, %{"type" => "ping"})
+    assert chat_until_pong(removed) == []
+  end
+
+  defp chat_until_pong(client) do
+    case Client.recv(client) do
+      {:json, %{"type" => "pong"}, _client} -> []
+      {:json, %{"type" => "chat_" <> _} = frame, client} -> [frame | chat_until_pong(client)]
+      {:json, _frame, client} -> chat_until_pong(client)
+    end
+  end
+
   defp busy(answers), do: start_supervised!({BusyRepository, answers})
-
-  defp join(%{port: port, sender: sender}) do
-    {:ok, client} = Client.connect(port, "/v1/sync")
-    cursor = %{"after_sequence" => nil, "retained_floor_sequence" => nil}
-
-    hello = %{
-      "type" => "hello",
-      "protocol" => 1,
-      "token" => SocketCase.token(sender),
-      "streams" =>
-        Map.new(["control", "media", "presence", "requests"], &{&1, %{"cursor" => nil}}),
-      "extensions" => [%{"name" => "collaboration_v2", "chat_cursor" => cursor}]
-    }
-
-    {welcome, client} = client |> Client.send_json(hello) |> await(&(&1["type"] == "welcome"))
-    client = Client.acknowledge_recovery(client, welcome)
-    {_complete, client} = await(client, &(&1["type"] == "recovery_complete"))
-    client
-  end
-
-  defp say(client, text) do
-    message = %{"type" => "chat_send", "client_message_id" => id(text), "text" => text}
-    Client.send_json(client, Map.put(message, "attachment_ids", []))
-  end
 
   defp operation(client, name) do
     operation = %{
@@ -250,20 +267,6 @@ defmodule ChalkSync.Chat.BusyDatabasePostgresTest do
   defp raise_hand(client, id, raised) do
     command = %{"type" => "command", "command_id" => id, "name" => "set_hand_raised"}
     Client.send_json(client, Map.put(command, "payload", %{"raised" => raised}))
-  end
-
-  defp result(client, text), do: await(client, &(&1["client_message_id"] == id(text)))
-  defp id(text), do: "chat-writes-" <> Base.encode16(text)
-
-  # The next frame that fits. Frames of other kinds are skipped, but no answer to a message is.
-  defp await(client, wanted?) do
-    {:json, frame, client} = Client.recv(client)
-
-    cond do
-      wanted?.(frame) -> {frame, client}
-      frame["type"] == "chat_send_result" -> flunk("an unexpected answer: #{inspect(frame)}")
-      true -> await(client, wanted?)
-    end
   end
 
   defp now, do: System.monotonic_time(:millisecond)

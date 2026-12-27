@@ -23,11 +23,12 @@ defmodule ChalkSync.Chat.Repository.SQL do
     """
   end
 
-  def insert_stream do
+  # Every check, the save and the notifications of one message, in one trip. The rules live in the migration
+  # chat_append_in_one_call.
+  def append do
     """
-    insert into sync_chat_streams (tenant_id, space_id)
-    values ($1, $2)
-    on conflict (tenant_id, space_id) do nothing
+    select outcome, message, head, retained_floor
+    from sync_chat_append($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
     """
   end
 
@@ -98,72 +99,6 @@ defmodule ChalkSync.Chat.Repository.SQL do
       and message.participant_generation = $4
       and message.client_message_id = $5
     group by message.tenant_id, message.space_id, message.sequence
-    """
-  end
-
-  # chat_person_participant_ids is the one definition of a person, shared with the API's
-  # attachment cap, so a rejoin under a new participant row keeps the same limits.
-  def person_recent_messages do
-    """
-    select count(*)
-    from sync_chat_messages message
-    where message.tenant_id = $1
-      and message.space_id = $2
-      and message.created_at > now() - make_interval(secs => $4::bigint / 1000.0)
-      and message.participant_id = any(array(select participant_id from chat_person_participant_ids($1, $2, $3)))
-    """
-  end
-
-  def person_usage do
-    """
-    select
-      count(*),
-      coalesce(sum(message.encoded_bytes), 0)::bigint,
-      count(*) filter (
-        where message.created_at > now() - make_interval(secs => $4::bigint / 1000.0)
-      )
-    from sync_chat_messages message
-    where message.tenant_id = $1
-      and message.space_id = $2
-      and message.participant_id = any(array(select participant_id from chat_person_participant_ids($1, $2, $3)))
-    """
-  end
-
-  def reserve_message do
-    """
-    update sync_chat_streams
-    set
-      head_sequence = $3,
-      retained_floor_sequence = coalesce(retained_floor_sequence, $3),
-      message_count = message_count + 1,
-      message_bytes = message_bytes + $4,
-      updated_at = now()
-    where tenant_id = $1
-      and space_id = $2
-      and head_sequence = $3 - 1
-      and message_count < 250000
-      and message_bytes + $4 <= 2147483648
-    returning head_sequence
-    """
-  end
-
-  def insert_message do
-    """
-    insert into sync_chat_messages (
-      tenant_id,
-      space_id,
-      episode_id,
-      sequence,
-      message_id,
-      participant_id,
-      participant_generation,
-      client_message_id,
-      request_fingerprint,
-      display_name,
-      message_text,
-      encoded_bytes,
-      created_at
-    ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
     """
   end
 
@@ -246,54 +181,6 @@ defmodule ChalkSync.Chat.Repository.SQL do
     group by message.tenant_id, message.space_id, message.sequence
     order by message.sequence desc
     limit $6
-    """
-  end
-
-  def lock_attachments, do: read_attachments() <> "for update\n"
-
-  def read_attachments do
-    """
-    select
-      attachment_id,
-      original_filename,
-      mime_type,
-      byte_length,
-      status,
-      participant_id,
-      participant_generation
-    from sync_chat_attachments
-    where tenant_id = $1
-      and space_id = $2
-      and episode_id = $3
-      and attachment_id = any($4::uuid[])
-      and expires_at > now()
-      and cleanup_claim_token is null
-    order by tenant_id, space_id, attachment_id
-    """
-  end
-
-  # Read under the Space stream lock, so message times follow the sequence and share one clock.
-  def database_now, do: "select clock_timestamp()"
-
-  def attach_message_files do
-    """
-    update sync_chat_attachments
-    set
-      status = 'attached',
-      message_sequence = $4,
-      message_ordinal = $5,
-      attached_at = $6,
-      updated_at = now()
-    where tenant_id = $1
-      and space_id = $2
-      and episode_id = $3
-      and attachment_id = $7
-      and status = 'ready'
-      and participant_id = $8
-      and participant_generation = $9
-      and expires_at > now()
-      and cleanup_claim_token is null
-    returning attachment_id
     """
   end
 

@@ -6,6 +6,7 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
   alias ChalkSync.Episodes.Coordinator.LiveFrames
   alias ChalkSync.Episodes.Coordinator.Outbound
   alias ChalkSync.Episodes.Coordinator.Subscribers
+  alias ChalkSync.Fanout.Collaboration
   alias ChalkSync.ProtocolV1
   alias ChalkSync.Stateholder
   alias ChalkSync.Telemetry
@@ -191,8 +192,10 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
         subscriber.terminal_revision
       end
 
+    if Subscribers.field(event, :name) == "participant_left",
+      do: stop_chat(socket, subscriber.identity, Subscribers.field(event, :payload))
+
     next = %{subscriber | enqueued_revision: revision, terminal_revision: terminal_revision}
-    next = next
     notify_reserved_event(socket, next, was_empty?)
   end
 
@@ -210,6 +213,12 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
   defp reserved_event({:error, reason}, _socket, _subscriber, _event, _revision, _empty) do
     {:drop, reason}
   end
+
+  # A chat message goes to every socket of the Episode, and a socket can outlive the person's stay.
+  defp stop_chat(socket, %{participant_id: id, episode: episode}, %{"participant_id" => id}),
+    do: Collaboration.departed(episode, socket)
+
+  defp stop_chat(_socket, _identity, _payload), do: :ok
 
   defp notify_reserved_event(socket, subscriber, true) when not subscriber.notified? do
     send(socket, {:sync_outbound_ready, self()})
