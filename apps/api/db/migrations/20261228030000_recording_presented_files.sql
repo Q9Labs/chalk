@@ -102,7 +102,8 @@ create constraint trigger recording_presented_files_follow_capture
     ) execute function recording_presented_files_follow_capture();
 
 alter table recording_presentation_assets
-    drop constraint recording_presentation_assets_asset_kind_check,
+    drop constraint recording_presentation_assets_asset_kind_check;
+alter table recording_presentation_assets
     add constraint recording_presentation_assets_asset_kind_check
         check (asset_kind in ('logo', 'avatar', 'chat_attachment', 'whiteboard_state', 'whiteboard_file', 'font', 'screen_annotation', 'presented_files', 'presented_page'));
 
