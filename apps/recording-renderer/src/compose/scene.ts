@@ -3,6 +3,7 @@ import { createRecordingPresentationCursor, type RecordingPresentationParticipan
 import type { DecodedMediaIndexV1, DecodedVisualSourceV1 } from "../decoded-media.js";
 import type { AnnotationOverlay } from "./annotation-timeline.js";
 import { recordingLayout, type Rect } from "./layout.js";
+import { createPresentedPageCursor, type PresentedMoment, type PresentedPage } from "./presented-files.js";
 import { createSpeechCursor, type Speech, type SpeechMoment } from "./speech.js";
 
 export type { Rect } from "./layout.js";
@@ -26,6 +27,7 @@ export type SceneTile =
   | { readonly kind: "participant"; readonly rect: Rect; readonly participant: SceneParticipant; readonly prominent: boolean; readonly video?: SceneVideo }
   | { readonly kind: "screen_share"; readonly rect: Rect; readonly participant: SceneParticipant; readonly video?: SceneVideo; readonly annotation?: AnnotationOverlay }
   | { readonly kind: "whiteboard"; readonly rect: Rect; readonly stateAssetId: string; readonly revision: number }
+  | { readonly kind: "document"; readonly rect: Rect; readonly pageAssetId: string }
   | { readonly kind: "more"; readonly rect: Rect; readonly count: number };
 
 export interface SceneReaction {
@@ -69,8 +71,9 @@ export interface SceneSize {
 
 export interface SceneSources {
   readonly timeline: RecordingPresentationTimelineV1;
-  readonly media: DecodedMediaIndexV1;
+  readonly media: Pick<DecodedMediaIndexV1, "sources" | "discontinuities">;
   readonly speech: Speech;
+  readonly presentedFiles: readonly PresentedMoment[];
   /** When the Recording began, for the date in its opening. */
   readonly startedAtMs: number;
 }
@@ -98,18 +101,21 @@ function frameTimeMs(frame: number, fps: number): number {
  * so each span is projected once instead of once per frame.
  */
 export function buildSceneSpans(sources: SceneSources, fps: number, size: SceneSize): readonly SceneSpan[] {
-  const { timeline, media, speech } = sources;
+  const { timeline, media, speech, presentedFiles } = sources;
   const frameCount = frameCountFor(timeline.clock.durationMs, fps);
   const openingMs = timeline.clock.durationMs >= SHORTEST_WITH_OPENING_MS ? OPENING_MS : 0;
-  const boundaries = changeFrames([...changeTimes(timeline, media, speech), openingMs], fps, frameCount);
+  const boundaries = changeFrames([...changeTimes(timeline, media, speech), ...presentedFiles.map(({ atMs }) => atMs), openingMs], fps, frameCount);
   const visualSources = new Map(media.sources.filter((source): source is DecodedVisualSourceV1 => source.kind !== "microphone").map((source) => [source.sourceId, source]));
   const cursor = createRecordingPresentationCursor(timeline);
   const speechAt = createSpeechCursor(speech);
+  const pageAt = createPresentedPageCursor(presentedFiles);
+  const inFront = createSharedOrder();
   const spans: SceneSpan[] = [];
   for (const [index, startFrame] of boundaries.entries()) {
     const endFrame = boundaries[index + 1] ?? frameCount;
     const snapshot = cursor.at(frameTimeMs(startFrame, fps));
-    const room = roomAt(snapshot, speechAt(snapshot.elapsedMs), (sourceId) => videoAvailable(visualSources.get(sourceId), snapshot.elapsedMs));
+    const page = inFront(snapshot, pageAt(snapshot.elapsedMs));
+    const room = roomAt(snapshot, page, speechAt(snapshot.elapsedMs), (sourceId) => videoAvailable(visualSources.get(sourceId), snapshot.elapsedMs));
     const opening = snapshot.elapsedMs < openingMs;
     const scene = opening || room.people.length === 0 ? titleScene(room, size, opening ? openingDetail(sources) : undefined) : roomScene(room, size);
     appendSceneSpan(spans, { startFrame, endFrame, sceneKey: JSON.stringify(scene), scene });
@@ -132,7 +138,7 @@ function changeFrames(times: readonly number[], fps: number, frameCount: number)
   return [...frames].sort((left, right) => left - right);
 }
 
-function changeTimes(timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1, speech: Speech): readonly number[] {
+function changeTimes(timeline: RecordingPresentationTimelineV1, media: SceneSources["media"], speech: Speech): readonly number[] {
   const times = [0];
   for (const event of timeline.events) {
     times.push(event.atMs);
@@ -168,9 +174,23 @@ interface Room {
   readonly floorId: string | undefined;
 }
 
-type SharedView = { readonly kind: "whiteboard"; readonly stateAssetId: string; readonly revision: number } | { readonly kind: "screen_share"; readonly participant: SceneParticipant; readonly video?: SceneVideo };
+/**
+ * The live stage's rule: a file covers the whiteboard, and between a file and a
+ * screen the one that started last is in front. Returns the page to show, if
+ * the file wins. Moments must come in order.
+ */
+function createSharedOrder(): (snapshot: RecordingPresentationSnapshotV1, page: PresentedPage | undefined) => PresentedPage | undefined {
+  let share: { readonly sourceId: string; readonly sinceMs: number } | undefined;
+  return ({ sharedContent, elapsedMs }, page) => {
+    if (sharedContent.kind !== "screen_share") share = undefined;
+    else if (share?.sourceId !== sharedContent.sourceId) share = { sourceId: sharedContent.sourceId, sinceMs: elapsedMs };
+    return share === undefined || page === undefined || page.startedAtMs >= share.sinceMs ? page : undefined;
+  };
+}
 
-function roomAt(snapshot: RecordingPresentationSnapshotV1, speech: SpeechMoment, available: (sourceId: string) => boolean): Room {
+type SharedView = { readonly kind: "document"; readonly pageAssetId: string } | { readonly kind: "whiteboard"; readonly stateAssetId: string; readonly revision: number } | { readonly kind: "screen_share"; readonly participant: SceneParticipant; readonly video?: SceneVideo };
+
+function roomAt(snapshot: RecordingPresentationSnapshotV1, page: PresentedPage | undefined, speech: SpeechMoment, available: (sourceId: string) => boolean): Room {
   const joined = snapshot.participants.filter((participant) => participant.joined).sort((left, right) => left.joinOrdinal - right.joinOrdinal || left.id.localeCompare(right.id));
   const cameras = new Map(snapshot.media.filter((source) => source.visible && source.kind === "camera").map((source) => [source.participantId, source.sourceId]));
   const everyone = joined.map((participant): Person => {
@@ -180,7 +200,7 @@ function roomAt(snapshot: RecordingPresentationSnapshotV1, speech: SpeechMoment,
   });
   const people = [...everyone.filter((person) => person.video !== undefined), ...everyone.filter((person) => person.video === undefined)];
   const present = new Set(people.map(({ participant }) => participant.id));
-  return { snapshot, people, shared: sharedView(snapshot, people, available), floorId: speech.floor.find((id) => present.has(id)) };
+  return { snapshot, people, shared: page === undefined ? sharedView(snapshot, people, available) : { kind: "document", pageAssetId: page.assetId }, floorId: speech.floor.find((id) => present.has(id)) };
 }
 
 function sharedView({ sharedContent, media }: RecordingPresentationSnapshotV1, people: readonly Person[], available: (sourceId: string) => boolean): SharedView | undefined {

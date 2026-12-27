@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   await mkdir(workDirectory, { mode: 0o700 });
   try {
     const speech = detectSpeech(await readVoiceTracks(inputs.media, (sourceId) => inputs.mediaFiles.get(sourceId)!.path));
-    const spans = buildSceneSpans({ timeline: inputs.timeline, media: inputs.media, speech, startedAtMs: request.captureReadyAtMs }, output.fps, output);
+    const spans = buildSceneSpans({ timeline: inputs.timeline, media: inputs.media, speech, presentedFiles: inputs.presentedFiles, startedAtMs: request.captureReadyAtMs }, output.fps, output);
     const frameCount = frameCountFor(inputs.timeline.clock.durationMs, output.fps);
     const audioPath = join(workDirectory, "audio.m4a");
     const drawn = async (): Promise<readonly string[]> => {

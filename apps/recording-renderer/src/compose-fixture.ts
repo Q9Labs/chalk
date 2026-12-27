@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { deriveRecordingMediaSourceId, type RecordingMediaSourceV1, type RecordingPresentationAssetV1 } from "@q9labsai/recording-presentation";
 import { parseDecodedMediaIndexV1 } from "./decoded-media.js";
 import { EPISODE_ID, fixtureTimeline, momentAt, ORIGIN_AUTHORITY_ID, PEOPLE, RECORDING_ID, type FixtureSources } from "./fixture/scenario.js";
+import { presentedPage, presentedFiles } from "./fixture/presented-files.js";
 import { whiteboardState } from "./fixture/whiteboard-state.js";
 import { isMainModule } from "./node/main-module.js";
 
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
     screenEndMs,
     whiteboardAssetIds: [assets[0].id, assets[1].id],
   };
-  const timeline = fixtureTimeline(args, sources, assets);
+  const timeline = fixtureTimeline(args, sources, [...assets, ...(await writePresentedAssets(assetsDirectory, duration))]);
   const decodedMedia = await decodedMediaIndex(mediaDirectory, duration, sources);
   parseDecodedMediaIndexV1(decodedMedia);
 
@@ -78,14 +79,26 @@ async function sourceFor(participantId: string, kind: RecordingMediaSourceV1["ki
 
 /** Stores both whiteboard revisions under their content hash, where the compositor looks for assets. */
 async function writeWhiteboardAssets(assetsDirectory: string): Promise<readonly [RecordingPresentationAssetV1, RecordingPresentationAssetV1]> {
-  const write = async (revision: 1 | 2): Promise<RecordingPresentationAssetV1> => {
-    const id = `whiteboard-state-${revision}`;
-    const bytes = whiteboardState(revision);
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    await writeFile(join(assetsDirectory, sha256), bytes, { flag: "wx", mode: 0o600 });
-    return { id, kind: "whiteboard_state", objectKey: `fixture/${id}`, contentType: "application/json", byteSize: bytes.byteLength, sha256 };
-  };
+  const write = (revision: 1 | 2) => writeAsset(assetsDirectory, { id: `whiteboard-state-${revision}`, kind: "whiteboard_state", contentType: "application/json" }, whiteboardState(revision));
   return [await write(1), await write(2)];
+}
+
+/** A tall page and a wide one, and the times each was up. */
+async function writePresentedAssets(assetsDirectory: string, duration: number): Promise<readonly RecordingPresentationAssetV1[]> {
+  const pages = await Promise.all((["tall", "wide"] as const).map(async (shape) => writeAsset(assetsDirectory, { id: `presented-page-${shape}`, kind: "presented_page", contentType: "image/webp" }, await presentedPage(shape))));
+  const [tall, wide] = pages.map(({ id }) => id);
+  const files = presentedFiles([
+    { atMs: momentAt(duration, 0.76), page: { assetId: tall!, startedAtMs: momentAt(duration, 0.76) } },
+    { atMs: momentAt(duration, 0.88), page: { assetId: wide!, startedAtMs: momentAt(duration, 0.76) } },
+    { atMs: momentAt(duration, 0.96), page: null },
+  ]);
+  return [...pages, await writeAsset(assetsDirectory, { id: "presented_files", kind: "presented_files", contentType: "application/json" }, files)];
+}
+
+async function writeAsset(assetsDirectory: string, asset: Pick<RecordingPresentationAssetV1, "id" | "kind" | "contentType">, bytes: Uint8Array): Promise<RecordingPresentationAssetV1> {
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  await writeFile(join(assetsDirectory, sha256), bytes, { flag: "wx", mode: 0o600 });
+  return { ...asset, objectKey: `fixture/${asset.id}`, byteSize: bytes.byteLength, sha256 };
 }
 
 async function decodedMediaIndex(mediaDirectory: string, duration: number, sources: FixtureSources) {
