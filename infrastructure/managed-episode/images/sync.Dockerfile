@@ -43,7 +43,10 @@ COPY --from=healthcheck /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-cer
 COPY --from=build --chown=65532:65532 /out/chalk_sync /opt/chalk
 COPY --from=healthcheck /out/chalk-healthcheck /usr/local/bin/chalk-healthcheck
 
+# Idle schedulers spin by default while they wait for work. On the two processors Sync shares with the API, the deploy
+# and the tunnel, that took more than half of Sync's processor time away from them.
 ENV ERL_CRASH_DUMP=/tmp/erl_crash.dump \
+    ERL_FLAGS="+sbwt none +sbwtdcpu none +sbwtdio none" \
     HOME=/tmp \
     MIX_ENV=prod
 WORKDIR /opt/chalk
