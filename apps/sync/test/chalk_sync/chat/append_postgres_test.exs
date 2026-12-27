@@ -190,7 +190,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
     |> Task.await_many(10_000)
   end
 
-  defp listen() do
+  defp listen do
     {:ok, options} = ChalkSync.Database.listener_options(@database_url)
     listener = start_supervised!({Postgrex.Notifications, options})
 
