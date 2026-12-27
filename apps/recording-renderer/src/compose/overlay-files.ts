@@ -15,6 +15,7 @@ export async function paintOverlays(spans: readonly SceneSpan[], inputs: Verifie
   }
   const fonts = await createFontRegistry(join(fontsDirectory, "excalidraw", "Liberation"));
   const fontFamilies = await fonts.registerSubsetFamily("Figtree", join(fontsDirectory, "Figtree"));
+  const faceFontFamilies = await fonts.registerSubsetFamily("Cascadia", join(fontsDirectory, "excalidraw", "Cascadia"));
   const images = new Map<string, Promise<Image>>();
   const assetPath = (assetId: string): string => {
     const asset = inputs.assets.get(assetId);
@@ -25,6 +26,7 @@ export async function paintOverlays(spans: readonly SceneSpan[], inputs: Verifie
     width: output.width,
     height: output.height,
     fontFamilies,
+    faceFontFamilies,
     loadAsset: (assetId) => {
       let image = images.get(assetId);
       if (image === undefined) {

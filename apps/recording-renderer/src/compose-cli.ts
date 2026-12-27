@@ -9,6 +9,7 @@ import { COMPOSE_RESULT_VERSION } from "./generated/render-contract.js";
 import { paintOverlays } from "./compose/overlay-files.js";
 import { createAnnotationTimeline, type AnnotationGeometry } from "./compose/annotation-timeline.js";
 import { buildSceneSpans, frameCountFor, groupVideoSegments, splitVideoSegments, type VideoSegment } from "./compose/scene.js";
+import { detectSpeech, readVoiceTracks } from "./compose/speech.js";
 import { loadVerifiedRenderInputs, type VerifiedRenderInputs } from "./node/inputs.js";
 import { isMainModule } from "./node/main-module.js";
 import { readComposeRequest, validateResultPath } from "./node/request.js";
@@ -56,7 +57,8 @@ async function main(): Promise<void> {
   const workDirectory = join(inputs.workspaceDirectory, "compose");
   await mkdir(workDirectory, { mode: 0o700 });
   try {
-    const spans = buildSceneSpans(inputs.timeline, inputs.media, output.fps, output);
+    const speech = detectSpeech(await readVoiceTracks(inputs.media, (sourceId) => inputs.mediaFiles.get(sourceId)!.path));
+    const spans = buildSceneSpans({ timeline: inputs.timeline, media: inputs.media, speech, startedAtMs: request.captureReadyAtMs }, output.fps, output);
     const frameCount = frameCountFor(inputs.timeline.clock.durationMs, output.fps);
     const audioPath = join(workDirectory, "audio.m4a");
     const drawn = async (): Promise<readonly string[]> => {

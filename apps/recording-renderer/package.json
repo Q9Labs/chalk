@@ -18,6 +18,7 @@
     "@q9labsai/chalk-react": "workspace:^",
     "@q9labsai/chalk-screen-annotation": "workspace:^",
     "@q9labsai/chalk-whiteboard": "workspace:^",
+    "@q9labsai/facehash": "workspace:^",
     "@q9labsai/recording-presentation": "workspace:^",
     "happy-dom": "^21.0.4",
     "react": "19.2.7",

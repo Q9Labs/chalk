@@ -46,6 +46,7 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@q9labsai/chalk-screen-annotation": source("../../packages/screen-annotation/src/index.ts"),
+      "@q9labsai/facehash": source("../../packages/facehash/src/index.ts"),
       "@q9labsai/recording-presentation": source("../../packages/recording-presentation/src/index.ts"),
       "@q9labsai/chalk-react/headless": source("../../sdks/typescript/react/src/headless.ts"),
       "@q9labsai/chalk-whiteboard": source("../../packages/whiteboard/src/index.ts"),

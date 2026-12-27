@@ -1,20 +1,15 @@
 // fallow-ignore-file complexity -- scene composition maps each presentation rule to one tile or span; the branches are the rules, and the scene and stage-geometry tests cover each one.
-import { choosePrimary, DEFAULT_GRID_OPTIONS, DEFAULT_SPOTLIGHT_OPTIONS, fitGrid, fitSpotlight, screenShareItemId, WHITEBOARD_ITEM_ID, type Participant, type StageBox, type StageItem } from "@q9labsai/chalk-react/headless";
 import { createRecordingPresentationCursor, type RecordingPresentationParticipantV1, type RecordingPresentationSnapshotV1, type RecordingPresentationTimelineV1 } from "@q9labsai/recording-presentation";
 import type { DecodedMediaIndexV1, DecodedVisualSourceV1 } from "../decoded-media.js";
 import type { AnnotationOverlay } from "./annotation-timeline.js";
+import { recordingLayout, type Rect } from "./layout.js";
+import type { Speech } from "./speech.js";
 
-export interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type { Rect } from "./layout.js";
 
 export interface SceneParticipant {
   readonly id: string;
   readonly displayName: string;
-  readonly microphoneMuted: boolean;
   readonly handRaised: boolean;
   readonly speaking: boolean;
   readonly avatarAssetId?: string;
@@ -28,20 +23,33 @@ export interface SceneVideo {
 }
 
 export type SceneTile =
-  | { readonly kind: "participant"; readonly rect: Rect; readonly participant: SceneParticipant; readonly video?: SceneVideo }
+  | { readonly kind: "participant"; readonly rect: Rect; readonly participant: SceneParticipant; readonly prominent: boolean; readonly video?: SceneVideo }
   | { readonly kind: "screen_share"; readonly rect: Rect; readonly participant: SceneParticipant; readonly video?: SceneVideo; readonly annotation?: AnnotationOverlay }
-  | { readonly kind: "whiteboard"; readonly rect: Rect; readonly stateAssetId: string; readonly revision: number };
+  | { readonly kind: "whiteboard"; readonly rect: Rect; readonly stateAssetId: string; readonly revision: number }
+  | { readonly kind: "more"; readonly rect: Rect; readonly count: number };
 
 export interface SceneReaction {
   readonly value: string;
   readonly displayName: string;
 }
 
+export interface SceneFace {
+  readonly rect: Rect;
+  readonly participant: SceneParticipant;
+  readonly video?: SceneVideo;
+}
+
+/** The class's name on its own: the opening, and any stretch with nobody in the room. */
+export interface SceneTitle {
+  readonly name: string;
+  readonly detail?: string;
+  readonly logoAssetId?: string;
+  readonly faces: readonly SceneFace[];
+}
+
 /** Everything the painter draws for a span of frames. Equal scenes paint identically. */
 export interface Scene {
-  readonly spaceName: string;
-  readonly logoAssetId?: string;
-  readonly colorScheme: "light" | "dark";
+  readonly title?: SceneTitle;
   readonly tiles: readonly SceneTile[];
   readonly reactions: readonly SceneReaction[];
 }
@@ -68,14 +76,27 @@ export interface VideoSegment {
   readonly spans: readonly SceneSpan[];
 }
 
-export interface SceneLayout {
+export interface SceneSize {
   readonly width: number;
   readonly height: number;
 }
 
+export interface SceneSources {
+  readonly timeline: RecordingPresentationTimelineV1;
+  readonly media: DecodedMediaIndexV1;
+  readonly speech: Speech;
+  /** When the Recording began, for the date in its opening. */
+  readonly startedAtMs: number;
+}
+
 const FIRST_FRAME_HOLD_MS = 2_000;
-const HEADER_HEIGHT = 48;
-const STAGE_MARGIN = 16;
+/** The opening covers the first pictures and adds no time, so the transcript still lines up. */
+const OPENING_MS = 3_000;
+const SHORTEST_WITH_OPENING_MS = 10_000;
+const DESIGN_WIDTH = 1_280;
+const OPENING_FACES = 6;
+const OPENING_FACE_SIZE = 72;
+const OPENING_FACE_GAP = 12;
 
 export function frameCountFor(durationMs: number, fps: number): number {
   return Math.ceil((durationMs * fps) / 1_000);
@@ -90,18 +111,22 @@ function frameTimeMs(frame: number, fps: number): number {
  * change becomes a frame boundary; between boundaries the scene is constant,
  * so each span is projected once instead of once per frame.
  */
-export function buildSceneSpans(timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1, fps: number, layout: SceneLayout): readonly SceneSpan[] {
+export function buildSceneSpans(sources: SceneSources, fps: number, size: SceneSize): readonly SceneSpan[] {
+  const { timeline, media, speech } = sources;
   const frameCount = frameCountFor(timeline.clock.durationMs, fps);
-  const boundaries = changeFrames(timeline, media, fps, frameCount);
+  const openingMs = timeline.clock.durationMs >= SHORTEST_WITH_OPENING_MS ? OPENING_MS : 0;
+  const boundaries = changeFrames([...changeTimes(timeline, media, speech), openingMs], fps, frameCount);
   const visualSources = new Map(media.sources.filter((source): source is DecodedVisualSourceV1 => source.kind !== "microphone").map((source) => [source.sourceId, source]));
   const cursor = createRecordingPresentationCursor(timeline);
+  const speechAt = createSpeechCursor(speech);
   const spans: SceneSpan[] = [];
   for (const [index, startFrame] of boundaries.entries()) {
     const endFrame = boundaries[index + 1] ?? frameCount;
     const snapshot = cursor.at(frameTimeMs(startFrame, fps));
-    const scene = sceneFor(snapshot, (sourceId) => videoAvailable(visualSources.get(sourceId), snapshot.elapsedMs), layout);
-    const sceneKey = JSON.stringify(scene);
-    appendSceneSpan(spans, { startFrame, endFrame, sceneKey, scene });
+    const room = roomAt(snapshot, speechAt(snapshot.elapsedMs), (sourceId) => videoAvailable(visualSources.get(sourceId), snapshot.elapsedMs));
+    const opening = snapshot.elapsedMs < openingMs;
+    const scene = opening || room.people.length === 0 ? titleScene(room, size, opening ? openingDetail(sources) : undefined) : roomScene(room, size);
+    appendSceneSpan(spans, { startFrame, endFrame, sceneKey: JSON.stringify(scene), scene });
   }
   return spans;
 }
@@ -131,22 +156,22 @@ export function groupVideoSegments(spans: readonly SceneSpan[]): readonly VideoS
 
 function videoPlacements(scene: Scene): readonly VideoPlacement[] {
   const placements: VideoPlacement[] = [];
-  for (const tile of scene.tiles) {
-    if (tile.kind !== "whiteboard" && tile.video !== undefined) placements.push({ sourceId: tile.video.sourceId, rect: tile.rect, fit: tile.video.fit });
+  for (const tile of [...(scene.title?.faces ?? []), ...scene.tiles]) {
+    if ("video" in tile && tile.video !== undefined) placements.push({ sourceId: tile.video.sourceId, rect: tile.rect, fit: tile.video.fit });
   }
   return placements;
 }
 
-function changeFrames(timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1, fps: number, frameCount: number): readonly number[] {
+function changeFrames(times: readonly number[], fps: number, frameCount: number): readonly number[] {
   const frames = new Set<number>();
-  for (const time of changeTimes(timeline, media)) {
+  for (const time of times) {
     const frame = Math.ceil((time * fps) / 1_000);
     if (frame >= 0 && frame < frameCount) frames.add(frame);
   }
   return [...frames].sort((left, right) => left - right);
 }
 
-function changeTimes(timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1): readonly number[] {
+function changeTimes(timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1, speech: Speech): readonly number[] {
   const times = [0];
   for (const event of timeline.events) {
     times.push(event.atMs);
@@ -155,6 +180,8 @@ function changeTimes(timeline: RecordingPresentationTimelineV1, media: DecodedMe
   for (const reaction of timeline.initial.reactions) times.push(reaction.expiresAtMs);
   for (const source of media.sources) times.push(source.startMs, source.endMs);
   for (const gap of media.discontinuities) times.push(gap.startMs, gap.endMs);
+  for (const interval of speech.speaking) times.push(interval.startMs, interval.endMs);
+  for (const turn of speech.turns) times.push(turn.startMs);
   return times;
 }
 
@@ -167,105 +194,126 @@ function videoAvailable(source: DecodedVisualSourceV1 | undefined, elapsedMs: nu
   return true;
 }
 
-/** Mirrors RecordingSpaceView's stage items and the live Stage's geometry, without the chat sidebar. */
-function sceneFor(snapshot: RecordingPresentationSnapshotV1, available: (sourceId: string) => boolean, layout: SceneLayout): Scene {
+interface SpeechMoment {
+  readonly speaking: ReadonlySet<string>;
+  /** People who have held the floor so far, the latest first. */
+  readonly floor: readonly string[];
+}
+
+/** Reads speech forwards only, like the timeline cursor. Before anyone has spoken, the first person who will holds the floor. */
+function createSpeechCursor({ speaking, turns }: Speech): (elapsedMs: number) => SpeechMoment {
+  let floor: readonly string[] = turns.slice(0, 1).map((turn) => turn.participantId);
+  let nextTurn = 0;
+  let nextInterval = 0;
+  let heard: Speech["speaking"] = [];
+  return (elapsedMs) => {
+    for (; turns[nextTurn] !== undefined && turns[nextTurn]!.startMs <= elapsedMs; nextTurn += 1) {
+      const { participantId } = turns[nextTurn]!;
+      floor = [participantId, ...floor.filter((id) => id !== participantId)];
+    }
+    for (; speaking[nextInterval] !== undefined && speaking[nextInterval]!.startMs <= elapsedMs; nextInterval += 1) heard = [...heard, speaking[nextInterval]!];
+    heard = heard.filter((interval) => interval.endMs > elapsedMs);
+    return { speaking: new Set(heard.map((interval) => interval.participantId)), floor };
+  };
+}
+
+interface Person {
+  readonly participant: SceneParticipant;
+  readonly video?: SceneVideo;
+}
+
+/** Who is in the room at one moment, the most visible people first. */
+interface Room {
+  readonly snapshot: RecordingPresentationSnapshotV1;
+  readonly people: readonly Person[];
+  readonly shared: SharedView | undefined;
+  readonly floorId: string | undefined;
+}
+
+type SharedView = { readonly kind: "whiteboard"; readonly stateAssetId: string; readonly revision: number } | { readonly kind: "screen_share"; readonly participant: SceneParticipant; readonly video?: SceneVideo };
+
+function roomAt(snapshot: RecordingPresentationSnapshotV1, speech: SpeechMoment, available: (sourceId: string) => boolean): Room {
   const joined = snapshot.participants.filter((participant) => participant.joined).sort((left, right) => left.joinOrdinal - right.joinOrdinal || left.id.localeCompare(right.id));
-  const byId = new Map(joined.map((participant) => [participant.id, participant]));
-  const visibleMedia = snapshot.media.filter((source) => source.visible && byId.has(source.participantId));
-  const cameraByParticipant = new Map(visibleMedia.filter((source) => source.kind === "camera").map((source) => [source.participantId, source.sourceId]));
-  const items = stageItems(snapshot, joined, byId, visibleMedia);
+  const cameras = new Map(snapshot.media.filter((source) => source.visible && source.kind === "camera").map((source) => [source.participantId, source.sourceId]));
+  const everyone = joined.map((participant): Person => {
+    const cameraId = cameras.get(participant.id);
+    const showsCamera = participant.cameraEnabled && cameraId !== undefined && available(cameraId);
+    return { participant: sceneParticipant(participant, speech), ...(showsCamera ? { video: { sourceId: cameraId, fit: "cover" } } : {}) };
+  });
+  const people = [...everyone.filter((person) => person.video !== undefined), ...everyone.filter((person) => person.video === undefined)];
+  const present = new Set(people.map(({ participant }) => participant.id));
+  return { snapshot, people, shared: sharedView(snapshot, people, available), floorId: speech.floor.find((id) => present.has(id)) };
+}
 
-  const stage: Rect = { x: STAGE_MARGIN, y: HEADER_HEIGHT, width: layout.width - STAGE_MARGIN * 2, height: layout.height - HEADER_HEIGHT - STAGE_MARGIN };
-  const geometry = stageGeometry(items, snapshot.view.layout, stage);
-  const itemsById = new Map(items.map((item) => [item.id, item]));
+function sharedView({ sharedContent, media }: RecordingPresentationSnapshotV1, people: readonly Person[], available: (sourceId: string) => boolean): SharedView | undefined {
+  if (sharedContent.kind === "whiteboard") return { kind: "whiteboard", stateAssetId: sharedContent.stateAssetId, revision: sharedContent.revision };
+  if (sharedContent.kind !== "screen_share") return undefined;
+  const { participantId, sourceId } = sharedContent;
+  const owner = people.find(({ participant }) => participant.id === participantId);
+  if (owner === undefined || !media.some((source) => source.visible && source.sourceId === sourceId)) return undefined;
+  return { kind: "screen_share", participant: owner.participant, ...(available(sourceId) ? { video: { sourceId, fit: "contain" } } : {}) };
+}
+
+/** Shared content, or whoever holds the floor, gets the big area; everyone else sits in the column. */
+function roomScene({ snapshot, people, shared, floorId }: Room, size: SceneSize): Scene {
+  const scale = size.width / DESIGN_WIDTH;
+  const onCanvas = (rect: Rect): Rect => evenRect({ x: rect.x * scale, y: rect.y * scale, width: rect.width * scale, height: rect.height * scale });
+  const speaker = shared === undefined ? (people.find(({ participant }) => participant.id === floorId) ?? people[0]) : undefined;
+  const others = people.filter((person) => person !== speaker);
+  const { main, column, more } = layoutWithSpeaker(others, floorId, size, shared !== undefined);
   const tiles: SceneTile[] = [];
-  for (const frame of geometry.frames) {
-    const item = itemsById.get(frame.id);
-    if (item === undefined || frame.page !== 0) continue;
-    const rect = evenRect({ x: stage.x + frame.x, y: stage.y + frame.y, width: frame.width, height: frame.height });
-    const tile = sceneTile(item, rect, snapshot.sharedContent, byId, cameraByParticipant, available);
-    if (tile !== undefined) tiles.push(tile);
-  }
-
-  const reactions = [...snapshot.reactions].sort((left, right) => left.occurredAtMs - right.occurredAtMs || left.id.localeCompare(right.id)).map((reaction) => ({ value: reaction.value, displayName: reaction.displayName }));
-  return {
-    spaceName: snapshot.space.name,
-    ...(snapshot.space.logoAssetId === undefined ? {} : { logoAssetId: snapshot.space.logoAssetId }),
-    colorScheme: snapshot.profile.theme.colorScheme,
-    tiles,
-    reactions,
-  };
+  if (shared !== undefined) tiles.push({ ...shared, rect: onCanvas(main) });
+  if (speaker !== undefined) tiles.push(personTile(speaker, onCanvas(main), true));
+  for (const { id, rect } of column) tiles.push(personTile(others.find(({ participant }) => participant.id === id)!, onCanvas(rect), false));
+  if (more !== undefined) tiles.push({ kind: "more", rect: onCanvas(more.rect), count: more.count });
+  const reactions = [...snapshot.reactions].sort((left, right) => left.occurredAtMs - right.occurredAtMs || left.id.localeCompare(right.id)).map(({ value, displayName }) => ({ value, displayName }));
+  return { tiles, reactions };
 }
 
-function stageItems(snapshot: RecordingPresentationSnapshotV1, joined: readonly RecordingPresentationParticipantV1[], byId: ReadonlyMap<string, RecordingPresentationParticipantV1>, visibleMedia: RecordingPresentationSnapshotV1["media"]): StageItem[] {
-  const items: StageItem[] = joined.map((participant) => ({ kind: "participant", id: participant.id, participant: stageParticipant(participant) }));
-  const sharedContent = snapshot.sharedContent;
-  if (sharedContent.kind === "screen_share") {
-    const owner = byId.get(sharedContent.participantId);
-    if (owner !== undefined && visibleMedia.some((source) => source.sourceId === sharedContent.sourceId)) items.push({ kind: "screen-share", id: screenShareItemId(owner.id), participant: stageParticipant(owner) });
-  } else if (sharedContent.kind === "whiteboard") {
-    items.push({ kind: "whiteboard", id: WHITEBOARD_ITEM_ID });
-  }
-  return items;
+/** A full column still seats the person talking, in its last place. */
+function layoutWithSpeaker(people: readonly Person[], floorId: string | undefined, size: SceneSize, sharesContent: boolean) {
+  const seats = people.map(({ participant, video }) => ({ id: participant.id, camera: video !== undefined }));
+  const layout = (order: typeof seats) => recordingLayout(DESIGN_WIDTH, (size.height * DESIGN_WIDTH) / size.width, order, sharesContent);
+  const first = layout(seats);
+  const speaker = seats.find((seat) => seat.id === floorId);
+  if (first.more === undefined || speaker === undefined || first.column.some((tile) => tile.id === floorId)) return first;
+  const rest = seats.filter((seat) => seat !== speaker);
+  return layout([...rest.slice(0, Math.max(0, first.column.length - 1)), speaker, ...rest.slice(Math.max(0, first.column.length - 1))]);
 }
 
-function stageGeometry(items: readonly StageItem[], layout: RecordingPresentationSnapshotV1["view"]["layout"], stage: Rect) {
-  const box: StageBox = { width: stage.width, height: stage.height };
-  const primary = layout === "grid" ? null : choosePrimary(items, { layout: "focus", pinnedId: null, lastSpeakerId: null, seenAt: new Map(items.map((item, index) => [item.id, index])) });
-  return primary === null
-    ? fitGrid(
-        box,
-        items.map((item) => item.id),
-        DEFAULT_GRID_OPTIONS,
-      )
-    : fitSpotlight(
-        box,
-        primary.id,
-        items.filter((item) => item.id !== primary.id).map((item) => item.id),
-        DEFAULT_SPOTLIGHT_OPTIONS,
-      );
+function personTile({ participant, video }: Person, rect: Rect, prominent: boolean): SceneTile {
+  return { kind: "participant", rect, participant, prominent, ...(video === undefined ? {} : { video }) };
 }
 
-function sceneTile(item: StageItem, rect: Rect, sharedContent: RecordingPresentationSnapshotV1["sharedContent"], byId: ReadonlyMap<string, RecordingPresentationParticipantV1>, cameraByParticipant: ReadonlyMap<string, string>, available: (sourceId: string) => boolean): SceneTile | undefined {
-  if (item.kind === "whiteboard") return sharedContent.kind === "whiteboard" ? { kind: "whiteboard", rect, stateAssetId: sharedContent.stateAssetId, revision: sharedContent.revision } : undefined;
-  if (item.kind === "document") return undefined;
-  const participant = byId.get(item.participant.id);
-  if (participant === undefined) return undefined;
-  if (item.kind === "screen-share") return screenShareTile(rect, participant, sharedContent, available);
-  return cameraTile(rect, participant, cameraByParticipant, available);
+function titleScene({ snapshot, people }: Room, size: SceneSize, detail: string | undefined): Scene {
+  const scale = size.width / DESIGN_WIDTH;
+  const shown = people.slice(0, OPENING_FACES);
+  const step = OPENING_FACE_SIZE + OPENING_FACE_GAP;
+  const left = (DESIGN_WIDTH - (shown.length * step - OPENING_FACE_GAP)) / 2;
+  const top = size.height / scale / 2 - 112;
+  const faces = shown.map(({ participant, video }, index): SceneFace => {
+    const rect = evenRect({ x: (left + index * step) * scale, y: top * scale, width: OPENING_FACE_SIZE * scale, height: OPENING_FACE_SIZE * scale });
+    return { rect, participant: { ...participant, speaking: false, handRaised: false }, ...(video === undefined ? {} : { video }) };
+  });
+  const { name, logoAssetId } = snapshot.space;
+  return { title: { name, faces, ...(detail === undefined ? {} : { detail }), ...(logoAssetId === undefined ? {} : { logoAssetId }) }, tiles: [], reactions: [] };
 }
 
-function screenShareTile(rect: Rect, participant: RecordingPresentationParticipantV1, sharedContent: RecordingPresentationSnapshotV1["sharedContent"], available: (sourceId: string) => boolean): SceneTile {
-  const sourceId = sharedContent.kind === "screen_share" ? sharedContent.sourceId : undefined;
-  return { kind: "screen_share", rect, participant: sceneParticipant(participant), ...(sourceId !== undefined && available(sourceId) ? { video: { sourceId, fit: "contain" } } : {}) };
+function openingDetail({ timeline, startedAtMs }: SceneSources): string {
+  const { locale, timeZone } = timeline.initial.profile;
+  const part = (options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(startedAtMs);
+  const minutes = Math.round(timeline.clock.durationMs / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const length = [hours > 0 ? `${hours}h` : "", minutes % 60 > 0 ? `${minutes % 60}m` : ""].filter(Boolean).join(" ");
+  return [`${part({ weekday: "long" })} ${part({ day: "numeric" })} ${part({ month: "long" })}`, length].filter(Boolean).join(" · ");
 }
 
-function cameraTile(rect: Rect, participant: RecordingPresentationParticipantV1, cameraByParticipant: ReadonlyMap<string, string>, available: (sourceId: string) => boolean): SceneTile {
-  const cameraSourceId = cameraByParticipant.get(participant.id);
-  const showsCamera = participant.cameraEnabled && cameraSourceId !== undefined && available(cameraSourceId);
-  return { kind: "participant", rect, participant: sceneParticipant(participant), ...(showsCamera ? { video: { sourceId: cameraSourceId, fit: "cover" } } : {}) };
-}
-
-function stageParticipant(participant: RecordingPresentationParticipantV1): Participant {
+function sceneParticipant(participant: RecordingPresentationParticipantV1, speech: SpeechMoment): SceneParticipant {
   return {
     id: participant.id,
     displayName: participant.displayName,
-    isSpeaking: participant.speaking,
-    isActiveSpeaker: participant.activeSpeaker,
-    isMuted: participant.microphoneMuted,
-    isVideoEnabled: participant.cameraEnabled,
-    isScreenSharing: participant.screenShareEnabled,
-    isHandRaised: participant.handRaised,
-  };
-}
-
-function sceneParticipant(participant: RecordingPresentationParticipantV1): SceneParticipant {
-  return {
-    id: participant.id,
-    displayName: participant.displayName,
-    microphoneMuted: participant.microphoneMuted,
     handRaised: participant.handRaised,
-    speaking: participant.speaking || participant.activeSpeaker,
+    speaking: speech.speaking.has(participant.id),
     ...(participant.avatarAssetId === undefined ? {} : { avatarAssetId: participant.avatarAssetId }),
   };
 }
@@ -294,9 +342,7 @@ export function splitVideoSegments(segments: readonly VideoSegment[], maxFrames:
     return Array.from({ length: count }, (_, index) => {
       const startFrame = segment.startFrame + index * maxFrames;
       const endFrame = Math.min(segment.endFrame, startFrame + maxFrames);
-      const spans = segment.spans
-        .filter((span) => span.startFrame < endFrame && span.endFrame > startFrame)
-        .map((span) => ({ ...span, startFrame: Math.max(span.startFrame, startFrame), endFrame: Math.min(span.endFrame, endFrame) }));
+      const spans = segment.spans.filter((span) => span.startFrame < endFrame && span.endFrame > startFrame).map((span) => ({ ...span, startFrame: Math.max(span.startFrame, startFrame), endFrame: Math.min(span.endFrame, endFrame) }));
       return { ...segment, startFrame, endFrame, spans };
     });
   });

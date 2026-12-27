@@ -16,10 +16,11 @@ export const RECORDING_ID = "00000000-0000-4000-8000-000000000201";
 export const EPISODE_ID = "00000000-0000-4000-8000-000000000202";
 export const ORIGIN_AUTHORITY_ID = "00000000-0000-4000-8000-000000000204";
 const SPACE_ID = "00000000-0000-4000-8000-000000000203";
+/** `talks` is an FFmpeg expression of when each person is heard. Riley also says one second over Avery, which must not take the picture. */
 export const PEOPLE = [
-  { id: "00000000-0000-4000-8000-000000000211", name: "Avery Chen", hue: 0 },
-  { id: "00000000-0000-4000-8000-000000000212", name: "Morgan Diaz", hue: 120 },
-  { id: "00000000-0000-4000-8000-000000000213", name: "Riley Okafor", hue: 240 },
+  { id: "00000000-0000-4000-8000-000000000211", name: "Avery Chen", hue: 0, talks: "between(mod(t,24),0,12)" },
+  { id: "00000000-0000-4000-8000-000000000212", name: "Morgan Diaz", hue: 120, talks: "between(mod(t,24),13,18)" },
+  { id: "00000000-0000-4000-8000-000000000213", name: "Riley Okafor", hue: 240, talks: "between(mod(t,24),19,24)+between(mod(t,24),6,7)" },
 ] as const;
 const LATE_JOINER = { id: "00000000-0000-4000-8000-000000000214", name: "Jordan Park" };
 const REACTIONS: readonly RecordingPresentationReactionV1["value"][] = ["👍", "🎉", "❤️", "😂", "😮"];
@@ -30,11 +31,11 @@ export interface FixtureShape {
   readonly durationMs: number;
   readonly width: number;
   readonly height: number;
-  readonly colorScheme: "light" | "dark";
 }
 
 export interface FixtureSources {
   readonly cameras: readonly RecordingMediaSourceV1[];
+  readonly microphones: readonly RecordingMediaSourceV1[];
   readonly screen: RecordingMediaSourceV1;
   readonly screenStartMs: number;
   readonly screenEndMs: number;
@@ -61,20 +62,6 @@ function participant(id: string, displayName: string, joinOrdinal: number, overr
     handRaised: false,
     ...overrides,
   };
-}
-
-/** The active speaker rotates every four seconds. */
-function speakerEvents(durationMs: number): EventDraft[] {
-  const events: EventDraft[] = [];
-  let previousSpeaker: string = PEOPLE[0].id;
-  for (let atMs = 4_000, turn = 1; atMs < durationMs; atMs += 4_000, turn += 1) {
-    const speaker = PEOPLE[turn % PEOPLE.length]!.id;
-    events.push({ atMs, kind: "participant_speaking_changed", participantId: previousSpeaker, speaking: false });
-    events.push({ atMs, kind: "participant_speaking_changed", participantId: speaker, speaking: true });
-    events.push({ atMs, kind: "active_speaker_changed", participantId: speaker });
-    previousSpeaker = speaker;
-  }
-  return events;
 }
 
 function reactionEvents(durationMs: number): EventDraft[] {
@@ -111,8 +98,8 @@ function sceneEvents(durationMs: number, sources: FixtureSources): EventDraft[] 
 }
 
 export function fixtureTimeline(shape: FixtureShape, sources: FixtureSources, assets: readonly RecordingPresentationAssetV1[]): RecordingPresentationTimelineV1 {
-  const { durationMs, colorScheme } = shape;
-  const drafts = [...speakerEvents(durationMs), ...reactionEvents(durationMs), ...sceneEvents(durationMs, sources)];
+  const { durationMs } = shape;
+  const drafts = [...reactionEvents(durationMs), ...sceneEvents(durationMs, sources)];
   const events = drafts.sort((left, right) => left.atMs - right.atMs).map((event, index) => ({ ...event, sequence: index + 1 }));
   return parseRecordingPresentationTimelineV1({
     schemaVersion: "recording_presentation.v1",
@@ -129,12 +116,12 @@ export function fixtureTimeline(shape: FixtureShape, sources: FixtureSources, as
         locale: "en",
         timeZone: "UTC",
         fontAssetIds: [],
-        theme: { skin: "classic", colorScheme, palette: colorScheme === "dark" ? "warm-charcoal" : "light", texture: "none", stageBackground: true, generatedAvatars: true },
+        theme: { skin: "classic", colorScheme: "light", palette: "light", texture: "none", stageBackground: true, generatedAvatars: true },
       },
       space: { id: SPACE_ID, name: "Weekly design review" },
       view: { layout: "grid", sidebar: "chat" },
-      participants: PEOPLE.map((person, index) => participant(person.id, person.name, index + 1, { speaking: index === 0, activeSpeaker: index === 0, microphoneMuted: index === 2 })),
-      media: [...sources.cameras.map((camera) => ({ ...camera, visible: true })), { ...sources.screen, visible: false }],
+      participants: PEOPLE.map((person, index) => participant(person.id, person.name, index + 1, { handRaised: index === 2 })),
+      media: [...sources.cameras, ...sources.microphones, { ...sources.screen, visible: false }],
       chat: { retainedFloorSequence: null, headSequence: 0, messages: [] },
       sharedContent: { kind: "none" },
       reactions: [],

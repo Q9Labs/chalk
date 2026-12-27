@@ -1,6 +1,7 @@
-import { createPaintKit, ellipsize, RECORDING, roundedPath, THEMES, type PaintKit, type PaintKitOptions, type Theme } from "./draw.js";
-import { paintTile } from "./paint-tiles.js";
-import type { Scene } from "./scene.js";
+import { COLORS, createPaintKit, drawContained, ellipsize, roundedPath, type PaintKit, type PaintKitOptions } from "./draw.js";
+import { clearVideo, paintTile } from "./paint-tiles.js";
+import { paintFace } from "./paint-face.js";
+import type { Scene, SceneTile, SceneTitle } from "./scene.js";
 
 const MAX_REACTIONS = 4;
 
@@ -15,76 +16,66 @@ export function createPainter(options: PainterOptions): Painter {
   const kit = createPaintKit(options);
   return {
     async paint(scene) {
-      const theme = THEMES[scene.colorScheme];
       const { context, width, height } = kit;
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, width, height);
-      context.fillStyle = theme.paper;
+      context.fillStyle = COLORS.stage;
       context.fillRect(0, 0, width, height);
-      await paintHeader(kit, scene, theme);
-      for (const tile of scene.tiles) await paintTile(kit, tile, scene);
-      paintReactions(kit, scene, theme);
+      if (scene.title !== undefined) await paintTitle(kit, scene.title);
+      for (const tile of scene.tiles) await paintTile(kit, tile);
+      const [main] = scene.tiles;
+      if (main !== undefined) paintReactions(kit, scene, main);
       return await kit.canvas.encode("png");
     },
   };
 }
 
-async function paintHeader(kit: PaintKit, scene: Scene, theme: Theme): Promise<void> {
-  const { context, px, font, width } = kit;
-  const centerY = px(24);
-  let textX = px(16);
-  if (scene.logoAssetId !== undefined) {
-    const logo = await kit.loadAsset(scene.logoAssetId);
-    const size = px(24);
-    roundedPath(context, { x: textX, y: centerY - size / 2, width: size, height: size }, px(6));
-    context.save();
-    context.clip();
-    context.drawImage(logo, textX, centerY - size / 2, size, size);
-    context.restore();
-    textX += size + px(10);
+async function paintTitle(kit: PaintKit, title: SceneTitle): Promise<void> {
+  const { context, px, font, width, height } = kit;
+  for (const { rect, participant, video } of title.faces) {
+    if (video === undefined) await paintFace(kit, participant, rect);
+    else clearVideo(kit, rect, rect.width / 2);
   }
-  context.fillStyle = theme.ink;
-  context.font = font(600, 15);
+  const centerX = width / 2;
+  const nameY = height / 2 + px(24);
+  if (title.faces.length === 0 && title.logoAssetId !== undefined) {
+    const size = px(72);
+    drawContained(context, await kit.loadAsset(title.logoAssetId), { x: centerX - size / 2, y: height / 2 - px(112), width: size, height: size });
+  }
+  context.textAlign = "center";
   context.textBaseline = "middle";
-  context.textAlign = "left";
-  context.fillText(ellipsize(context, scene.spaceName, width * 0.6), textX, centerY);
-
-  context.font = font(600, 12);
-  const label = "REC";
-  const labelWidth = context.measureText(label).width;
-  const labelX = width - px(16) - labelWidth;
-  context.fillStyle = RECORDING;
-  context.beginPath();
-  context.arc(labelX - px(10), centerY, px(4), 0, Math.PI * 2);
-  context.fill();
-  context.fillStyle = theme.ink2;
-  context.fillText(label, labelX, centerY);
+  context.fillStyle = COLORS.textStrong;
+  context.font = font(600, 56);
+  context.letterSpacing = `${px(-1.4)}px`;
+  context.fillText(ellipsize(context, title.name, width - px(160)), centerX, nameY);
+  context.letterSpacing = "0px";
+  if (title.detail === undefined) return;
+  context.fillStyle = COLORS.mutedText;
+  context.font = font(500, 20);
+  context.fillText(title.detail, centerX, nameY + px(58));
 }
 
-function paintReactions(kit: PaintKit, scene: Scene, theme: Theme): void {
+function paintReactions(kit: PaintKit, scene: Scene, main: SceneTile): void {
   const { context, px, font } = kit;
-  const shown = scene.reactions.slice(-MAX_REACTIONS);
-  let y = kit.height - px(16) - px(48);
+  // Reactions stack upwards from the big area's corner, clear of the name in it.
+  const nameTag = main.kind === "participant" ? px(56) : 0;
+  let y = main.rect.y + main.rect.height - px(16) - nameTag;
   context.textBaseline = "middle";
   context.textAlign = "left";
-  for (const reaction of shown.toReversed()) {
+  for (const reaction of scene.reactions.slice(-MAX_REACTIONS).toReversed()) {
     context.font = font(500, 13);
     const name = ellipsize(context, reaction.displayName, px(160));
     const nameWidth = context.measureText(name).width;
     context.font = font(400, 20);
     const emojiWidth = context.measureText(reaction.value).width;
     const height = px(36);
-    const width = px(12) + emojiWidth + px(8) + nameWidth + px(14);
-    const x = px(28);
-    context.fillStyle = theme.surface;
-    roundedPath(context, { x, y: y - height, width, height }, px(18));
+    const x = main.rect.x + px(16);
+    context.fillStyle = COLORS.overlay;
+    roundedPath(context, { x, y: y - height, width: px(12) + emojiWidth + px(8) + nameWidth + px(14), height }, height / 2);
     context.fill();
-    context.strokeStyle = theme.line;
-    context.lineWidth = px(1);
-    context.stroke();
+    context.fillStyle = COLORS.onOverlay;
     context.fillText(reaction.value, x + px(12), y - height / 2 + px(1));
     context.font = font(500, 13);
-    context.fillStyle = theme.ink;
     context.fillText(name, x + px(12) + emojiWidth + px(8), y - height / 2);
     y -= height + px(8);
   }

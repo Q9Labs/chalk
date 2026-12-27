@@ -16,7 +16,6 @@ interface FixtureArguments {
   readonly height: number;
   readonly durationMs: number;
   readonly fps: number;
-  readonly colorScheme: "light" | "dark";
   readonly mediaDirectory?: string;
 }
 
@@ -25,7 +24,7 @@ interface FileFacts {
   readonly sha256: string;
 }
 
-const MEDIA_FILES = ["cam1.webm", "cam2.webm", "cam3.webm", "screen.webm", "mix.wav"];
+const MEDIA_FILES = ["cam1.webm", "cam2.webm", "cam3.webm", "screen.webm", "mic1.wav", "mic2.wav", "mic3.wav", "mix.wav"];
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -38,6 +37,7 @@ async function main(): Promise<void> {
   const assets = await writeWhiteboardAssets(assetsDirectory);
   const sources: FixtureSources = {
     cameras: await Promise.all(PEOPLE.map((person, index) => sourceFor(person.id, "camera", `camera-${index + 1}`))),
+    microphones: await Promise.all(PEOPLE.map((person, index) => sourceFor(person.id, "microphone", `microphone-${index + 1}`))),
     screen: await sourceFor(PEOPLE[1].id, "screen_share", "screen-1"),
     screenStartMs,
     screenEndMs,
@@ -66,6 +66,7 @@ async function main(): Promise<void> {
     height: args.height,
     fps: args.fps,
     duration_ms: duration,
+    capture_ready_at_ms: Date.UTC(2026, 11, 27, 10, 47),
   });
   process.stdout.write(`${JSON.stringify({ requestPath, resultPath: join(args.outputDirectory, "compose-result.json"), outputPath: join(args.outputDirectory, "export.mp4") })}\n`);
 }
@@ -97,9 +98,7 @@ async function decodedMediaIndex(mediaDirectory: string, duration: number, sourc
       track_id: source.trackId,
       track_epoch: source.epoch,
       kind: source.kind,
-      codec: "vp8",
-      container: "webm",
-      content_type: "video/webm",
+      ...(source.kind === "microphone" ? { codec: "pcm_s16le", container: "wav", content_type: "audio/wav", sample_rate_hz: 48_000, channels: 1 } : { codec: "vp8", container: "webm", content_type: "video/webm" }),
       path: file,
       byte_size: facts.byteSize,
       sha256: facts.sha256,
@@ -113,7 +112,11 @@ async function decodedMediaIndex(mediaDirectory: string, duration: number, sourc
     recording_id: RECORDING_ID,
     episode_id: EPISODE_ID,
     clock: { origin: "capture_ready", timebase: "recording_relative_ms", origin_authority_id: ORIGIN_AUTHORITY_ID, capture_epoch: 1, duration_ms: duration },
-    sources: [...(await Promise.all(sources.cameras.map((camera, index) => sourceEntry(camera, `cam${index + 1}.webm`, 0, duration)))), await sourceEntry(sources.screen, "screen.webm", sources.screenStartMs, sources.screenEndMs)],
+    sources: [
+      ...(await Promise.all(sources.cameras.map((camera, index) => sourceEntry(camera, `cam${index + 1}.webm`, 0, duration)))),
+      ...(await Promise.all(sources.microphones.map((microphone, index) => sourceEntry(microphone, `mic${index + 1}.wav`, 0, duration)))),
+      await sourceEntry(sources.screen, "screen.webm", sources.screenStartMs, sources.screenEndMs),
+    ],
     mix: { path: "mix.wav", codec: "pcm_s16le", container: "wav", content_type: "audio/wav", sample_rate_hz: 48_000, channels: 2, byte_size: mixFacts.byteSize, sha256: mixFacts.sha256, start_ms: 0, end_ms: duration },
     discontinuities: [{ source_id: sources.screen.sourceId, track_id: sources.screen.trackId, track_epoch: 1, start_ms: momentAt(duration, 0.4), end_ms: momentAt(duration, 0.42), reason: "source_gap" }],
   };
@@ -132,7 +135,12 @@ async function prepareMedia(args: FixtureArguments, mediaDirectory: string, scre
     await ffmpeg(["-f", "lavfi", "-i", `testsrc2=size=640x480:rate=30:duration=${seconds}`], ["-vf", `hue=h=${person.hue}`, ...vp8, join(mediaDirectory, `cam${index + 1}.webm`)]);
   }
   await ffmpeg(["-f", "lavfi", "-i", `testsrc=size=1280x720:rate=30:duration=${screenDurationMs / 1_000}`], [...vp8, join(mediaDirectory, "screen.webm")]);
-  await ffmpeg(["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000:duration=${seconds}`], ["-ac", "2", "-c:a", "pcm_s16le", join(mediaDirectory, "mix.wav")]);
+  for (const [index, person] of PEOPLE.entries()) {
+    const voice = `anoisesrc=color=pink:sample_rate=48000:seed=${index + 1}:duration=${seconds},volume='if(${person.talks},0.5,0.002)':eval=frame`;
+    await ffmpeg(["-f", "lavfi", "-i", voice], ["-ac", "1", "-c:a", "pcm_s16le", join(mediaDirectory, `mic${index + 1}.wav`)]);
+  }
+  const microphones = PEOPLE.flatMap((_, index) => ["-i", join(mediaDirectory, `mic${index + 1}.wav`)]);
+  await ffmpeg(microphones, ["-filter_complex", `amix=inputs=${PEOPLE.length}:normalize=0`, "-ac", "2", "-c:a", "pcm_s16le", join(mediaDirectory, "mix.wav")]);
 }
 
 async function createFixtureDirectories(outputDirectory: string): Promise<{ assetsDirectory: string; mediaDirectory: string }> {
@@ -176,12 +184,10 @@ function fixtureOptions(values: readonly string[], usage: string): ReadonlyMap<s
 }
 
 export function parseArguments(values: readonly string[]): FixtureArguments {
-  const usage = "usage: compose-fixture --output <absolute-path> [--width 1280] [--height 720] [--duration-ms 120000] [--fps 15] [--color-scheme light|dark] [--media <dir with cam1-3.webm, screen.webm, mix.wav>]";
+  const usage = "usage: compose-fixture --output <absolute-path> [--width 1280] [--height 720] [--duration-ms 120000] [--fps 15] [--media <dir with cam1-3.webm, screen.webm, mic1-3.wav, mix.wav>]";
   const options = fixtureOptions(values, usage);
   const outputDirectory = options.get("--output");
   if (outputDirectory === undefined || !isAbsolute(outputDirectory)) throw new TypeError(usage);
-  const colorScheme = options.get("--color-scheme") ?? "light";
-  if (colorScheme !== "light" && colorScheme !== "dark") throw new TypeError(usage);
   const number = (key: string, fallback: number) => Number(options.get(key) ?? fallback);
   const durationMs = number("--duration-ms", 120_000);
   if (!Number.isSafeInteger(durationMs) || durationMs < 10_000) throw new TypeError("--duration-ms must be at least 10000");
@@ -192,7 +198,6 @@ export function parseArguments(values: readonly string[]): FixtureArguments {
     height: number("--height", 720),
     durationMs,
     fps: number("--fps", 15),
-    colorScheme,
     ...(mediaDirectory === undefined ? {} : { mediaDirectory }),
   };
 }
