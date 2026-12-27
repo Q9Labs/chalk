@@ -1786,6 +1786,10 @@
   opacity: 0;
 }
 
+.site .dash .player.playing:not(:hover):not(:has(:focus-visible)) .pcap {
+  bottom: 2.5cqw;
+}
+
 .site .dash .pcap {
   position: absolute;
   left: 9%;
