@@ -19,7 +19,10 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
     connections = SyncPostgres.start_connections(@database_url, 8)
     Enum.each(connections, &Process.unlink/1)
     Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
-    fixture = SyncPostgres.seed_episode(hd(connections), 2)
+    fixture =
+      SyncPostgres.seed_episode(hd(connections), 2, %{}, %{
+        participants: [%{role: "owner"}, %{role: "collaborator"}]
+      })
 
     on_exit(fn ->
       SyncPostgres.cleanup(hd(connections), fixture.episode)
@@ -39,7 +42,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
   end
 
   test "a message is announced with its save: the message first, then the head", ctx do
-    listen(ctx)
+    listen()
     {:ok, %{outcome: :committed, message: message, head: head}} = say(ctx.sender, "hello")
     assert head == %{head_sequence: "1", retained_floor_sequence: "1"}
 
@@ -57,7 +60,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
   end
 
   test "a message too long for a notification leaves the head to make everybody fetch it", ctx do
-    listen(ctx)
+    listen()
     text = String.duplicate("ш", 4_000)
     assert {:ok, %{message: %{text: ^text}}} = say(ctx.sender, text, "long")
     assert {:chat_head, %{"head_sequence" => "1"}} = notification()
@@ -65,7 +68,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
   end
 
   test "the same message sent many times at once is saved and announced once", ctx do
-    listen(ctx)
+    listen()
 
     outcomes =
       at_once(ctx, 1..16, fn _ ->
@@ -111,7 +114,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
   end
 
   test "a save cut off halfway leaves no message and tells nobody, and the retry saves it", ctx do
-    listen(ctx)
+    listen()
     {:ok, _first} = say(ctx.other, "first")
     {{:chat_message, _}, {:chat_head, _}} = {notification(), notification()}
     [holder, victim | _rest] = ctx.connections
@@ -186,10 +189,12 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
     |> Task.await_many(10_000)
   end
 
-  defp listen(_ctx) do
+  defp listen() do
     {:ok, options} = ChalkSync.Database.listener_options(@database_url)
     listener = start_supervised!({Postgrex.Notifications, options})
-    for channel <- PostgresNotifications.channels(), do: Postgrex.Notifications.listen!(listener, channel)
+
+    for channel <- PostgresNotifications.channels(),
+        do: Postgrex.Notifications.listen!(listener, channel)
   end
 
   defp notification do
