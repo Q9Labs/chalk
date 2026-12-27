@@ -116,7 +116,14 @@ defmodule ChalkSync.Fanout.PostgresNotifications do
     {:noreply, state}
   end
 
-  def handle_info({Listener, _status}, state), do: {:noreply, state}
+  def handle_info({Listener, :ready}, state) do
+    {:ok, _task} =
+      Task.Supervisor.start_child(ChalkSync.CommandTaskSupervisor, &Chat.announce_heads/0)
+
+    {:noreply, state}
+  end
+
+  def handle_info({Listener, :offline}, state), do: {:noreply, state}
 
   defp parse_payload(payload) do
     with [tenant_id, space_id, episode_id, encoded_revision] <- String.split(payload, ":"),

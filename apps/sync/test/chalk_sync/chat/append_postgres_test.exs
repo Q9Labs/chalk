@@ -5,6 +5,7 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
   alias ChalkSync.Chat
   alias ChalkSync.Chat.Repository.Postgres, as: Repository
   alias ChalkSync.Contract.GeneratedV1
+  alias ChalkSync.Database.Listener
   alias ChalkSync.Fanout.Collaboration
   alias ChalkSync.Fanout.Collaboration.PostgresNotifications
   alias ChalkSync.SyncPostgres
@@ -170,6 +171,18 @@ defmodule ChalkSync.Chat.AppendPostgresTest do
 
     Collaboration.accept_external(fanout, :chat_message, ctx.episode, frame)
     refute_receive {:collaboration_frame, %{"type" => "chat_message"}}, 100
+  end
+
+  test "a class hears how far its chat is when Sync listens again after a break", ctx do
+    :ok = Collaboration.subscribe(ctx.episode)
+    on_exit(fn -> Collaboration.unsubscribe(ctx.episode) end)
+    {:ok, %{outcome: :committed}} = say(ctx.sender, "said while nobody listened")
+    refute_receive {:collaboration_frame, _frame}, 100
+
+    {:noreply, :state} =
+      ChalkSync.Fanout.PostgresNotifications.handle_info({Listener, :ready}, :state)
+
+    assert_receive {:collaboration_frame, %{"type" => "chat_head", "head_sequence" => "1"}}, 1_000
   end
 
   defp say(identity, text, name \\ nil) do

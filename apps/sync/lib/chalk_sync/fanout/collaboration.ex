@@ -85,6 +85,10 @@ defmodule ChalkSync.Fanout.Collaboration do
     GenServer.cast(server, {:external, key(episode), frame})
   end
 
+  @doc "The classes with somebody in them on this node."
+  @spec episodes(GenServer.server()) :: [EpisodeKey.t()]
+  def episodes(server \\ __MODULE__), do: GenServer.call(server, :episodes)
+
   @spec stats(GenServer.server()) :: %{
           episodes: non_neg_integer(),
           subscribers: non_neg_integer()
@@ -139,6 +143,8 @@ defmodule ChalkSync.Fanout.Collaboration do
 
   def handle_call({:publish, episode, frame}, _from, state),
     do: {:reply, state.transport, deliver(state, key(episode), frame)}
+
+  def handle_call(:episodes, _from, state), do: {:reply, Map.keys(state.subscribers), state}
 
   def handle_call(:stats, _from, state) do
     subscribers =
@@ -247,7 +253,8 @@ defmodule ChalkSync.Fanout.Collaboration do
     end
   end
 
-  defp chat_head_frame(head) do
+  @spec chat_head_frame(map()) :: map()
+  def chat_head_frame(head) do
     %{
       "type" => "chat_head",
       "head_sequence" => head.head_sequence,
@@ -256,9 +263,10 @@ defmodule ChalkSync.Fanout.Collaboration do
   end
 
   defp key(episode) do
-    {
-      String.downcase(episode.tenant_id),
-      String.downcase(episode.episode_id)
+    %EpisodeKey{
+      tenant_id: String.downcase(episode.tenant_id),
+      space_id: String.downcase(episode.space_id),
+      episode_id: String.downcase(episode.episode_id)
     }
   end
 end
