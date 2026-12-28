@@ -1,5 +1,6 @@
 import { axiom, chunks, quote, withFields } from "./axiom.mjs";
 import { readDatabase } from "./database.mjs";
+import { LOOKBACK_MS, RELEASE_QUERY } from "./releases.mjs";
 import { attr, normalizeRow } from "./rows.mjs";
 
 const DEADLINE_MS = 40_000;
@@ -38,11 +39,11 @@ function episodeWindow(dbRows, read) {
 export async function readSources({ episodeId, env, fetchImpl = fetch, now = Date.now(), deadlineMs = DEADLINE_MS, databaseDays, axiomDays, readDb = readDatabase }) {
   const gaps = [];
   const signal = AbortSignal.timeout(deadlineMs);
-  const tolerate = async (label, source, work, empty) => {
+  const tolerate = async (label, source, work, empty, blocks = true) => {
     try {
       return await work();
     } catch (error) {
-      gaps.push({ source, blocks: true, what: `${label} could not be read (${signal.aborted ? `the ${deadlineMs / 1000} s deadline passed` : error.message.slice(0, 200)}), so the diagnosis leaves it out` });
+      gaps.push({ source, blocks, what: `${label} could not be read (${signal.aborted ? `the ${deadlineMs / 1000} s deadline passed` : error.message.slice(0, 200)}), so the diagnosis leaves it out` });
       return empty;
     }
   };
@@ -78,10 +79,12 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
     return result.rows;
   };
 
-  const [logRows, statRows, syncRows] = await Promise.all([
+  const [logRows, statRows, syncRows, releaseRows] = await Promise.all([
     tolerate("The log dataset", "axiom", async () => note("The query by Episode id", await ask(logs)(`where ['attributes.episode_id'] == ${quote(episodeId)} and not (${MEDIA_STATS})`)), []),
     tolerate("The node's media stats", "sfu", async () => note("The query for the node's media stats", await ask(logs)(`where ['attributes.episode_id'] == ${quote(episodeId)} and ${MEDIA_STATS}`)), []),
     tolerate("The trace dataset", "sync", async () => note("The Sync span query", await ask(traces)(`search ${JSON.stringify(episodeId)}`)), []),
+    // The deploys around the call are context, so a failed read of them never holds back the verdict.
+    tolerate("The deploy markers", "axiom", async () => (await ask(logs, { start: span.start - LOOKBACK_MS })(RELEASE_QUERY)).rows, [], false),
   ]);
 
   const first = [...logRows, ...statRows]
@@ -151,7 +154,7 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
           [],
         );
 
-  return { rows: dedupe([...first, ...second, ...probe.map((row) => normalizeRow(row))]), gaps };
+  return { rows: dedupe([...first, ...second, ...[...probe, ...releaseRows].map((row) => normalizeRow(row))]), gaps };
 }
 
 /** One copy of each row: a row read twice by two queries counts once, and so does a client upload replayed under the same source and seq. */

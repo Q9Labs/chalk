@@ -74,6 +74,8 @@
     "recording.completion.recovery.request": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.entrance.failed": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.entrance.prewarmed": "a Recording's capture, render or recovery step: only Postgres job state is read",
+    "recording.job_passed_over": "a Recording's capture, render or recovery step: only Postgres job state is read",
+    "recording.job_passed_over.failed": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.job_recovered": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.left_out_unnoted": "the list of people a full Recording leaves out could not be written yet; the plan and the call are not touched",
     "recording.pipeline_maintenance.completed": "a Recording's capture, render or recovery step: only Postgres job state is read",

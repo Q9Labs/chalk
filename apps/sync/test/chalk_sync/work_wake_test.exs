@@ -37,7 +37,8 @@ defmodule ChalkSync.WorkWakeTest do
       Process.register(forwarder, name)
     end
 
-    start_supervised!({WorkWake, url: @database_url, name: :work_wake_test})
+    start_supervised!({WorkWake, name: :work_wake_test})
+    start_supervised!(SyncPostgres.listener(@database_url))
     # LISTEN is established: every consumer polls once to catch up.
     assert_receive {:wake, :lifecycle, _at}, 5_000
     assert_receive {:wake, :external, _at}, 1_000
@@ -93,7 +94,10 @@ defmodule ChalkSync.WorkWakeTest do
     %{num_rows: 1} =
       Postgrex.query!(
         connection,
-        "select pg_terminate_backend(pid) from pg_stat_activity where query = 'LISTEN chalk_sync_work'",
+        """
+        select pg_terminate_backend(pid) from pg_stat_activity
+        where query like '%LISTEN chalk_sync_work%' and pid <> pg_backend_pid()
+        """,
         []
       )
 

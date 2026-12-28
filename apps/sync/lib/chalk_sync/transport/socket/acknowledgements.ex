@@ -59,8 +59,8 @@ defmodule ChalkSync.Transport.Socket.Acknowledgements do
           :normal
         )
 
-      {:error, _reason} ->
-        stop_delivery_failure(state)
+      {:error, reason} ->
+        Lifecycle.delivery_failed(state, reason)
     end
   end
 
@@ -70,7 +70,7 @@ defmodule ChalkSync.Transport.Socket.Acknowledgements do
       ) do
     case Coordinator.acknowledge(state.coordinator, revision, digest, self()) do
       :ok -> {:ok, state}
-      {:error, _reason} -> stop_delivery_failure(state)
+      {:error, reason} -> Lifecycle.delivery_failed(state, reason)
     end
   end
 
@@ -80,7 +80,7 @@ defmodule ChalkSync.Transport.Socket.Acknowledgements do
   def recovery_ack(ack, %{phase: :recovering} = state) do
     case acknowledge_recovery(ack, state) do
       :ok -> {:ok, state}
-      {:error, _reason} -> stop_delivery_failure(state)
+      {:error, reason} -> Lifecycle.delivery_failed(state, reason)
     end
   end
 
@@ -111,7 +111,4 @@ defmodule ChalkSync.Transport.Socket.Acknowledgements do
       self()
     )
   end
-
-  defp stop_delivery_failure(state),
-    do: Lifecycle.stop(state, 1012, "delivery recovery required", :delivery_failure)
 end

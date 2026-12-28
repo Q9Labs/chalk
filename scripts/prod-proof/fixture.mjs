@@ -117,22 +117,13 @@ export function installFixture({ speech, guest, tones = false, voiceGain, turns 
       idleGain.connect(destination);
       idle.start();
       window.proofAudio = { context, phrase, destination };
-      const tone = (hz, level) => {
-        const oscillator = context.createOscillator();
-        oscillator.frequency.value = hz;
-        const gain = context.createGain();
-        gain.gain.value = level;
-        oscillator.connect(gain);
-        gain.connect(destination);
-        return oscillator;
-      };
       // Schedules every marker and phrase of one round on this page's audio clock, anchored on the shared wall-clock start.
       window.proofStartTurns = ({ loopStartMs, slotSeconds, cycleSeconds, cycles, markerHz, markerSeconds, phraseDelaySeconds, flashSeconds }) => {
         const wallNow = Date.now();
         const loopStart = context.currentTime + (loopStartMs - wallNow) / 1000;
         const markers = Array.from({ length: cycles }, (_, cycle) => loopStart + guest * slotSeconds + cycle * cycleSeconds);
         for (const marker of markers) {
-          const oscillator = tone(markerHz[guest], 0.3);
+          const oscillator = toneInto(destination, markerHz[guest], 0.3);
           oscillator.start(marker);
           oscillator.stop(marker + markerSeconds);
           const source = context.createBufferSource();
@@ -150,13 +141,22 @@ export function installFixture({ speech, guest, tones = false, voiceGain, turns 
       };
       // A continuous tone for the mute and stop checks.
       window.proofHoldTone = (hz) => {
-        const oscillator = tone(hz, 0.2);
+        const oscillator = toneInto(destination, hz, 0.2);
         oscillator.start();
         window.proofHoldStop = () => oscillator.stop();
         return Date.now();
       };
     }
     return window.proofAudio.destination.stream.getAudioTracks()[0].clone();
+  }
+  function toneInto(destination, hz, level) {
+    const oscillator = destination.context.createOscillator();
+    oscillator.frequency.value = hz;
+    const gain = destination.context.createGain();
+    gain.gain.value = level;
+    oscillator.connect(gain);
+    gain.connect(destination);
+    return oscillator;
   }
   async function voiceTrack() {
     if (!window.proofAudio) {
@@ -174,6 +174,12 @@ export function installFixture({ speech, guest, tones = false, voiceGain, turns 
       gain.connect(destination);
       source.start();
       window.proofAudio = { context, source, destination };
+      // A continuous tone in place of the voice, for the check of where the Recording ends.
+      window.proofHoldTone = (hz) => {
+        source.stop();
+        toneInto(destination, hz, 0.2).start();
+        return Date.now();
+      };
     }
     return window.proofAudio.destination.stream.getAudioTracks()[0].clone();
   }

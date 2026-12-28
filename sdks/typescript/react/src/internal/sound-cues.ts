@@ -1,5 +1,5 @@
 import type { AudioContextObservation, SpaceSnapshot } from "@q9labsai/chalk-client";
-export type SoundCue = "join" | "leave" | "message" | "hand-raise" | "reaction" | "knock" | "mute" | "unmute" | "recording" | "error";
+export type SoundCue = "join" | "leave" | "message" | "hand-raise" | "reaction" | "knock" | "mute" | "unmute" | "recording" | "error" | "time-limit";
 /** Cues raised by a snapshot change; the player decides whether they are audible. */
 export const SNAPSHOT_SOUND_CUES = ["join", "leave", "message", "hand-raise", "reaction", "knock", "mute", "unmute", "recording"] as const satisfies readonly SoundCue[];
 
@@ -167,6 +167,12 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
             break;
           case "reaction":
             tone(880, 0, 0.12, 0.035, "triangle");
+            break;
+          case "time-limit":
+            // A soft falling three-note chime: heard from another tab, never mistaken for a join or an error.
+            tone(988, 0, 0.42, 0.05);
+            tone(784, 0.2, 0.42, 0.05);
+            tone(659, 0.4, 0.7, 0.055);
             break;
         }
       } catch {

@@ -12,7 +12,7 @@ const CLIENT_LEGS = [
 ];
 
 /** The nearest-rank percentile of a list of milliseconds, or undefined for an empty list. */
-function percentile(values, share) {
+export function percentile(values, share) {
   if (values.length === 0) return undefined;
   const sorted = values.toSorted((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)];

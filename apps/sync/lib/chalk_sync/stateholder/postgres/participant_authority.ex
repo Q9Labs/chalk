@@ -31,7 +31,7 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantAuthority do
         Database.connection(episode),
         SQL.participant_authority(),
         Scope.episode(episode) ++ [participant_id],
-        timeout: 1_000
+        timeout: 2_000
       )
 
     participant_authority_result(result, participant_id, expected)

@@ -52,6 +52,7 @@
     "**/*.test.ts",
     "**/*.test.mjs",
     "scripts/prod-proof/latency-entry-fakes.mjs",
+    "scripts/prod-proof/webhook-catcher/check.mjs",
     "scripts/web-proof/connection-lost.mjs",
     "scripts/web-proof/listen-only.mjs",
     "scripts/web-proof/student-first.mjs",

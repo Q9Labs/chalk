@@ -175,6 +175,18 @@ defmodule ChalkSync.ExternalOperationConsumer.Execution do
 
   defp schedule_retry(result, _episode, _operation, _lane), do: result
 
+  @doc """
+  Makes claimed operations due again soon. One that is finished by now, or that somebody else has claimed since, stays
+  as it is.
+  """
+  def give_back(operations) do
+    for {episode, operation} <- operations, operation.attempt_count < @max_attempts do
+      Stateholder.retry_operation_soon(episode, operation)
+    end
+
+    :ok
+  end
+
   defp report_result(operation, result, started_at) do
     Telemetry.execute(
       [:external_operation, :execution],

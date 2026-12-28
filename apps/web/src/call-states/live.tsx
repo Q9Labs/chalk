@@ -2,7 +2,7 @@ import { Chalk, type ScreenAnnotationSetup, type SpaceLayout } from "@q9labsai/c
 import type { SpaceSnapshot } from "@q9labsai/chalk-client";
 import { useEffect, useState } from "react";
 import { readThemePreference, persistThemePreference } from "../lib/theme";
-import { SELF_NAME, SPACE_NAME, createCallStateClient, type BoardFixture, type CallStateClient } from "./fixtures";
+import { SELF_NAME, SPACE_NAME, createCallStateClient, galleryLimit, type BoardFixture, type CallStateClient } from "./fixtures";
 
 export function Live({
   snapshot,
@@ -53,6 +53,7 @@ export function Live({
         spaceName={spaceName}
         layout={layout}
         screenAnnotation={annotation}
+        timeLimit={galleryLimit() === null ? undefined : new URLSearchParams(location.search).get("as") === "guest" ? { message: "The host can extend this call." } : { message: "Need more time?", action: { label: "Add 30 min", onClick: () => undefined, addsTime: true } }}
         onLeft={() => undefined}
         onHome={() => undefined}
       />

@@ -16,7 +16,6 @@ import { standing, statusOf } from "./proof/check.mjs";
 import { openWorld } from "./proof/fixture-world.mjs";
 import { StoreError, openLive, realStores } from "./live/stores.mjs";
 import { engineLines, withEngine } from "./live/engine-view.mjs";
-import { runSweep } from "./live/sweep-text.mjs";
 import { renderJson } from "./output/json.mjs";
 import { UsageError } from "./output/page.mjs";
 import { USAGE, instant, parseQuery } from "./output/query.mjs";
@@ -24,7 +23,7 @@ import { handleKind, indexWorld, resolve } from "./output/resolve.mjs";
 import { measureRecord, renderText } from "./output/text.mjs";
 import { quoteArg, rangeView } from "./output/views.mjs";
 import { candidates, itemsIn, tenantNamed, rangeOf, rangeArgs, dateArg, need, personKey, describe } from "./scope.mjs";
-import { symptomCode, openItem, openEntry, runCheck, runRecordingCheck, day, openDay } from "./commands.mjs";
+import { WINDOW_COMMANDS, symptomCode, openItem, openEntry, runCheck, runRecordingCheck, day, openDay } from "./commands.mjs";
 
 /** @typedef {import("./output/views.mjs").View} View */
 /** @typedef {import("./output/views.mjs").ViewContext} ViewContext */
@@ -55,7 +54,8 @@ export async function run(argv, { cwd = process.cwd(), stores, now, checks = { c
     return { code: await main([...argv.slice(1)]), out: "", err: "" };
   }
   try {
-    return await (argv[0] === "sweep" ? runSweep(argv.slice(1), { stores: stores ?? realStores(process.env), now }) : answer(argv, { cwd, stores, now, checks }));
+    const overWindow = WINDOW_COMMANDS.get(argv[0]);
+    return await (overWindow === undefined ? answer(argv, { cwd, stores, now, checks }) : overWindow(argv.slice(1), { stores: stores ?? realStores(process.env), now }));
   } catch (error) {
     if (error instanceof UsageError) return { code: 64, out: "", err: `diagnose: ${error.message}\n${USAGE}\n` };
     if (error instanceof SourceError || error instanceof StoreError) return { code: 69, out: "", err: `diagnose: ${error.message}\n` };

@@ -18,7 +18,7 @@ defmodule ChalkSync.Stateholder.Postgres.CommandDecision do
     connection = Database.alternate_connection(identity.episode)
     params = Scope.receipt(identity, command)
 
-    case Postgrex.query(connection, SQL.select_receipt(), params, timeout: 1_000) do
+    case Postgrex.query(connection, SQL.select_receipt(), params, timeout: 2_000) do
       {:ok, %{rows: [row]}} -> {:ok, from_receipt(command, row)}
       {:ok, %{rows: []}} -> :not_found
       {:error, _error} -> {:retryable, :decision_unavailable}

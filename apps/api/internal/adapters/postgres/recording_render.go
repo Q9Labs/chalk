@@ -264,6 +264,7 @@ func (r RecordingRenderRepository) Commit(ctx context.Context, input recordingre
 	var webhookMetric webhookCommitMetric
 	var result recordingrender.CommitResult
 	err := r.transaction(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx, queries sqlc.Querier) error {
+		webhookMetric, result = webhookCommitMetric{}, recordingrender.CommitResult{}
 		if replay, err := getRecordingRenderCommit(ctx, queries, input); err == nil {
 			result = replay
 			return nil
@@ -355,6 +356,7 @@ func (r RecordingRenderRepository) CommitTranscriptionPreparation(ctx context.Co
 	}
 	var result *recordingrender.TranscriptionResult
 	err := r.transaction(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx, queries sqlc.Querier) error {
+		result = nil
 		if replay, err := getRecordingTranscriptionPreparationCommit(ctx, queries, input); err == nil {
 			result = replay
 			return nil
@@ -418,18 +420,6 @@ func (r RecordingRenderRepository) CommitTranscriptionPreparation(ctx context.Co
 		return replay, nil
 	}
 	return nil, err
-}
-
-func (r RecordingRenderRepository) transaction(ctx context.Context, options pgx.TxOptions, work func(pgx.Tx, sqlc.Querier) error) error {
-	tx, err := r.pool.BeginTx(ctx, options)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := work(tx, sqlc.New(tx)); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }
 
 func renderAuthorityParams(authority recordingrender.Authority) sqlc.AuthorizeRecordingRenderInputParams {

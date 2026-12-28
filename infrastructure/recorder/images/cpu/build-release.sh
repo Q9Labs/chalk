@@ -66,7 +66,7 @@ jq -cS -n \
   --arg release_id "$release_id" \
   --arg source_commit "$source_commit" \
   --arg source_tree_sha256 "$source_tree_sha256" \
-  '{schema_version:"chalk_recorder_cpu_build.v1",release_id:$release_id,source_commit:$source_commit,source_tree_sha256:$source_tree_sha256,go_version:"1.26.12",node_version:"22.23.2",pnpm_version:"12.8.1",encoder:"libx264",export_renderer:"native"}' \
+  '{schema_version:"chalk_recorder_cpu_build.v1",release_id:$release_id,source_commit:$source_commit,source_tree_sha256:$source_tree_sha256,go_version:"1.26.12",node_version:"22.23.2",pnpm_version:"12.10.0",encoder:"libx264",export_renderer:"native"}' \
   >"$release_root/build-info.json"
 
 install -d "$(dirname -- "$output_path")"

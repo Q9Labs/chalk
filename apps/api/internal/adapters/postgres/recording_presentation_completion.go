@@ -61,6 +61,9 @@ func (repository RecordingPresentationCompletionSourceRepository) LoadCompletion
 	if source.WhiteboardTailEvents, err = mapWhiteboardTail(receipts); err != nil {
 		return recordingpresentation.CompletionSource{}, completionSourceError("tail whiteboard events", err)
 	}
+	if row.ControlHistoryRemoved {
+		return recordingpresentation.RestoreAttendance(source)
+	}
 	return source, nil
 }
 

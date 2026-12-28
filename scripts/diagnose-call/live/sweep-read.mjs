@@ -10,9 +10,14 @@
  * The sweep does not follow connection, journey or trace ids into rows that name no Episode, and does not read Sync's spans; each
  * Episode's gaps say so, and `diagnose call <episode>` reads them.
  */
-import { quote } from "../axiom.mjs";
+import { chunks, quote } from "../axiom.mjs";
+import { evidenceEnd } from "./arrival.mjs";
 
-/** @typedef {{ from_ms: number, to_ms: number, tenant: string | null, exclude: string[] }} SweepWindow */
+/**
+ * `from_ms` and `to_ms` choose the Episodes: those open at some point between them. Their rows are read to `to_ms` too, unless
+ * `follow_until_ms` is set: then to the end of the last of them and its late uploads, never past that instant.
+ * @typedef {{ from_ms: number, to_ms: number, tenant: string | null, exclude: string[], follow_until_ms?: number }} SweepWindow
+ */
 /** @typedef {{ source: string, blocks: boolean, what: string }} Gap */
 /** @typedef {{ db: Record<string, any>[], logs: Record<string, any>[], read: { from_ms: number, to_ms: number }, gaps: Gap[] }} SweepRead */
 /** @typedef {string | number | null} Time an ISO time, or epoch nanoseconds (see timeMs) */
@@ -31,18 +36,26 @@ export const SWEEP_GAPS = /** @type {Gap[]} */ ([{ source: "axiom", blocks: fals
  */
 export const timeMs = (time) => (typeof time === "number" ? time / 1e6 : time ? Date.parse(time) : NaN);
 
-/** The span the log rows are read over: from the earliest Episode's start (at most LEAD_MS early) to the window's end. @param {SweepWindow} window @param {readonly Record<string, any>[]} db */
+/** The span the log rows are read over: from the earliest Episode's start (at most LEAD_MS early) to the window's end, or past it with `follow_until_ms`. @param {SweepWindow} window @param {readonly Record<string, any>[]} db */
 export function readSpan(window, db) {
-  const starts = db.filter((row) => row.event === "db.episode").map((row) => Date.parse(row._time));
+  const episodes = db.filter((row) => row.event === "db.episode");
+  const starts = episodes.map((row) => Date.parse(row._time));
   const earliest = starts.reduce((low, start) => Math.min(low, start), window.from_ms);
-  return { from_ms: Math.max(earliest, window.from_ms - LEAD_MS), to_ms: window.to_ms };
+  const until = window.follow_until_ms;
+  const ends = until === undefined ? [] : episodes.map((row) => evidenceEnd(row.ended_at, until));
+  return { from_ms: Math.max(earliest, window.from_ms - LEAD_MS), to_ms: ends.reduce((high, end) => Math.max(high, end), window.to_ms) };
 }
 
-/** The two log queries, each limited to the window's Tenants. @param {SweepWindow} window */
-export function sweepQueries({ tenant, exclude }) {
+/**
+ * The two log queries, each limited to the window's Tenants. A read that follows its Episodes can run for hours past the window, so it
+ * names them and never pays for the rows of later calls.
+ * @param {SweepWindow} window @param {readonly Record<string, any>[]} db
+ */
+export function sweepQueries({ tenant, exclude, follow_until_ms }, db = []) {
   const tenants = `${tenant === null ? "" : ` and ['attributes.tenant_id'] == ${quote(tenant)}`}${exclude.length === 0 ? "" : ` and ['attributes.tenant_id'] !in (${exclude.map(quote).join(", ")})`}`;
-  const named = `where isnotempty(['attributes.episode_id'])${tenants}`;
-  return [`${named} and not (${MEDIA_STATS})`, `${named} and ${MEDIA_STATS}`];
+  const ids = db.filter((row) => row.event === "db.episode").map((row) => quote(String(row.episode_id)));
+  const named = follow_until_ms === undefined ? ["isnotempty(['attributes.episode_id'])"] : chunks(ids).map((part) => `['attributes.episode_id'] in (${part.join(", ")})`);
+  return named.flatMap((which) => [`where ${which}${tenants} and not (${MEDIA_STATS})`, `where ${which}${tenants} and ${MEDIA_STATS}`]);
 }
 
 /**

@@ -29,6 +29,7 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 	w.options.ServicePrincipals = w.cfg.API.ServicePrincipals
 	w.options.DashboardServiceID = w.cfg.API.DashboardServiceID
 	w.options.OperatorReadTokenSHA256 = config.OperatorReadTokenSHA256()
+	w.options.SourceRevision = config.SourceRevision()
 	w.options.Readiness = postgres.Readiness{Pool: w.pool, RequiredMigration: migrations.LatestVersion}
 	w.options.RetirementBacklog = func() (int, time.Duration, bool) {
 		backlog, observed := w.mediaPlaneRegistry.RetirementBacklog()
