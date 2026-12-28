@@ -2,6 +2,7 @@ defmodule ChalkSync.ScreenAnnotation.RestTest do
   @moduledoc "A socket stops polling only while nothing can change without waking it."
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
+  alias ChalkSync.Database.Listener
   alias ChalkSync.ScreenAnnotation.{Availability, Fanout, Presence, Proof, Repository}
   alias ChalkSync.SyncPostgres
   alias ChalkSync.Transport.Socket.Annotation
@@ -11,7 +12,8 @@ defmodule ChalkSync.ScreenAnnotation.RestTest do
     selector = Application.fetch_env!(:chalk_sync, :database_connections)
     on_exit(fn -> Application.put_env(:chalk_sync, :database_connections, selector) end)
 
-    start_supervised!({Fanout, url: SyncPostgres.database_url!(), source_id: UUID.generate()})
+    start_supervised!(SyncPostgres.listener())
+    start_supervised!({Fanout, source_id: UUID.generate()})
     listener = await_listener(connection)
     on_exit(fn -> clear_share(connection, host.episode) end)
     {:ok, selector: selector, listener: listener}
@@ -157,11 +159,11 @@ defmodule ChalkSync.ScreenAnnotation.RestTest do
     flush_wakeups()
 
     # The layer opens while nobody listens, so its notification is lost.
-    :ok = :sys.suspend(Fanout)
+    :ok = :sys.suspend(Listener)
     Postgrex.query!(ctx.connection, "select pg_terminate_backend($1)", [ctx.listener])
     layer = share(ctx)
     refute_received :annotation_changed
-    :ok = :sys.resume(Fanout)
+    :ok = :sys.resume(Listener)
 
     # Once for the drop, and once LISTEN is back.
     assert_receive :annotation_changed, 5_000

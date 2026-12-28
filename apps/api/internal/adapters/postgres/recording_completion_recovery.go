@@ -12,16 +12,19 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 )
+
+var errCompletionRecoveryReplayed = errors.New("recording completion recovery replayed")
 
 // RequestCompletionRecovery grants one completion-only claim without resetting
 // the automatic attempt budget or replacing the failed authority history.
 func (r RecordingPipelineRepository) RequestCompletionRecovery(ctx context.Context, input recordingpipeline.CompletionRecoveryInput, objects recordingpipeline.CompletionRecoveryObjects) error {
 	ctx, span := otel.Tracer("chalk/recordingpipeline").Start(ctx, "recording.completion.recovery.request")
 	defer span.End()
-	outcome, reason := "rejected", "not_eligible"
+	outcome, reason := "rejected", "error"
 	defer func() {
 		span.SetAttributes(attribute.String("outcome", outcome), attribute.String("reason", reason))
 		slog.InfoContext(ctx, "Recording completion recovery request", "event", "recording.completion.recovery.request", "outcome", outcome, "reason", reason, "request_id", input.RequestID.String(), "recording_id", input.RecordingID.String())
@@ -29,76 +32,111 @@ func (r RecordingPipelineRepository) RequestCompletionRecovery(ctx context.Conte
 	if input.TenantID.IsZero() || input.RecordingID.IsZero() || input.RequestID.IsZero() ||
 		strings.TrimSpace(input.Operator) == "" || len(input.Operator) > 256 ||
 		strings.TrimSpace(input.Reason) == "" || len(input.Reason) > 1024 || objects == nil {
+		reason = "invalid_request"
 		return recordingpipeline.ErrCompletionRecoveryUnavailable
 	}
 	err := r.transaction(ctx, func(tx pgx.Tx, _ recordingPipelineQuerier) error {
 		queries := sqlc.New(tx)
-		if _, err := lockRecordingLifecycle(ctx, queries, input.TenantID, input.RecordingID); err != nil {
-			if errors.Is(err, errRecordingLifecycleDeleted) {
-				return recordingpipeline.ErrCompletionRecoveryUnavailable
-			}
-			return err
-		}
-		// A separate locking statement ensures duplicate requests see the committed
-		// grant, including requests that were blocked on the first transaction.
-		if _, err := queries.LockRecordingCompletionRecovery(ctx, sqlc.LockRecordingCompletionRecoveryParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}); err != nil {
-			return err
-		}
-		existing, err := queries.GetRecordingCompletionRecovery(ctx, sqlc.GetRecordingCompletionRecoveryParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
-		if err == nil {
-			if existing.RequestID == uuid(input.RequestID) && existing.Operator == input.Operator && existing.Reason == input.Reason {
-				outcome, reason = "replayed", "same_request"
-				return nil
-			}
-			reason = "already_requested"
-			return recordingpipeline.ErrCompletionRecoveryAlreadyRequested
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		candidate, err := queries.GetRecordingCompletionRecoveryCandidate(ctx, sqlc.GetRecordingCompletionRecoveryCandidateParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
+		candidate, err := completionRecoveryCandidate(ctx, queries, input, objects)
 		if err != nil {
-			return err
-		}
-		bundles, err := queries.ListRecordingCompletionRecoveryBundles(ctx, sqlc.ListRecordingCompletionRecoveryBundlesParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
-		if err != nil {
-			return err
-		}
-		if len(bundles) == 0 {
-			reason = "source_missing"
-			return recordingpipeline.ErrCompletionRecoveryUnavailable
-		}
-		if failureReason, err := validateCompletionRecoveryBundles(ctx, objects, bundles); err != nil {
-			reason = failureReason
 			return err
 		}
 		_, err = queries.RequestRecordingCompletionRecovery(ctx, sqlc.RequestRecordingCompletionRecoveryParams{
 			JobID: candidate.ID, RequestID: uuid(input.RequestID), Operator: input.Operator, Reason: input.Reason, SourceExpiresAt: candidate.SourceExpiresAt,
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuseCompletionRecovery("source_expired", nil)
+		}
 		return err
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return recordingpipeline.ErrCompletionRecoveryUnavailable
+	if errors.Is(err, errCompletionRecoveryReplayed) {
+		outcome, reason = "replayed", "same_request"
+		return nil
 	}
 	if err != nil {
+		var refused recordingpipeline.CompletionRecoveryRefusedError
+		if errors.As(err, &refused) {
+			reason = refused.Rule
+		}
 		return fmt.Errorf("request Recording completion recovery: %w", err)
 	}
-	if outcome != "replayed" {
-		outcome, reason = "accepted", "queued"
-	}
+	outcome, reason = "accepted", "queued"
 	return nil
 }
 
-func validateCompletionRecoveryBundles(ctx context.Context, objects recordingpipeline.CompletionRecoveryObjects, bundles []sqlc.ListRecordingCompletionRecoveryBundlesRow) (string, error) {
+// CheckCompletionRecovery applies every rule of RequestCompletionRecovery, reads every stored piece's facts and writes nothing.
+func (r RecordingPipelineRepository) CheckCompletionRecovery(ctx context.Context, tenantID, recordingID utilities.ID, objects recordingpipeline.CompletionRecoveryObjects) error {
+	return r.transaction(ctx, func(tx pgx.Tx, _ recordingPipelineQuerier) error {
+		_, err := completionRecoveryCandidate(ctx, sqlc.New(tx), recordingpipeline.CompletionRecoveryInput{TenantID: tenantID, RecordingID: recordingID}, objects)
+		return err
+	})
+}
+
+func completionRecoveryCandidate(ctx context.Context, queries *sqlc.Queries, input recordingpipeline.CompletionRecoveryInput, objects recordingpipeline.CompletionRecoveryObjects) (sqlc.GetRecordingCompletionRecoveryCandidateRow, error) {
+	none := sqlc.GetRecordingCompletionRecoveryCandidateRow{}
+	tenantID, recordingID := uuid(input.TenantID), uuid(input.RecordingID)
+	if _, err := lockRecordingLifecycle(ctx, queries, input.TenantID, input.RecordingID); err != nil {
+		if errors.Is(err, errRecordingLifecycleDeleted) {
+			return none, refuseCompletionRecovery("recording_deleted", nil)
+		}
+		return none, notFoundCompletionRecovery(err)
+	}
+	// A separate locking statement ensures duplicate requests see the committed
+	// grant, including requests that were blocked on the first transaction.
+	if _, err := queries.LockRecordingCompletionRecovery(ctx, sqlc.LockRecordingCompletionRecoveryParams{TenantID: tenantID, RecordingID: recordingID}); err != nil {
+		return none, notFoundCompletionRecovery(err)
+	}
+	existing, err := queries.GetRecordingCompletionRecovery(ctx, sqlc.GetRecordingCompletionRecoveryParams{TenantID: tenantID, RecordingID: recordingID})
+	if err == nil {
+		if existing.RequestID == uuid(input.RequestID) && existing.Operator == input.Operator && existing.Reason == input.Reason {
+			return none, errCompletionRecoveryReplayed
+		}
+		return none, refuseCompletionRecovery("already_requested", recordingpipeline.ErrCompletionRecoveryAlreadyRequested)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return none, err
+	}
+	candidate, err := queries.GetRecordingCompletionRecoveryCandidate(ctx, sqlc.GetRecordingCompletionRecoveryCandidateParams{TenantID: tenantID, RecordingID: recordingID})
+	if err != nil {
+		return none, notFoundCompletionRecovery(err)
+	}
+	if candidate.RefusedBy != "" {
+		return none, refuseCompletionRecovery(candidate.RefusedBy, nil)
+	}
+	bundles, err := queries.ListRecordingCompletionRecoveryBundles(ctx, sqlc.ListRecordingCompletionRecoveryBundlesParams{TenantID: tenantID, RecordingID: recordingID})
+	if err != nil {
+		return none, err
+	}
+	if len(bundles) == 0 {
+		return none, refuseCompletionRecovery("source_missing", nil)
+	}
+	return candidate, validateCompletionRecoveryBundles(ctx, objects, bundles)
+}
+
+func refuseCompletionRecovery(rule string, cause error) error {
+	if cause == nil {
+		cause = recordingpipeline.ErrCompletionRecoveryUnavailable
+	}
+	return recordingpipeline.CompletionRecoveryRefusedError{Rule: rule, Cause: cause}
+}
+
+func notFoundCompletionRecovery(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refuseCompletionRecovery("not_found", nil)
+	}
+	return err
+}
+
+func validateCompletionRecoveryBundles(ctx context.Context, objects recordingpipeline.CompletionRecoveryObjects, bundles []sqlc.ListRecordingCompletionRecoveryBundlesRow) error {
 	for _, bundle := range bundles {
 		facts, err := objects.InspectObject(ctx, bundle.ObjectKey)
 		if err != nil {
-			return "source_inspection_failed", fmt.Errorf("inspect Recording recovery source: %w: %w", recordingpipeline.ErrCompletionRecoveryUnavailable, err)
+			return refuseCompletionRecovery("source_inspection_failed", fmt.Errorf("inspect Recording recovery source: %w: %w", recordingpipeline.ErrCompletionRecoveryUnavailable, err))
 		}
 		checksum, err := objectstorage.ObjectSHA256(facts)
 		if err != nil || facts.Size != bundle.ByteSize || !bytes.Equal(checksum, bundle.Checksum) {
-			return "source_facts_mismatch", recordingpipeline.ErrCompletionRecoveryUnavailable
+			return refuseCompletionRecovery("source_facts_mismatch", nil)
 		}
 	}
-	return "", nil
+	return nil
 }

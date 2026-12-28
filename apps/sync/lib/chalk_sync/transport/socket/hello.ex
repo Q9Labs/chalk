@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.Socket.Hello do
 
   require Logger
   alias ChalkSync.Auth.Claims
+  alias ChalkSync.Database.Patience
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.ProviderCall
   alias ChalkSync.ScreenAnnotation.Availability, as: AnnotationAvailability
@@ -49,7 +50,7 @@ defmodule ChalkSync.Transport.Socket.Hello do
          collaboration_version
        ) do
     activated =
-      entry_stage(:activate, fn ->
+      entry_stage(state, :activate, fn ->
         Coordinator.activate_recovery(coordinator, recovery, self(), ProviderCall.deadline_ms())
       end)
 
@@ -124,10 +125,12 @@ defmodule ChalkSync.Transport.Socket.Hello do
 
   # Wall time of each hello step, so the nightly `sync_welcome` stage splits into
   # database work and Episode-coordinator work.
-  defp entry_stage(stage, fun), do: Telemetry.timed([:entry, :stage], stage, fun)
+  # A busy database is asked again here, because a hello sent anew asks it for all of these steps.
+  defp entry_stage(%{hello_until: until}, stage, fun),
+    do: Telemetry.timed([:entry, :stage], stage, fn -> Patience.run(fun, until) end)
 
   defp admit_entry(state, identity) do
-    entry_stage(:admit, fn ->
+    entry_stage(state, :admit, fn ->
       Stateholder.admit_socket_entry(
         %{
           identity
@@ -146,7 +149,7 @@ defmodule ChalkSync.Transport.Socket.Hello do
         do: nil,
         else: Map.get(hello, :collaboration)
 
-    entry_stage(:negotiate, fn ->
+    entry_stage(state, :negotiate, fn ->
       Collaboration.negotiate_collaboration(identity, requested, state.observability)
     end)
   end
@@ -172,10 +175,14 @@ defmodule ChalkSync.Transport.Socket.Hello do
         state.requested_entry_generation != :legacy && not is_nil(identity.entry_generation)
       )
 
-    entry_stage(:begin_recovery, fn -> Coordinator.begin_recovery(identity, self(), options) end)
+    entry_stage(state, :begin_recovery, fn ->
+      Coordinator.begin_recovery(identity, self(), options)
+    end)
   end
 
   def authenticated_hello(state, identity, cursor, hello) do
+    state = %{state | hello_until: Patience.until()}
+
     with {:ok, identity} <- admit_entry(state, identity),
          state = %{
            state
@@ -183,12 +190,13 @@ defmodule ChalkSync.Transport.Socket.Hello do
                state.entry_confirmation && identity.entry_ownership != :compatibility
          },
          :ok <-
-           entry_stage(:confirm, fn ->
+           entry_stage(state, :confirm, fn ->
              confirm_legacy_entry(identity, state.entry_confirmation)
            end),
-         {:ok, recovery} <- entry_stage(:recover, fn -> Stateholder.recover(identity, cursor) end),
+         {:ok, recovery} <-
+           entry_stage(state, :recover, fn -> Stateholder.recover(identity, cursor) end),
          {:ok, app_state_enabled} <-
-           entry_stage(:focus_policy, fn ->
+           entry_stage(state, :focus_policy, fn ->
              Focus.enabled?(identity.episode)
            end),
          state = %{

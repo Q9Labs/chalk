@@ -1,6 +1,7 @@
 import type { ScreenAnnotationMark } from "@q9labsai/chalk-client";
 import { ACTIVE_MARKS_V1, type BoundAnnotationLayer } from "./annotation-sidecar.js";
-import type { Rect, SceneSpan, SceneTile, VideoSegment } from "./scene.js";
+import type { Rect, SceneSpan, SceneTile } from "./scene.js";
+import type { VideoSegment } from "./segments.js";
 
 const FADE_OUT_MS_V1 = 600;
 

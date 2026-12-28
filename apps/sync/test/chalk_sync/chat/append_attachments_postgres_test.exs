@@ -2,7 +2,6 @@ defmodule ChalkSync.Chat.AppendAttachmentsPostgresTest do
   use ExUnit.Case, async: false
 
   alias ChalkSync.Chat.Repository.Postgres, as: Repository
-  alias ChalkSync.Chat.Repository.SQL
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.UUID
@@ -51,8 +50,6 @@ defmodule ChalkSync.Chat.AppendAttachmentsPostgresTest do
     input_order = [higher, lower]
     parent = self()
 
-    assert SQL.lock_attachments() =~ "order by tenant_id, space_id, attachment_id"
-
     lock_connection = Enum.at(connections, 1)
 
     blocker =
@@ -85,19 +82,10 @@ defmodule ChalkSync.Chat.AppendAttachmentsPostgresTest do
         Repository.append(sender, %{
           client_message_id: "two-expiring-sources-0001",
           text: "",
-          attachment_ids: input_order,
-          attachment_commit_observer: fn ->
-            send(parent, :append_before_attachment_lock)
-
-            receive do
-              :continue_attachment_lock -> :ok
-            end
-          end
+          attachment_ids: input_order
         })
       end)
 
-    assert_receive :append_before_attachment_lock, 2_000
-    send(append.pid, :continue_attachment_lock)
     wait_for_attachment_lock_wait(connection, 100)
 
     # If input order still controlled locking, the append would lock `higher` before
@@ -170,7 +158,7 @@ defmodule ChalkSync.Chat.AppendAttachmentsPostgresTest do
         select count(*) from pg_stat_activity
         where datname = current_database()
           and wait_event_type = 'Lock'
-          and query like '%from sync_chat_attachments%'
+          and query like '%from sync_chat_append(%'
         """,
         []
       ).rows

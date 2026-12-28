@@ -33,7 +33,7 @@
     "apps/api/internal/adapters/postgres/recording_fleet_authority.go": 450,
     "apps/api/internal/adapters/postgres/recording_lifecycle.go": 433,
     "apps/api/internal/adapters/postgres/recording_object_authority.go": 356,
-    "apps/api/internal/adapters/postgres/recording_pipeline.go": 1567,
+    "apps/api/internal/adapters/postgres/recording_pipeline.go": 1531,
     "apps/api/internal/adapters/postgres/recording_render.go": 667,
     "apps/api/internal/adapters/postgres/space_webhooks.go": 377,
     "apps/api/internal/adapters/postgres/spaces.go": 376,
@@ -212,7 +212,7 @@
   "copies": {
     "copy.provider_names": 264,
     "copy.port_8443": 20,
-    "copy.pnpm_version": 5,
+    "copy.pnpm_version": 2,
     "copy.excalidraw_pin": 5,
     "copy.mathjax_pin": 8,
     "copy.percentile_impls": 3,

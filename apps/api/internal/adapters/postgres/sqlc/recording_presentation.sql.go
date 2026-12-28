@@ -60,8 +60,9 @@ func (q *Queries) GetRecordingPresentationBaseline(ctx context.Context, arg GetR
 
 const getRecordingPresentationCompletionSource = `-- name: GetRecordingPresentationCompletionSource :one
 with authority as (
-    select jobs.tenant_id, reservations.space_id, jobs.episode_id,
-        jobs.recording_id, pipelines.capture_epoch
+    -- The epoch the completion settles on, which is older than the attempt's when the attempt stored nothing.
+    select jobs.tenant_id, reservations.space_id, jobs.episode_id, jobs.recording_id,
+        coalesce(recording_capture_finish_epoch(jobs.recording_id), pipelines.capture_epoch)::bigint as capture_epoch
     from recording_job_attempt_authorities attempts
     join recording_jobs jobs on jobs.id = attempts.job_id
     join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
@@ -344,7 +345,12 @@ select boundary.presentation_handle, boundary.tenant_id, boundary.space_id, boun
             order by reactions.occurred_at, reactions.reaction_id
             limit 100001
         ) reactions
-    ), '[]'::jsonb)::text as reactions_json
+    ), '[]'::jsonb)::text as reactions_json,
+    exists (
+        select 1 from sync_episode_control control
+        where control.tenant_id = boundary.tenant_id and control.episode_id = boundary.episode_id
+          and control.retention_cleaned_at is not null
+    ) as control_history_removed
 from boundary cross join annotation_size
 `
 
@@ -394,6 +400,7 @@ type GetRecordingPresentationCompletionSourceRow struct {
 	ChatTailMessagesJson         string             `json:"chat_tail_messages_json"`
 	WhiteboardFilesJson          string             `json:"whiteboard_files_json"`
 	ReactionsJson                string             `json:"reactions_json"`
+	ControlHistoryRemoved        bool               `json:"control_history_removed"`
 }
 
 func (q *Queries) GetRecordingPresentationCompletionSource(ctx context.Context, arg GetRecordingPresentationCompletionSourceParams) (GetRecordingPresentationCompletionSourceRow, error) {
@@ -443,6 +450,7 @@ func (q *Queries) GetRecordingPresentationCompletionSource(ctx context.Context, 
 		&i.ChatTailMessagesJson,
 		&i.WhiteboardFilesJson,
 		&i.ReactionsJson,
+		&i.ControlHistoryRemoved,
 	)
 	return i, err
 }

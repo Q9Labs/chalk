@@ -1,50 +1,34 @@
 defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
   @moduledoc "PostgreSQL committed agent-card notifications."
-  @behaviour Postgrex.SimpleConnection
+  use GenServer
 
   alias ChalkSync.AgentCards.{Fanout, Repository}
-  alias ChalkSync.Database
+  alias ChalkSync.Database.Listener
   alias ChalkSync.Stateholder.EpisodeKey
-  alias Postgrex.SimpleConnection
 
-  def child_spec(options), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
+  def start_link(options),
+    do: GenServer.start_link(__MODULE__, options, name: Keyword.get(options, :name, __MODULE__))
 
-  def start_link(options) do
-    {:ok, opts} = Database.listener_options(Keyword.fetch!(options, :url))
-
-    SimpleConnection.start_link(
-      __MODULE__,
-      Keyword.get(options, :reader, Repository),
-      Keyword.merge(opts,
-        name: Keyword.get(options, :name, __MODULE__),
-        sync_connect: Keyword.get(options, :sync_connect, false)
-      )
-    )
+  @impl true
+  def init(options) do
+    :ok = Listener.subscribe([Fanout.channel()], Keyword.get(options, :listener, Listener))
+    {:ok, Keyword.get(options, :reader, Repository)}
   end
 
   @impl true
-  def init(reader), do: {:ok, reader}
-  @impl true
-  def handle_connect(reader), do: {:query, "LISTEN #{Fanout.channel()}", reader}
-  @impl true
-  def handle_result([%{command: :listen}], reader) do
+  def handle_info({Listener, :ready}, reader) do
     Fanout.resync_all()
     {:noreply, reader}
   end
 
-  def handle_result(%Postgrex.Error{} = error, _reader), do: raise(error)
-  @impl true
-  def handle_disconnect(reader), do: {:noreply, reader}
+  def handle_info({Listener, :offline}, reader), do: {:noreply, reader}
 
-  @impl true
-  def notify(channel, payload, reader) do
-    if channel == Fanout.channel() do
-      payload
-      |> decode()
-      |> deliver(reader)
-    end
+  def handle_info({Listener, _channel, payload}, reader) do
+    payload
+    |> decode()
+    |> deliver(reader)
 
-    :ok
+    {:noreply, reader}
   end
 
   defp decode(payload) do

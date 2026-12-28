@@ -75,6 +75,7 @@ func startWebRTCTimingRig(t *testing.T, tracks ...captureplane.PulledCaptureTrac
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sender.Close() })
+	rig.hangUp = func() { _ = sender.Close() }
 	publications := make([]*tapTimingPublication, 0, len(tracks))
 	for index, track := range tracks {
 		capability := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}
