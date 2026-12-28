@@ -20,7 +20,7 @@ import (
 const CapturePlanWakeChannel = "chalk_capture_plan"
 
 // recordingJobWakeChannel carries a job's kind after a commit writes a pending recording job. Its trigger lives in
-// migration 20261225060000.
+// migration 20261228060000.
 const recordingJobWakeChannel = "chalk_recording_job"
 
 const (
