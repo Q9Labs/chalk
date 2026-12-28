@@ -187,17 +187,26 @@ async function seekableSources(ffmpegPath: string, inputs: VerifiedRenderInputs,
 async function prepareSeekableSource(ffmpegPath: string, media: VerifiedRenderInputs["media"], video: RecordedVideo, segments: readonly VideoSegment[], output: ComposeOutput, densePath: string): Promise<PlannedSource> {
   const { source, path, keyframes, copySize } = video;
   const { startMs } = source;
-  const recorded = { path, startMs, changingSize: false };
-  const uses = segments.flatMap((segment) => segment.placements.filter((placement) => placement.sourceId === source.sourceId).map((placement) => ({ placement, start: Math.max(0, segment.startFrame / output.fps - startMs / 1_000) })));
+  const uses = placementsOf(source, segments, output.fps);
+  if (uses.length === 0) return { path, startMs, changingSize: false };
   const starts = uses.map((use) => use.start);
-  const duration = (source.endMs - startMs) / 1_000;
-  const frozen = hasFrozenSeek(media, source, starts) ? { decodeFromStartSeconds: duration } : undefined;
-  if (uses.length === 0 || (copySize !== undefined && !frozen && !needsDenseKeyframes(keyframes, starts, duration))) return recorded;
+  const frozen = frozenDecode(media, source, starts);
   // One fixed size cannot hold a picture whose shape changes, so those frames are composed directly.
-  if (copySize === undefined) return { ...recorded, changingSize: true, ...frozen };
+  if (copySize === undefined) return { path, startMs, changingSize: true, ...frozen };
+  if (!(frozen ?? needsDenseKeyframes(keyframes, starts, (source.endMs - startMs) / 1_000))) return { path, startMs, changingSize: false };
   const shown = uses.map((use) => use.placement);
   await runTool(ffmpegPath, denseKeyframeArgs(path, densePath, { ...output, threads: 1 }, copySize, shown, frozen?.decodeFromStartSeconds), `ffmpeg dense keyframes ${source.sourceId}`);
-  return { ...recorded, path: densePath };
+  return { path: densePath, startMs, changingSize: false };
+}
+
+/** Where the picture shows this source, and how far into the source each place starts. */
+function placementsOf({ sourceId, startMs }: RecordedVideo["source"], segments: readonly VideoSegment[], fps: number) {
+  return segments.flatMap(({ startFrame, placements }) => placements.filter((placement) => placement.sourceId === sourceId).map((placement) => ({ placement, start: Math.max(0, startFrame / fps - startMs / 1_000) })));
+}
+
+/** A seek into a gap finds no picture, so a source with one there is decoded from its start. */
+function frozenDecode(media: VerifiedRenderInputs["media"], source: VerifiedRenderInputs["media"]["sources"][number], starts: readonly number[]): { readonly decodeFromStartSeconds: number } | undefined {
+  return hasFrozenSeek(media, source, starts) ? { decodeFromStartSeconds: (source.endMs - source.startMs) / 1_000 } : undefined;
 }
 
 function hasFrozenSeek(media: VerifiedRenderInputs["media"], source: VerifiedRenderInputs["media"]["sources"][number], starts: readonly number[]): boolean {
