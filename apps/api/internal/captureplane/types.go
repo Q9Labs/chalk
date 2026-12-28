@@ -73,6 +73,8 @@ const (
 	TrackSourceMicrophone TrackSource = "microphone"
 	TrackSourceCamera     TrackSource = "camera"
 	TrackSourceScreen     TrackSource = "screen"
+	// TrackSourceScreenAudio is the sound of a shared tab, published beside its picture.
+	TrackSourceScreenAudio TrackSource = "screen_audio"
 )
 
 // TrackKind identifies the media kind carried by a publication.
@@ -262,6 +264,18 @@ func (k OperationKind) String() string { return string(k) }
 func (s CaptureConnectionState) String() string { return string(s) }
 
 func (s TrackSource) String() string { return string(s) }
+
+// Kind is the only media kind the source carries.
+func (s TrackSource) Kind() (kind TrackKind, known bool) {
+	switch s {
+	case TrackSourceMicrophone, TrackSourceScreenAudio:
+		return TrackKindAudio, true
+	case TrackSourceCamera, TrackSourceScreen:
+		return TrackKindVideo, true
+	default:
+		return "", false
+	}
+}
 
 func (k TrackKind) String() string { return string(k) }
 

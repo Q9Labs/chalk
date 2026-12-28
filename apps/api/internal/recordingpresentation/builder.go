@@ -589,7 +589,7 @@ func tracksForPlan(source CompletionSource, fact CapturePlanFact, previous map[s
 			SourceID: sourceID, ParticipantID: identity.ParticipantID,
 			ParticipantGeneration: identity.ParticipantGeneration, Kind: identity.Kind,
 			TrackID: identity.TrackID, Epoch: identity.Epoch,
-			Visible: identity.Kind != MediaKindMicrophone,
+			Visible: identity.Kind.Visual(),
 		}}
 	}
 	return desired, nil
@@ -603,6 +603,8 @@ func presentationMediaKind(source captureplane.TrackSource, kind captureplane.Tr
 		return MediaKindCamera, nil
 	case source == captureplane.TrackSourceScreen && kind == captureplane.TrackKindVideo:
 		return MediaKindScreenShare, nil
+	case source == captureplane.TrackSourceScreenAudio && kind == captureplane.TrackKindAudio:
+		return MediaKindScreenAudio, nil
 	default:
 		return "", fmt.Errorf("%w: invalid capture plan media source", ErrInvalidCompletionSource)
 	}

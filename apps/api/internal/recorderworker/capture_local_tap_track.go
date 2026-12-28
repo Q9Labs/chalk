@@ -21,6 +21,8 @@ func localTapSelector(track captureplane.PulledCaptureTrack) (protocol.CaptureTa
 		selector.Source = protocol.CaptureTapSourceCamera
 	case captureplane.TrackSourceScreen:
 		selector.Source = protocol.CaptureTapSourceScreen
+	case captureplane.TrackSourceScreenAudio:
+		selector.Source = protocol.CaptureTapSourceScreenAudio
 	default:
 		return selector, fmt.Errorf("%w: unsupported local tap source %q", ErrInvalidCaptureAttempt, track.Source)
 	}
