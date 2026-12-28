@@ -157,10 +157,46 @@ defmodule ChalkSync.Retention.AgentCardsCleanupTest do
       params
     )
 
-    assert {:ok, %CleanupWorker.Result{held: []}} =
+    assert {:ok, %CleanupWorker.Result{held: [], agent_episodes: 1}} =
              CleanupWorker.run_once(connection, batch_size: 4)
 
     assert count(connection, fixture.episode, "sync_agent_private_messages") == 0
+
+    assert {:ok, %CleanupWorker.Result{agent_episodes: 0}} =
+             CleanupWorker.run_once(connection, batch_size: 4)
+  end
+
+  test "an Episode that cannot be cleaned yet shows as lag", %{connection: connection} do
+    fixture = SyncPostgres.seed_episode(connection, 1, %{}, %{participants: [%{role: "owner"}]})
+    on_exit(fn -> SyncPostgres.cleanup(connection, fixture.episode) end)
+    end_episode(fixture.episode)
+    reconcile_fixture_counters(connection, fixture.episode)
+    params = [UUID.dump!(fixture.episode.tenant_id), UUID.dump!(fixture.episode.episode_id)]
+
+    ended = fn ago ->
+      Postgrex.query!(
+        connection,
+        "update episodes set ended_at = now() - interval '#{ago}' where tenant_id=$1 and id=$2",
+        params
+      )
+    end
+
+    held = [UUID.dump!(fixture.episode.episode_id)]
+
+    ended.("6 days")
+
+    assert {:ok, %CleanupWorker.Result{episodes: 0, lag_ms: 0}} =
+             CleanupWorker.run_once(connection, excluded_episode_ids: held)
+
+    ended.("8 days")
+
+    assert {:ok, %CleanupWorker.Result{episodes: 0, lag_ms: lag_ms}} =
+             CleanupWorker.run_once(connection, excluded_episode_ids: held)
+
+    assert_in_delta lag_ms, 24 * 60 * 60 * 1_000, 60_000
+
+    assert {:ok, %CleanupWorker.Result{episodes: 1, lag_ms: 0}} =
+             CleanupWorker.run_once(connection)
   end
 
   defp end_episode(episode) do

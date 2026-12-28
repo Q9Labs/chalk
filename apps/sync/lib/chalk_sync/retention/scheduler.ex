@@ -23,7 +23,9 @@ defmodule ChalkSync.Retention.Scheduler do
   alias ChalkSync.UUID
 
   @default_interval_ms 1_000
-  @default_idle_interval_ms 30_000
+  # An Episode is cleaned a week after it ends, so a few minutes more change nothing, while every look reads the week's
+  # Episodes again.
+  @default_idle_interval_ms 5 * 60 * 1_000
   @held_retry_ms 60 * 60 * 1_000
 
   def start_link(options \\ []) do
@@ -60,6 +62,7 @@ defmodule ChalkSync.Retention.Scheduler do
       last_success_at_ms: nil,
       consecutive_failures: 0,
       next_interval_ms: interval_ms,
+      lag_ms: nil,
       episodes: 0,
       event_rows: 0,
       receipt_rows: 0,
@@ -189,8 +192,8 @@ defmodule ChalkSync.Retention.Scheduler do
           state
           | last_success_at_ms: System.monotonic_time(:millisecond),
             consecutive_failures: 0,
-            next_interval_ms:
-              if(cleanup.episodes == 0, do: state.idle_interval_ms, else: state.interval_ms),
+            next_interval_ms: next_interval_ms(state, cleanup),
+            lag_ms: cleanup.lag_ms,
             episodes: state.episodes + cleanup.episodes,
             event_rows: state.event_rows + cleanup.event_rows,
             receipt_rows: state.receipt_rows + cleanup.receipt_rows,
@@ -214,6 +217,9 @@ defmodule ChalkSync.Retention.Scheduler do
          }}
     end
   end
+
+  defp next_interval_ms(state, %{episodes: 0, agent_episodes: 0}), do: state.idle_interval_ms
+  defp next_interval_ms(state, _cleanup), do: state.interval_ms
 
   defp failure_metadata({:error, reason}), do: failure_metadata(reason)
 
@@ -268,6 +274,7 @@ defmodule ChalkSync.Retention.Scheduler do
       status: if(state.consecutive_failures == 0, do: "ok", else: "degraded"),
       consecutive_failures: state.consecutive_failures,
       last_success_age_ms: age_ms(state.last_success_at_ms),
+      lag_ms: state.lag_ms,
       held_episodes: map_size(state.held),
       cleaned_episodes: state.episodes,
       deleted_event_rows: state.event_rows,
