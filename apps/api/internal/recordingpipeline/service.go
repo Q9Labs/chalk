@@ -17,6 +17,7 @@ type CaptureEligibility interface {
 type Service struct {
 	repository  Repository
 	eligibility CaptureEligibility
+	jobWake     JobWake
 	now         func() time.Time
 }
 
@@ -239,19 +240,6 @@ func (s Service) GetCapturePool(ctx context.Context, tenantID utilities.ID) (Cap
 		}
 	}
 	return pool, nil
-}
-
-func (s Service) Claim(ctx context.Context, input ClaimInput) (Job, error) {
-	if !claimableKind(input) {
-		return Job{}, ErrInvalidJobID
-	}
-	if input.ClaimRequestID.IsZero() {
-		return Job{}, ErrInvalidLease
-	}
-	if input.LeaseFor <= 0 || input.LeaseToken == "" || input.Owner == "" {
-		return Job{}, ErrInvalidLease
-	}
-	return s.repository.Claim(ctx, input)
 }
 
 func (s Service) Heartbeat(ctx context.Context, input LeaseInput) (Job, error) {

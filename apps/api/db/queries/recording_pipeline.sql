@@ -266,6 +266,17 @@ select pg_advisory_xact_lock(hashtextextended(sqlc.arg(claim_request_id)::text, 
 -- name: GetRecordingCaptureCompletionIdentity :one
 select recording_id from recording_jobs where id = sqlc.arg(job_id) and kind = 'capture';
 
+-- name: RecordingClaimIsDue :one
+-- False means that no claim of this kind can return a job in the next within_seconds unless a job is written: none is
+-- pending and available by then, and this request was not answered with one before.
+select (exists (
+    select 1 from recording_jobs job
+    where job.kind = sqlc.arg(kind) and job.state = 'pending'
+      and job.available_at <= now() + make_interval(secs => sqlc.arg(within_seconds)::double precision)
+) or exists (
+    select 1 from recording_job_attempt_authorities authority where authority.claim_request_id = sqlc.arg(claim_request_id)
+))::boolean as due;
+
 -- name: ClaimRecordingJob :one
 with claimant as (
     select sfu_node from recording_colocated_capture_workers
