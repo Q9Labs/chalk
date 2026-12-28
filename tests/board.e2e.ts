@@ -5,12 +5,9 @@ import { proofPages, withProofCall } from "../scripts/web-proof/guest.mjs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { mkdir } from "node:fs/promises";
 import ports from "../scripts/dev/ports.json";
+import { boardBox, drawStroke } from "./board-strokes";
 import { chooseTileOption } from "./tile-options";
 
-const boardBox = () => {
-  const box = document.querySelector(".chalk-board")?.getBoundingClientRect();
-  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
-};
 const zoomLabel = () => document.querySelector(".chalk-board-zoom-value")?.textContent ?? "";
 
 const stageBoard = '[data-stage-item="whiteboard"]';
@@ -50,18 +47,6 @@ async function settleStage(page: Page) {
   await page.waitForFunction(stageSettled);
   // Let ResizeObserver delivery and the canvas paint finish without resizing.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-}
-
-async function drawStroke(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
-  const box = await page.evaluate(boardBox);
-  if (!box) throw new Error("The board did not open");
-  // A narrow board keeps its tools in a tray behind the current-tool button.
-  if (!(await page.getByRole("button", { name: "Pen", exact: true }).isVisible())) await page.getByRole("button", { name: /^Tools: / }).click();
-  await page.getByRole("button", { name: "Pen", exact: true }).click();
-  await page.mouse.move(box.x + box.width * from.x, box.y + box.height * from.y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * to.x, box.y + box.height * to.y, { steps: 12 });
-  await page.mouse.up();
 }
 
 async function trackStageMotion(context: BrowserContext) {
