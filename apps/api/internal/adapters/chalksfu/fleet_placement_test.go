@@ -194,7 +194,7 @@ func TestTheEveningPeakSpreadsUnbookedClassesAcrossTheStandingNodes(t *testing.T
 		fleet.mu.Lock()
 		for i := range classes {
 			// What Place does for an unbooked class, with the comparator under test.
-			selection := fleet.selectPlacement(mediaplane.DefaultExpectedParticipants, unbooked, fleet.regionRanks(""))
+			selection := fleet.selectPlacement(mediaplane.DefaultExpectedParticipants, unbooked, "", fleet.regionRanks(""))
 			nodes[i] = selection.node.node
 			first := selection.load.episode
 			fleet.inflight[nodes[i]] = append(fleet.inflight[nodes[i]], &charge{at: time.Now(), packets: first, firstJoin: first, growth: selection.load.reservation(mediaplane.DefaultExpectedParticipants) - first})

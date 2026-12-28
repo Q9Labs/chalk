@@ -334,6 +334,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 		select {
 		case result := <-late.results:
 			if err := attachLate(result); err != nil {
+				err = review.closed(runCtx, err)
 				cancel(nil)
 				return finish(err, writer)
 			}
@@ -355,6 +356,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			return finish(err, writer)
 		case result := <-late.results:
 			if err := attachLate(result); err != nil {
+				err = review.closed(runCtx, err)
 				cancel(nil)
 				return finish(err, writer)
 			}
@@ -375,14 +377,16 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 					continue
 				}
 			}
-			snapshot, err := a.coordinator.Reconcile(runCtx, review.plan)
-			if err != nil {
-				cancel(nil)
-				return finish(err, writer)
-			}
+			// The call server closes the connection of a class that stops, so there is nothing left to reconcile.
 			if review.plan.StopState() != captureplan.StopStateRunning {
 				cancel(nil)
 				return finish(capturesignaling.ErrMediaStopped, writer)
+			}
+			snapshot, err := a.coordinator.Reconcile(runCtx, review.plan)
+			if err != nil {
+				err = review.closed(runCtx, err)
+				cancel(nil)
+				return finish(err, writer)
 			}
 			updatedReaders, appliedPlan, stopped, err := a.bindTracksWhileWatchingPlans(runCtx, review, review.plan, snapshot, planEvents, readers, late)
 			if err != nil {
@@ -444,13 +448,14 @@ func (a *PionCaptureAttempt) bootstrapWhileWatchingPlans(ctx context.Context, in
 			}
 			cancel()
 			completed := <-done
+			if event.err == nil {
+				// The call server refuses a class that stopped, so a failure to connect to it says nothing.
+				return completed.snapshot, event.change.Plan, nil
+			}
 			if completed.err != nil && !errors.Is(completed.err, context.Canceled) {
 				return recordercapture.Snapshot{}, latest, completed.err
 			}
-			if event.err != nil {
-				return recordercapture.Snapshot{}, latest, event.err
-			}
-			return completed.snapshot, event.change.Plan, nil
+			return recordercapture.Snapshot{}, latest, event.err
 		case <-ctx.Done():
 			cancel()
 			completed := <-done
@@ -501,10 +506,11 @@ bindPlan:
 				if err := ctx.Err(); err != nil {
 					return nil, captureplan.Plan{}, false, err
 				}
-				if bound.err == nil {
-					late.update(snapshot.Tracks, bound, since)
+				if bound.err != nil {
+					return nil, captureplan.Plan{}, false, review.closed(ctx, bound.err)
 				}
-				return bound.tracks, plan, false, bound.err
+				late.update(snapshot.Tracks, bound, since)
+				return bound.tracks, plan, false, nil
 			case event := <-review.hold.failed:
 				if !captureRuntimeEventMatchesPlannedReaders(event, currentReaders, snapshot.Tracks) {
 					continue
@@ -524,18 +530,18 @@ bindPlan:
 				if answer.err != nil {
 					return nil, captureplan.Plan{}, false, answer.err
 				}
+				if review.plan.StopState() != captureplan.StopStateRunning {
+					return nil, review.plan, true, nil
+				}
 				latest, err := a.coordinator.Reconcile(ctx, review.plan)
 				if err != nil {
-					return nil, captureplan.Plan{}, false, err
+					return nil, captureplan.Plan{}, false, review.closed(ctx, err)
 				}
 				if err := review.writer.notePlan(review.plan); err != nil {
 					return nil, captureplan.Plan{}, false, err
 				}
 				plan = review.plan
 				snapshot = latest
-				if plan.StopState() != captureplan.StopStateRunning {
-					return nil, plan, true, nil
-				}
 				continue bindPlan
 			}
 		}

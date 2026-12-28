@@ -45,7 +45,7 @@ type CapturePlanWake struct {
 }
 
 func NewCapturePlanWake(pool *pgxpool.Pool, logger *slog.Logger) *CapturePlanWake {
-	connConfig := directConnConfig(pool.Config().ConnConfig)
+	connConfig := DirectConnConfig(pool.Config().ConnConfig)
 	return &CapturePlanWake{
 		connect: func(ctx context.Context) (*pgx.Conn, error) { return pgx.ConnectConfig(ctx, connConfig) },
 		notify: func(ctx context.Context, payload string) error {
@@ -57,8 +57,8 @@ func NewCapturePlanWake(pool *pgxpool.Pool, logger *slog.Logger) *CapturePlanWak
 	}
 }
 
-// directConnConfig copies the pool's connection settings and moves every PgBouncer host to the direct port.
-func directConnConfig(pooled *pgx.ConnConfig) *pgx.ConnConfig {
+// DirectConnConfig copies the pool's connection settings and moves every PgBouncer host to the direct port.
+func DirectConnConfig(pooled *pgx.ConnConfig) *pgx.ConnConfig {
 	direct := pooled.Copy()
 	if direct.Port == pgBouncerPort {
 		direct.Port = directPostgresPort

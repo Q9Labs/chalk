@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.SocketAnnotationHelper do
 
   alias ChalkSync.ProtocolV1
   alias ChalkSync.ScreenAnnotation.{Attachment, Availability, Presence, Repository}
+  alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.Transport.DirectLimits
   alias ChalkSync.Transport.NodeSockets
   alias ChalkSync.Transport.Socket.Annotation
@@ -54,6 +55,10 @@ defmodule ChalkSync.Transport.SocketAnnotationHelper do
 
   def handle_info(:annotation_changed, state), do: Annotation.changed(state)
   def handle_info(:annotation_presence_ready, state), do: Annotation.drain_presence(state)
+
+  def handle_info(:server_draining, state),
+    do: {:stop, :normal, {1012, "server draining"}, state}
+
   def handle_info(_message, state), do: {:ok, state}
 
   @impl true
@@ -66,6 +71,7 @@ defmodule ChalkSync.Transport.SocketAnnotationHelper do
          true <- Attachment.matches?(layer, attachment, now),
          :ok <- DirectLimits.authenticated(attachment.identity.episode.tenant_id) do
       observe(:accepted)
+      :ok = CompanionSockets.join(attachment.identity.episode)
       Process.send_after(self(), :attachment_expired, max(0, attachment.expires_at_ms - now))
 
       next =

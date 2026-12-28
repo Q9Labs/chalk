@@ -207,8 +207,21 @@ export type CallStateClient = ReturnType<typeof createCallStateClient>;
 /** What the fixture board holds: the plan scene or one small word, the people who move their pointers over it, and a relay channel to other tabs. */
 export type BoardFixture = { readonly scene?: boolean | "small"; readonly people?: readonly Person[]; readonly relay?: string; readonly pointers?: "roaming" | "edges" };
 
+/** `?limit=<seconds>` puts any call fixture that many seconds from its time limit, to check the time-limit bar beside that state. */
+export function galleryLimit(): number | null {
+  const value = Number(new URLSearchParams(globalThis.location?.search ?? "").get("limit"));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function withGalleryLimit(snapshot: SpaceSnapshot): SpaceSnapshot {
+  const seconds = galleryLimit();
+  if (seconds === null) return snapshot;
+  const episode = snapshot.connection.episode ?? { id: "gallery-limit", startedAt: new Date(Date.now() - 3_000_000).toISOString() };
+  return { ...snapshot, connection: { ...snapshot.connection, episode: { ...episode, deadline: new Date(Date.now() + seconds * 1000).toISOString() } } };
+}
+
 export function createCallStateClient(snapshot: SpaceSnapshot, board: BoardFixture = {}) {
-  const client = createPreviewClient(snapshot);
+  const client = createPreviewClient(withGalleryLimit(snapshot));
   const handlers = new Map<ClientEventName, Set<(event: never) => void>>();
   const on = <TEvent extends ClientEventName>(event: TEvent, handler: ClientEventHandler<TEvent>) => {
     const set = handlers.get(event) ?? new Set();

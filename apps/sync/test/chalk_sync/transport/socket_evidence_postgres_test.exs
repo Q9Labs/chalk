@@ -4,9 +4,11 @@ defmodule ChalkSync.Transport.SocketEvidencePostgresTest do
   alias ChalkSync.Auth.DevTokenVerifier
   alias ChalkSync.Stateholder.Operation
   alias ChalkSync.Stateholder.Postgres
+  alias ChalkSync.StuckDatabase
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.TestWSClient, as: Client
+  alias ChalkSync.Transport.Socket.Evidence
   alias ChalkSync.UUID
 
   @database_url System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
@@ -76,6 +78,17 @@ defmodule ChalkSync.Transport.SocketEvidencePostgresTest do
            } = closed
 
     assert is_integer(closed["socket_age_ms"])
+  end
+
+  test "a stuck outbox holds the person whose drawing was refused for one insert", ctx do
+    [identity] = ctx.seed.identities
+    state = %{identity: identity, phase: :live, observability: nil}
+    frame = %{"command" => %{"kind" => "commit"}}
+    refusal = %{"kind" => "rejected", "reason" => "capacity"}
+    record = fn -> Evidence.annotation_receipt(state, "screen", frame, refusal) end
+
+    assert {held, %{annotation_rejections: _}} = StuckDatabase.held("telemetry_outbox", record)
+    assert held in 900..1_899
   end
 
   test "a seat whose Episode ended records the terminal close", ctx do

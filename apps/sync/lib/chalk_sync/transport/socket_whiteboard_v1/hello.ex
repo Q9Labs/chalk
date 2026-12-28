@@ -6,6 +6,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Hello do
   alias ChalkSync.Auth.Claims
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.Identity
+  alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.Transport.SocketWhiteboardV1.Extensions
   alias ChalkSync.Transport.SocketWhiteboardV1.Lifecycle
   alias ChalkSync.Transport.SocketWhiteboardV1.Lifecycle
@@ -54,6 +55,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Hello do
            ViewOwner.join(identity.episode, identity.participant_id) do
       Process.cancel_timer(state.hello_timer)
       Fanout.subscribe(identity.episode)
+      CompanionSockets.join(identity.episode)
       Process.send_after(self(), :whiteboard_authority_tick, Reads.poll_ms())
       welcome = negotiated_welcome(welcome, extensions, owner_id)
 

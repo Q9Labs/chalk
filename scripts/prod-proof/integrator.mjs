@@ -10,6 +10,7 @@ import { serverSdk } from "./sdk-bundle.mjs";
 import { installFixture } from "./fixture.mjs";
 import { check, createRun, errorEvidence, loadConfig, request, save, saveOwnership } from "./runtime.mjs";
 import { spacePayload } from "./space-fixture.mjs";
+import { startTrackedEpisode } from "./tracked-episode.mjs";
 
 export function integratorBrowserSource(config) {
   return `import {createSpaceClient} from './sdks/typescript/client/src/index.ts'; import {prepareBrowser} from './scripts/prod-proof/integrator-browser.mjs'; prepareBrowser(createSpaceClient,${installFixture.toString()},${JSON.stringify(config)}).catch(()=>{document.querySelector('pre').textContent='Media or client setup failed';});`;
@@ -112,7 +113,7 @@ async function createIntegratorFixture(run) {
 export function createIntegratorAccessSession(run, space, chalk, getAccessRefreshState) {
   return createIntegratorSession({
     createEpisode: async () => {
-      const episode = await run.apiRequest("POST", `${run.tenantPath}/spaces/${space.id}/episodes`, { metadata: { proof_run_id: run.runId } });
+      const { episode } = await startTrackedEpisode(run, space);
       await save(`${run.directory}/integrator-fixture.json`, { run_id: run.runId, space_id: space.id, episode_id: episode.id, episode_created_at: new Date().toISOString() });
       return episode;
     },

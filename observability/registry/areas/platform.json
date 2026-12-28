@@ -3,8 +3,56 @@
   "slice": 14,
   "title": "Platform: DB, releases, flags, Cloudflare edge",
   "prefixes": ["db", "release", "flags", "edge"],
-  "fields": [],
-  "events": [],
+  "fields": [
+    {
+      "name": "release_status",
+      "type": "enum",
+      "values": ["succeeded", "failed", "rolled_back"],
+      "sensitivity": null,
+      "doc": "How a deploy ended: succeeded put release_sha live, rolled_back put an earlier release_sha back, and failed means release_sha may or may not be running."
+    },
+    {
+      "name": "release_id",
+      "type": "string",
+      "sensitivity": null,
+      "doc": "The managed release envelope a deploy applied. Absent for an SFU node deploy, which has none."
+    },
+    {
+      "name": "run_url",
+      "type": "string",
+      "sensitivity": null,
+      "doc": "The CI run that deployed. Absent for a deploy an operator ran by hand."
+    },
+    {
+      "name": "actor",
+      "type": "string",
+      "sensitivity": null,
+      "doc": "Who started the deploy: the GitHub login of the CI run, or the name an operator passed. Absent when neither is known."
+    }
+  ],
+  "events": [
+    {
+      "name": "release.deployed",
+      "kind": "op",
+      "dataset": "infra",
+      "side": "server",
+      "modules": ["api", "sync", "sfu", "web"],
+      "doc": "One service's deploy, written when it ends; duration_ms says when it began. module is the service, env the environment and release_sha the commit. An SFU deploy writes one for each node it restarted. A missing row does not prove no deploy happened: the marker never blocks a deploy, so a failed write is only a warning in its log.",
+      "fields": {
+        "release_sha": { "required": true },
+        "release_status": { "required": true },
+        "release_id": { "required": false },
+        "run_url": { "required": false },
+        "actor": { "required": false }
+      },
+      "emit_sites": [
+        {
+          "path": "scripts/observability/emit-deploy-marker.mjs",
+          "literal": "\"release.deployed\""
+        }
+      ]
+    }
+  ],
   "reasons": [],
   "machines": [],
   "symptoms": []

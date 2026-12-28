@@ -32,20 +32,27 @@ defmodule ChalkSync.Transport.Socket.Commands do
 
   def command(_command, state), do: Frames.protocol_error(:recovery_required, state)
 
-  def operation(operation, %{phase: :live, identity: identity} = state) do
-    observed = Observability.observed_operation_context(state.observability)
+  def operation(operation, %{phase: :live} = state),
+    do: decided(operation, decide(operation, state.identity, state.observability), state)
+
+  def operation(_operation, state), do: Frames.protocol_error(:recovery_required, state)
+
+  @doc "Starts an operation. It needs no socket."
+  def decide(operation, identity, observability) do
+    observed = Observability.observed_operation_context(observability)
 
     with {:ok, durable} <- Operation.new(operation.command_id, operation.name, operation.payload),
-         durable = Operation.observe(durable, observed),
-         {:ok, decision} <- Stateholder.begin_operation(identity, durable) do
-      push(ProtocolV1.operation_decision(decision), state)
-    else
+         do: Stateholder.begin_operation(identity, Operation.observe(durable, observed))
+  end
+
+  @doc "Tells the client what became of its operation."
+  def decided(operation, decision, state) do
+    case decision do
+      {:ok, decision} -> push(ProtocolV1.operation_decision(decision), state)
       {:retryable, reason} -> retryable(operation.command_id, reason, state)
       {:error, reason} -> Frames.protocol_error(reason, state)
     end
   end
-
-  def operation(_operation, state), do: Frames.protocol_error(:recovery_required, state)
 
   @doc "The result of a command the Stateholder finished: acknowledge it, or report it retryable."
   def result(command_id, result, state) do

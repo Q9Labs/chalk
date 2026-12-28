@@ -3,6 +3,8 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Store do
   Shared transaction, authority, scene lookup, receipt and notification steps of the whiteboard repository.
   """
 
+  require Logger
+
   alias ChalkSync.Database
   alias ChalkSync.Database.TransactionSettings
   alias ChalkSync.UUID
@@ -18,10 +20,13 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Store do
   def storage_failure(%Postgrex.Error{}), do: "postgres"
   def storage_failure(_error), do: "unknown"
 
+  # The class shares this connection. A read whose answer gets stuck on the way holds everybody else up, so it gets
+  # no more time than any other transaction. Without a limit of its own Postgrex waits 15 seconds.
   def transaction(identity, callback) do
     connection = Database.connection(identity.episode)
+    options = [timeout: TransactionSettings.transaction_timeout_ms()]
 
-    case Postgrex.transaction(connection, &run_transaction(&1, callback)) do
+    case Postgrex.transaction(connection, &run_transaction(&1, callback), options) do
       {:ok, result} ->
         result
 
@@ -35,6 +40,10 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Store do
       {:error, _error} ->
         {:retryable, :storage_unavailable}
     end
+  rescue
+    error in DBConnection.ConnectionError ->
+      Logger.warning("whiteboard transaction failed: #{storage_failure(error)}")
+      {:retryable, :storage_unavailable}
   end
 
   defp run_transaction(transaction, callback) do

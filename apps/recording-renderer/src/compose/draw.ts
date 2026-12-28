@@ -1,29 +1,10 @@
 import { createCanvas, Path2D, type Canvas, type Image, type SKRSContext2D } from "@napi-rs/canvas";
-import type { Rect, Scene } from "./scene.js";
+import { DARK_CHALK_THEME_TOKENS } from "@q9labsai/chalk-react/headless";
+import type { Rect } from "./scene.js";
 
-/** The painter's colors, from design.md: Chalk Light and its dark counterpart. */
-export interface Theme {
-  readonly paper: string;
-  readonly surface: string;
-  readonly ink: string;
-  readonly ink2: string;
-  readonly line: string;
-  readonly washes: readonly string[];
-}
-
-export const THEMES: Readonly<Record<Scene["colorScheme"], Theme>> = {
-  light: { paper: "#F7F6F2", surface: "#FFFFFF", ink: "#0C0E12", ink2: "#555B65", line: "#DEDDD7", washes: ["#EDF6EB", "#FFF8E5", "#EAF7FB", "#FDF0F0"] },
-  dark: { paper: "#0C0E12", surface: "#16191F", ink: "#F2F1ED", ink2: "#A3A8B0", line: "#2A2E35", washes: ["#1B2419", "#262214", "#16232A", "#2A1B1B"] },
-};
-
-export const IDENTITY_COLORS = ["#315F72", "#5C6650", "#6B5B4F", "#64576B", "#49645D", "#665D42", "#4D5D73", "#6D5158"] as const;
-export const SPEAKING = "#80B879";
-export const HAND = "#D9B641";
-export const RECORDING = "#D67B7B";
-export const DANGER = "#E28C8C";
-export const NAME_TAG = "rgba(12, 14, 18, 0.80)";
-export const TILE_RADIUS = 10;
-export const TAG_RADIUS = 5;
+/** The dark call's own colors: a Recording belongs to the room it was made in, whatever theme the viewer uses. */
+export const COLORS = DARK_CHALK_THEME_TOKENS;
+export const TILE_RADIUS = 12;
 
 export type IconNode = readonly (readonly [string, Readonly<Record<string, string | number>>])[];
 
@@ -32,8 +13,10 @@ export interface PaintKitOptions {
   readonly height: number;
   /** CSS family list for interface text, from registerSubsetFamily. */
   readonly fontFamilies: string;
+  /** CSS family list for the letter in a generated face. */
+  readonly faceFontFamilies: string;
   readonly loadAsset: (assetId: string) => Promise<Image>;
-  readonly renderWhiteboard: (stateAssetId: string, colorScheme: Scene["colorScheme"], rect: Rect, revision?: number) => Promise<Canvas>;
+  readonly renderWhiteboard: (stateAssetId: string, rect: Rect, revision?: number) => Promise<Canvas>;
 }
 
 /** Everything a paint function needs: the canvas context, the 1280-pixel design scale, and the asset loaders. */
@@ -47,6 +30,7 @@ export interface PaintKit {
   /** Design pixels to canvas pixels. */
   readonly px: (value: number) => number;
   readonly font: (weight: number, size: number) => string;
+  readonly faceFontFamilies: string;
 }
 
 export function createPaintKit(options: PaintKitOptions): PaintKit {
@@ -61,6 +45,7 @@ export function createPaintKit(options: PaintKitOptions): PaintKit {
     renderWhiteboard: options.renderWhiteboard,
     px: (value) => value * scale,
     font: (weight, size) => `${weight} ${Math.round(size * scale)}px ${options.fontFamilies}`,
+    faceFontFamilies: options.faceFontFamilies,
   };
 }
 
@@ -101,19 +86,6 @@ export function ellipsize(context: SKRSContext2D, text: string, maxWidth: number
   const characters = [...text];
   while (characters.length > 1 && context.measureText(`${characters.join("")}…`).width > maxWidth) characters.pop();
   return `${characters.join("")}…`;
-}
-
-export function initials(displayName: string): string {
-  const words = displayName.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? [words[0]!, words.at(-1)!].map((word) => [...word][0]) : [...(words[0] ?? "?")].slice(0, 2);
-  return letters.join("").toUpperCase();
-}
-
-/** A stable number for a participant ID, to pick the same color every frame. */
-export function hash(value: string): number {
-  let result = 0;
-  for (const character of value) result = (Math.imul(result, 31) + character.codePointAt(0)!) >>> 0;
-  return result;
 }
 
 export function drawIcon(kit: PaintKit, icon: IconNode, x: number, y: number, size: number, color: string): void {

@@ -6,25 +6,34 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
   alias ChalkSync.Episodes.Coordinator.LiveFrames
   alias ChalkSync.Episodes.Coordinator.Outbound
   alias ChalkSync.Episodes.Coordinator.Subscribers
+  alias ChalkSync.Fanout.Collaboration
   alias ChalkSync.ProtocolV1
   alias ChalkSync.Stateholder
   alias ChalkSync.Telemetry
   alias ChalkSync.Transport.OutboundQueue
 
+  @busy_wait_ms 250
+
   def catch_up_live_sockets(state) do
-    {sockets, state} =
-      Enum.reduce(state.sockets, {%{}, state}, fn {socket, subscriber}, {kept, current_state} ->
-        case catch_up_live_socket(current_state, socket, subscriber) do
+    {sockets, state, database} =
+      Enum.reduce(state.sockets, {%{}, state, :ready}, fn {socket, subscriber},
+                                                          {kept, current_state, database} ->
+        case database == :ready && catch_up_live_socket(current_state, socket, subscriber) do
           {:ok, next_subscriber, next_state} ->
-            {Map.put(kept, socket, next_subscriber), next_state}
+            {Map.put(kept, socket, next_subscriber), next_state, :ready}
 
           {:error, reason} ->
             Subscribers.notify_reconnect(socket, reason, subscriber.acknowledged_revision)
             Subscribers.close_subscriber(subscriber)
-            {kept, current_state}
+            {kept, current_state, :ready}
+
+          _busy ->
+            {Map.put(kept, socket, subscriber), current_state, :busy}
         end
       end)
 
+    # One missed read says enough about the database. Everybody stays, and one repair later reads for them all.
+    if database == :busy, do: Process.send_after(self(), :repair_now, @busy_wait_ms)
     %{state | sockets: sockets}
   end
 
@@ -34,6 +43,7 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
 
   defp catch_up_live_socket(state, socket, subscriber) do
     with true <- subscriber.enqueued_revision < state.target_revision,
+         true <- Process.alive?(socket),
          true <- Subscribers.unsent_empty?(subscriber.queue),
          {:ok, [_ | _] = events} <-
            Stateholder.recovery_page(
@@ -49,7 +59,7 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
       false -> {:ok, subscriber, state}
       {:ok, []} -> {:error, :revision_gap}
       {:error, reason} -> {:error, reason}
-      {:retryable, _reason} -> {:error, :dependency_unavailable}
+      {:retryable, _reason} -> :busy
     end
   rescue
     ArgumentError -> {:error, :invalid_event}
@@ -182,8 +192,10 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
         subscriber.terminal_revision
       end
 
+    if Subscribers.field(event, :name) == "participant_left",
+      do: stop_chat(socket, subscriber.identity, Subscribers.field(event, :payload))
+
     next = %{subscriber | enqueued_revision: revision, terminal_revision: terminal_revision}
-    next = next
     notify_reserved_event(socket, next, was_empty?)
   end
 
@@ -201,6 +213,12 @@ defmodule ChalkSync.Episodes.Coordinator.Delivery do
   defp reserved_event({:error, reason}, _socket, _subscriber, _event, _revision, _empty) do
     {:drop, reason}
   end
+
+  # A chat message goes to every socket of the Episode, and a socket can outlive the person's stay.
+  defp stop_chat(socket, %{participant_id: id, episode: episode}, %{"participant_id" => id}),
+    do: Collaboration.departed(episode, socket)
+
+  defp stop_chat(_socket, _identity, _payload), do: :ok
 
   defp notify_reserved_event(socket, subscriber, true) when not subscriber.notified? do
     send(socket, {:sync_outbound_ready, self()})

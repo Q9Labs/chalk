@@ -57,7 +57,8 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 	if err != nil {
 		return PreparedPresentation{}, err
 	}
-	if source.CaptureEpoch != authority.CaptureEpoch {
+	// An attempt that stored nothing completes the capture under an older epoch.
+	if source.CaptureEpoch > authority.CaptureEpoch {
 		return PreparedPresentation{}, ErrInvalidCompletionSource
 	}
 	span.SetAttributes(attribute.String("chalk.capture.recording_id", source.RecordingID.String()))
