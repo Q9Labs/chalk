@@ -215,5 +215,8 @@ func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input re
 	if err := q.DeleteRecordingScreenAnnotationBudgets(ctx, uuid(input.RecordingID)); err != nil {
 		return fmt.Errorf("delete recording screen annotation budget: %w", err)
 	}
+	if err := q.DeleteRecordingPresentedFiles(ctx, uuid(input.RecordingID)); err != nil {
+		return fmt.Errorf("delete recording presented files: %w", err)
+	}
 	return nil
 }

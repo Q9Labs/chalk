@@ -271,6 +271,10 @@ where tenant_id = sqlc.arg(tenant_id)
 delete from recording_screen_annotation_budgets
 where recording_id = sqlc.arg(recording_id);
 
+-- name: DeleteRecordingPresentedFiles :exec
+delete from recording_presented_files
+where recording_id = sqlc.arg(recording_id);
+
 -- name: GetRecordingDeleteWriteDrain :one
 select max(deadline)::timestamptz as deadline
 from (

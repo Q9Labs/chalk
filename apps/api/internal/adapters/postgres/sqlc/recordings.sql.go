@@ -67,6 +67,16 @@ func (q *Queries) DeleteRecordingPresentationReactionContent(ctx context.Context
 	return err
 }
 
+const deleteRecordingPresentedFiles = `-- name: DeleteRecordingPresentedFiles :exec
+delete from recording_presented_files
+where recording_id = $1
+`
+
+func (q *Queries) DeleteRecordingPresentedFiles(ctx context.Context, recordingID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecordingPresentedFiles, recordingID)
+	return err
+}
+
 const deleteRecordingScreenAnnotationBudgets = `-- name: DeleteRecordingScreenAnnotationBudgets :exec
 delete from recording_screen_annotation_budgets
 where recording_id = $1

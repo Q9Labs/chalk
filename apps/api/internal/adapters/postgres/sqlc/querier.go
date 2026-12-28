@@ -150,6 +150,7 @@ type Querier interface {
 	DeleteExpiredMCPOAuthGrantRows(ctx context.Context, arg DeleteExpiredMCPOAuthGrantRowsParams) error
 	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
 	DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error
+	DeleteRecordingPresentedFiles(ctx context.Context, recordingID pgtype.UUID) error
 	DeleteRecordingScreenAnnotationBudgets(ctx context.Context, recordingID pgtype.UUID) error
 	DeleteRecordingScreenAnnotationChanges(ctx context.Context, arg DeleteRecordingScreenAnnotationChangesParams) error
 	DeleteRecordingScreenAnnotationLayers(ctx context.Context, arg DeleteRecordingScreenAnnotationLayersParams) error
@@ -401,6 +402,7 @@ type Querier interface {
 	// A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON
 	// value holding them all took over a hundred and got the connection killed.
 	ListRecordingPresentationWhiteboardTail(ctx context.Context, arg ListRecordingPresentationWhiteboardTailParams) ([]ListRecordingPresentationWhiteboardTailRow, error)
+	ListRecordingPresentedFiles(ctx context.Context, arg ListRecordingPresentedFilesParams) ([]ListRecordingPresentedFilesRow, error)
 	ListRecordingRenderBackfillCandidates(ctx context.Context, arg ListRecordingRenderBackfillCandidatesParams) ([]ListRecordingRenderBackfillCandidatesRow, error)
 	ListRecordingRenderCaptureObjects(ctx context.Context, arg ListRecordingRenderCaptureObjectsParams) ([]ListRecordingRenderCaptureObjectsRow, error)
 	ListRecordingRetiredCaptureBundleKeys(ctx context.Context, arg ListRecordingRetiredCaptureBundleKeysParams) ([]string, error)

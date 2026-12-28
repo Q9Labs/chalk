@@ -1355,3 +1355,53 @@ func (q *Queries) ListRecordingPresentationWhiteboardTail(ctx context.Context, a
 	}
 	return items, nil
 }
+
+const listRecordingPresentedFiles = `-- name: ListRecordingPresentedFiles :many
+select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, page.image_key
+from recording_presented_files moment
+join recordings recording on recording.id = moment.recording_id and recording.tenant_id = $1
+left join presenting_document_pages page
+  on page.tenant_id = recording.tenant_id and page.space_id = recording.space_id
+ and page.document_id = moment.document_id and page.page = moment.page and page.status = 'ready'
+where moment.recording_id = $2
+order by moment.revision
+`
+
+type ListRecordingPresentedFilesParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+type ListRecordingPresentedFilesRow struct {
+	AtMs        int64       `json:"at_ms"`
+	DocumentID  pgtype.UUID `json:"document_id"`
+	Page        pgtype.Int4 `json:"page"`
+	StartedAtMs pgtype.Int8 `json:"started_at_ms"`
+	ImageKey    pgtype.Text `json:"image_key"`
+}
+
+func (q *Queries) ListRecordingPresentedFiles(ctx context.Context, arg ListRecordingPresentedFilesParams) ([]ListRecordingPresentedFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingPresentedFiles, arg.TenantID, arg.RecordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecordingPresentedFilesRow
+	for rows.Next() {
+		var i ListRecordingPresentedFilesRow
+		if err := rows.Scan(
+			&i.AtMs,
+			&i.DocumentID,
+			&i.Page,
+			&i.StartedAtMs,
+			&i.ImageKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

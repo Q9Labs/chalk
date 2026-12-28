@@ -21,6 +21,8 @@ type assetMaterial struct {
 	Asset    Asset
 	Existing *ObjectFact
 	Body     []byte
+	// Stored is set when the bytes already are at Asset.ObjectKey.
+	Stored *ObjectFact
 }
 
 type builtPresentation struct {
