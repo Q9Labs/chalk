@@ -1182,7 +1182,7 @@ export class SFUClient implements ClientMediaPlane {
     const inputRevision = this.#pulls.inputRevision;
     const advertised = this.#desiredRemotePublications(authoritative, cursor);
     this.#receiveHealth.roster(advertised.values());
-    this.#pulls.prune(new Set([...advertised.values()].map((publication) => publication.publicationId)));
+    this.#pulls.prune([...advertised.values()]);
     const visible = this.#visibleRemotePublications(advertised);
     // Only the authoritative roster counts: the early-pull pass sees the Sync projection, which is empty while Sync is down.
     this.#hiddenVideos = advertised.size - visible.size;
@@ -2133,7 +2133,7 @@ export class SFUClient implements ClientMediaPlane {
     );
   }
   #heldTrackSyncShowsOff(): boolean {
-    return this.#syncPublications.some(({ participantId, source, enabled }) => !enabled && this.#remoteTracks.has(publicationKey({ participantId, source })));
+    return this.#syncPublications.some((publication) => !publication.enabled && this.#pulls.awaitsClose(this.#remoteTracks.get(publicationKey(publication))));
   }
   #projectLocalPublications(): readonly MediaPublication[] {
     return [...this.#locals.tracks.values()].map((state) => ({
