@@ -1,4 +1,4 @@
-import { whisperLanguageCodes, type TranscriptLanguage } from "@chalk/transcript-language";
+import { whisperLanguageCodes } from "@chalk/transcript-language";
 import { z } from "zod";
 import type { AccessGrant, Recording, Tenant } from "@q9labsai/chalk-client/effect";
 import { SITE_ORIGIN } from "../site-origin";
@@ -9,6 +9,7 @@ import type { AccountAction, AccountActionResults, AccountDTO } from "./account-
 import type { FocusDTO } from "./focus-contracts";
 export type { FocusDTO };
 import type { TalkTimeDTO } from "./talk-time";
+import type { AllowedWebsitesDTO, RecordingChatSettingsDTO, RecordingRenderSettingsDTO, TranscriptLanguageSettingsDTO } from "./developer-settings";
 
 const id = z.uuid();
 export const spaceNameMaxCodePoints = ChalkCodePointLimits["CreateSpaceRequest.name"];
@@ -226,10 +227,6 @@ export type SessionListDTO = {
   /** More calls or sessions matched than one answer reads, so the oldest are left out. */
   truncated: boolean;
 };
-export type AllowedWebsitesDTO = { allowedWebsites: readonly string[] };
-export type TranscriptLanguageSettingsDTO = { transcriptLanguage: TranscriptLanguage };
-export type RecordingRenderSettingsDTO = { recordingRenderMode: Tenant["recording_render_mode"] };
-export type RecordingChatSettingsDTO = { recordingChat: Tenant["recording_chat"] };
 export type DeveloperDTO = AllowedWebsitesDTO & RecordingRenderSettingsDTO & RecordingChatSettingsDTO & Partial<TranscriptLanguageSettingsDTO> & { tenantId: Tenant["id"]; keys: KeyDTO[]; webhooks: WebhookDTO[]; nextKeyCursor: string | null; nextWebhookCursor: string | null };
 export type SecretDTO = { id: string; secret: string };
 export type ArtifactURLDTO = { url: string; expiresAt: string; method: string; headers: Readonly<Record<string, readonly string[]>> };

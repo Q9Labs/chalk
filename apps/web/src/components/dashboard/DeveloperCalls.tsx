@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type TranscriptLanguage } from "@chalk/transcript-language";
 
-import type { RecordingChatSettingsDTO, RecordingRenderSettingsDTO } from "../../lib/dashboard/contracts";
+import type { RecordingChatSettingsDTO, RecordingRenderSettingsDTO } from "../../lib/dashboard/developer-settings";
 import { act, errorMessage } from "../../lib/dashboard/client";
 import { Icon } from "../site/Icon";
 import { LanguagePicker } from "./LanguagePicker";

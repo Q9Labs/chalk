@@ -8,6 +8,7 @@ import type { PointerSample, PointerTrack } from "./live-moments.js";
 import { pageRect } from "./page-rect.js";
 import type { SceneSpan, SceneTile } from "./scene.js";
 import type { VideoSegment } from "./segments.js";
+import { overlaps } from "./whiteboard-camera.js";
 
 /** One person's pointer through a segment: a picture for every frame, and where to put it. */
 export interface PointerOverlay {
@@ -29,6 +30,7 @@ const PATCH_EDGE = { left: 40, top: 40, right: 160, bottom: 60 } as const;
 /** FFmpeg takes every move in one argument, and Linux limits its length. Only a segment that cannot be split comes near this. */
 const MOST_MOVES = 1_500;
 const MOST_POINTERS = 4;
+const MOST_TRAIL = 16;
 /** A whiteboard pointer has no tail, so it stays a moment after it stops. */
 const BOARD_POINTER_MS = 1_500;
 const UNITS = 65_535;
@@ -78,44 +80,51 @@ interface PointerFrame {
 
 async function pointerFrames(segment: VideoSegment, geometry: readonly AnnotationGeometry[], track: PointerTrack, fps: number, pageSize: PointerInputs["pageSize"]): Promise<readonly PointerFrame[]> {
   const frames: PointerFrame[] = [];
-  const { samples } = track;
-  let next = 0;
-  let origin = { x: 0, y: 0 };
+  const samplesAt = createTail(track.samples);
+  let origin: PointerFrame["origin"] | undefined;
   let moves = 0;
-  for (const span of segment.spans) {
-    for (let frame = span.startFrame; frame < span.endFrame; frame += 1) {
-      const atMs = Math.floor((frame * 1_000) / fps);
-      while (next < samples.length && samples[next]!.atMs <= atMs) next += 1;
-      const latest = samples[next - 1];
-      if (latest === undefined || atMs - latest.atMs >= BOARD_POINTER_MS) continue;
-      const surface = await surfaceAt(span, frame, geometry, track, pageSize);
-      if (surface === undefined || (surface.laser && atMs - latest.atMs >= LASER_TRAIL_MS)) continue;
-      const point = surface.place(latest);
-      const at = { x: surface.rect.x + (point.x / UNITS) * surface.rect.width, y: surface.rect.y + (point.y / UNITS) * surface.rect.height };
-      if (at.x < surface.clip.x || at.y < surface.clip.y || at.x > surface.clip.x + surface.clip.width || at.y > surface.clip.y + surface.clip.height) continue;
-      const trail = surface.laser ? samples.slice(Math.max(0, next - 16), next).filter((sample) => sample.atMs > atMs - LASER_TRAIL_MS) : [];
-      if (frames.length === 0 || !holds(origin, at)) {
-        if ((moves += 1) > MOST_MOVES) return frames;
-        // The picture is 4:2:0, so an overlay can only start on an even pixel.
-        origin = { x: 2 * Math.round((at.x - PATCH.width / 2) / 2), y: 2 * Math.round((at.y - PATCH.height / 2) / 2) };
-      }
-      frames.push({
-        frame: frame - segment.startFrame,
-        origin,
-        atMs,
-        surface,
-        presence: {
-          author: { participant_id: track.participantId, display_name: track.name, color: track.color },
-          cursor: { point, tool: surface.laser ? "pointer" : "ink" },
-          draft: null,
-          server_at_ms: latest.atMs,
-          expires_at_ms: Number.POSITIVE_INFINITY,
-          laserTrail: trail.map((sample) => ({ point: surface.place(sample), atMs: sample.atMs })),
-        },
-      });
+  for (const { span, frame } of framesOf(segment)) {
+    const atMs = Math.floor((frame * 1_000) / fps);
+    const samples = samplesAt(atMs);
+    const surface = samples.length === 0 ? undefined : await surfaceAt(span, frame, geometry, track, pageSize);
+    const shown = surface === undefined ? undefined : pointerOn(surface, samples, atMs);
+    if (surface === undefined || shown === undefined) continue;
+    if (origin === undefined || !holds(origin, shown.at)) {
+      if ((moves += 1) > MOST_MOVES) return frames;
+      // The picture is 4:2:0, so an overlay can only start on an even pixel.
+      origin = { x: 2 * Math.round((shown.at.x - PATCH.width / 2) / 2), y: 2 * Math.round((shown.at.y - PATCH.height / 2) / 2) };
     }
+    const author = { participant_id: track.participantId, display_name: track.name, color: track.color };
+    frames.push({ frame: frame - segment.startFrame, origin, atMs, surface, presence: { author, draft: null, expires_at_ms: Number.POSITIVE_INFINITY, ...shown.presence } });
   }
   return frames;
+}
+
+function* framesOf(segment: VideoSegment): Generator<{ readonly span: SceneSpan; readonly frame: number }> {
+  for (const span of segment.spans) {
+    for (let frame = span.startFrame; frame < span.endFrame; frame += 1) yield { span, frame };
+  }
+}
+
+/** The newest samples at a time that only moves forward, or none once the pointer rests. */
+function createTail(samples: readonly PointerSample[]): (atMs: number) => readonly PointerSample[] {
+  let next = 0;
+  return (atMs) => {
+    while (next < samples.length && samples[next]!.atMs <= atMs) next += 1;
+    const latest = samples[next - 1];
+    return latest === undefined || atMs - latest.atMs >= BOARD_POINTER_MS ? [] : samples.slice(Math.max(0, next - MOST_TRAIL), next);
+  };
+}
+
+/** Where the pointer lies in the picture and how it looks, unless it is outside what the surface shows. */
+function pointerOn(surface: Surface, samples: readonly PointerSample[], atMs: number): { readonly at: { readonly x: number; readonly y: number }; readonly presence: Pick<AnnotationPresence, "cursor" | "server_at_ms" | "laserTrail"> } | undefined {
+  const latest = samples.at(-1)!;
+  const trail = surface.laser ? samples.filter((sample) => sample.atMs > atMs - LASER_TRAIL_MS) : [];
+  const { rect, clip } = surface;
+  const point = surface.place(latest);
+  const at = { x: rect.x + (point.x / UNITS) * rect.width, y: rect.y + (point.y / UNITS) * rect.height };
+  if ((surface.laser && trail.length === 0) || !overlaps(clip, { ...at, width: 0, height: 0 })) return undefined;
+  return { at, presence: { cursor: { point, tool: surface.laser ? "pointer" : "ink" }, server_at_ms: latest.atMs, laserTrail: trail.map((sample) => ({ point: surface.place(sample), atMs: sample.atMs })) } };
 }
 
 function holds(origin: PointerFrame["origin"], at: { readonly x: number; readonly y: number }): boolean {
@@ -126,13 +135,11 @@ function holds(origin: PointerFrame["origin"], at: { readonly x: number; readonl
 
 async function surfaceAt(span: SceneSpan, frame: number, geometry: readonly AnnotationGeometry[], { surface }: PointerTrack, pageSize: PointerInputs["pageSize"]): Promise<Surface | undefined> {
   const [tile] = span.scene.tiles;
-  if (tile === undefined) return undefined;
-  if (surface.kind === "page" && tile.kind === "document" && tile.pageAssetId === surface.pageAssetId) return { rect: pageRect(await pageSize(tile.pageAssetId), tile.rect, tile.view), clip: tile.rect, laser: true, place: samePlace };
-  if (surface.kind === "screen" && tile.kind === "screen_share" && tile.video !== undefined && tile.participant.id === surface.sharerId) {
-    const content = geometry.findLast((item) => item.frame <= frame)?.content;
-    return content === undefined ? undefined : { rect: content, clip: content, laser: true, place: samePlace };
-  }
-  return surface.kind === "whiteboard" && tile.kind === "whiteboard" ? boardSurface(tile) : undefined;
+  if (surface.kind === "page") return tile?.kind === "document" && tile.pageAssetId === surface.pageAssetId ? { rect: pageRect(await pageSize(tile.pageAssetId), tile.rect, tile.view), clip: tile.rect, laser: true, place: samePlace } : undefined;
+  if (surface.kind === "whiteboard") return tile?.kind === "whiteboard" ? boardSurface(tile) : undefined;
+  if (tile?.kind !== "screen_share" || tile.video === undefined || tile.participant.id !== surface.sharerId) return undefined;
+  const content = geometry.findLast((item) => item.frame <= frame)?.content;
+  return content && { rect: content, clip: content, laser: true, place: samePlace };
 }
 
 function samePlace({ x, y }: PointerSample): { readonly x: number; readonly y: number } {

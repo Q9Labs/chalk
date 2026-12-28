@@ -1,4 +1,4 @@
-import { field, objectValue } from "../validation.js";
+import { field, integerField, objectValue } from "../validation.js";
 import type { CardMoment } from "./live-moments.js";
 
 export type CardBlock =
@@ -49,36 +49,35 @@ export function parseCard(value: unknown, senderId: string, startedAtMs: number)
   };
 }
 
+type BlockReader = (block: object, startedAtMs: number) => CardBlock;
+
+const TONES = new Set<unknown>(["muted", "heading"]);
+
+const BLOCKS: ReadonlyMap<unknown, BlockReader> = new Map<unknown, BlockReader>([
+  ["text", (block) => ({ type: "text", text: text(block, "text"), tone: TONES.has(field(block, "tone")) ? (field(block, "tone") as "muted" | "heading") : "default" })],
+  ["list", (block) => ({ type: "list", numbered: field(block, "style") === "number", items: items(block, "items").map((item) => String(item)) })],
+  ["code", (block) => ({ type: "code", code: text(block, "code") })],
+  ["timer", timerBlock],
+  ["image", (block) => ({ type: "image", alt: text(block, "alt") })],
+  ["choices", (block) => ({ type: "choices", ...optional("label", optionalText(block, "label")), options: items(block, "options").map((option) => text(objectValue(option, LABEL), "label")) })],
+  ["short_text", (block) => ({ type: "short_text", label: text(block, "label"), ...optional("placeholder", optionalText(block, "placeholder")) })],
+  ["rating", ratingBlock],
+]);
+
 /** A block of a type this version does not know is left out, and the rest of the card still shows. */
 function parseBlock(block: object, startedAtMs: number): CardBlock | undefined {
-  switch (field(block, "type")) {
-    case "text": {
-      const tone = field(block, "tone");
-      return { type: "text", text: text(block, "text"), tone: tone === "muted" || tone === "heading" ? tone : "default" };
-    }
-    case "list":
-      return { type: "list", numbered: field(block, "style") === "number", items: items(block, "items").map((item) => String(item)) };
-    case "code":
-      return { type: "code", code: text(block, "code") };
-    case "timer": {
-      const endsAtMs = Date.parse(text(block, "ends_at")) - startedAtMs;
-      if (!Number.isFinite(endsAtMs)) throw new TypeError(`${LABEL} has an invalid countdown`);
-      return { type: "timer", endsAtMs, ...optional("label", optionalText(block, "label")) };
-    }
-    case "image":
-      return { type: "image", alt: text(block, "alt") };
-    case "choices":
-      return { type: "choices", ...optional("label", optionalText(block, "label")), options: items(block, "options").map((option) => text(objectValue(option, LABEL), "label")) };
-    case "short_text":
-      return { type: "short_text", label: text(block, "label"), ...optional("placeholder", optionalText(block, "placeholder")) };
-    case "rating": {
-      const scale = field(block, "scale");
-      if (typeof scale !== "number" || !Number.isSafeInteger(scale) || scale < 1 || scale > 10) throw new TypeError(`${LABEL} has an invalid rating scale`);
-      return { type: "rating", label: text(block, "label"), scale, ...optional("lowLabel", optionalText(block, "low_label")), ...optional("highLabel", optionalText(block, "high_label")) };
-    }
-    default:
-      return undefined;
-  }
+  return BLOCKS.get(field(block, "type"))?.(block, startedAtMs);
+}
+
+function timerBlock(block: object, startedAtMs: number): CardBlock {
+  const endsAtMs = Date.parse(text(block, "ends_at")) - startedAtMs;
+  if (!Number.isFinite(endsAtMs)) throw new TypeError(`${LABEL} has an invalid countdown`);
+  return { type: "timer", endsAtMs, ...optional("label", optionalText(block, "label")) };
+}
+
+function ratingBlock(block: object): CardBlock {
+  const scale = integerField(block, "scale", 1, 10, LABEL);
+  return { type: "rating", label: text(block, "label"), scale, ...optional("lowLabel", optionalText(block, "low_label")), ...optional("highLabel", optionalText(block, "high_label")) };
 }
 
 function optional<Key extends string>(key: Key, value: string | undefined): { readonly [Name in Key]?: string } {

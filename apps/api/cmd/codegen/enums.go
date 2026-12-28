@@ -21,12 +21,8 @@ func fieldEnum(schemaName string, fieldName string) []string {
 		return values
 	}
 	switch fieldName {
-	case "transcript_language":
-		return artifactpolicy.TranscriptLanguageValues()
-	case "recording_render_mode":
-		return []string{"on_demand", "automatic"}
-	case "recording_chat":
-		return []string{"shown", "hidden"}
+	case "transcript_language", "recording_render_mode", "recording_chat":
+		return recordingSettingEnum(fieldName)
 	case "admission":
 		if schemaName == "AdmitEpisodeParticipantRequest" {
 			return []string{string(episodes.AdmissionPolicy), string(episodes.AdmissionDirect)}
@@ -50,6 +46,17 @@ func fieldEnum(schemaName string, fieldName string) []string {
 		return resourceStatusEnum(schemaName)
 	}
 	return nil
+}
+
+func recordingSettingEnum(fieldName string) []string {
+	switch fieldName {
+	case "transcript_language":
+		return artifactpolicy.TranscriptLanguageValues()
+	case "recording_render_mode":
+		return []string{"on_demand", "automatic"}
+	default:
+		return []string{"shown", "hidden"}
+	}
 }
 
 func mediaPlaneFieldEnum(schemaName string, fieldName string) []string {

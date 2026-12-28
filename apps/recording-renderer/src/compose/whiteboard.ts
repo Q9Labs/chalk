@@ -50,6 +50,31 @@ const SHEET_PADDING = 16;
 const LARGEST_SHEET = 4_096;
 const MOVE_MS = 500;
 
+/** A board and its view, which is on its way from `from` since `movedAtFrame`. */
+interface BoardMove {
+  readonly view: Rect;
+  readonly from: Rect;
+  readonly movedAtFrame: number;
+}
+
+interface FollowedBoard extends BoardMove {
+  readonly look: ReturnType<typeof createWhiteboardCamera>;
+  readonly elements: ReadonlySet<WireElement>;
+}
+
+function viewAt({ from, view, movedAtFrame }: BoardMove, frame: number, moveFrames: number): Rect {
+  return between(from, view, Math.min(1, (frame - movedAtFrame) / moveFrames));
+}
+
+/** Gives every frame of a moving view its own span, and the rest of the span the view it comes to. */
+function appendMoves(result: SceneSpan[], span: SceneSpan, move: BoardMove, moveFrames: number): void {
+  const { view, from, movedAtFrame } = move;
+  const settledAt = sameRect(from, view) ? span.startFrame : Math.max(span.startFrame, Math.min(span.endFrame, movedAtFrame + moveFrames));
+  const sheet = { region: union(from, view), closest: Math.min(from.width, view.width) };
+  for (let frame = span.startFrame; frame < settledAt; frame += 1) appendSpan(result, withBoard({ ...span, startFrame: frame, endFrame: frame + 1 }, { view: viewAt(move, frame, moveFrames), ...sheet }));
+  if (settledAt < span.endFrame) appendSpan(result, withBoard({ ...span, startFrame: settledAt }, { view, region: view, closest: view.width }));
+}
+
 /**
  * Draws recorded whiteboard states with Excalidraw's own exportToCanvas, so
  * the Export keeps the hand-drawn look. Excalidraw expects a browser, so a
@@ -115,7 +140,8 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
   return {
     async follow(spans, fps, designScale) {
       const result: SceneSpan[] = [];
-      let board: { readonly look: ReturnType<typeof createWhiteboardCamera>; elements: ReadonlySet<WireElement>; view: Rect; from: Rect; movedAtFrame: number } | undefined;
+      const moveFrames = Math.round((MOVE_MS * fps) / 1_000);
+      let board: FollowedBoard | undefined;
       for (const span of spans) {
         const tile = whiteboardOf(span);
         if (tile === undefined) {
@@ -128,18 +154,9 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
         const changed = before === undefined ? [] : elements.filter(({ wire }) => !before.has(wire));
         const look = board?.look ?? createWhiteboardCamera(tile.rect.width / designScale, tile.rect.height / designScale);
         const view = look({ atMs: (span.startFrame * 1_000) / fps, ...boundsOf("all", elements), ...boundsOf("changed", changed) });
-        const moveFrames = Math.round((MOVE_MS * fps) / 1_000);
-        const shownAt = (frame: number): Rect => (board === undefined ? view : between(board.from, board.view, Math.min(1, (frame - board.movedAtFrame) / moveFrames)));
-        if (board === undefined || !sameRect(board.view, view)) {
-          board = { look, elements: new Set(), view, from: shownAt(span.startFrame), movedAtFrame: span.startFrame };
-        }
-        board.elements = new Set(elements.map(({ wire }) => wire));
-        const settledAt = sameRect(board.from, board.view) ? span.startFrame : Math.min(span.endFrame, board.movedAtFrame + moveFrames);
-        const region = union(board.from, board.view);
-        const closest = Math.min(board.from.width, board.view.width);
-        for (let frame = span.startFrame; frame < settledAt; frame += 1) appendSpan(result, withBoard({ ...span, startFrame: frame, endFrame: frame + 1 }, { view: shownAt(frame), region, closest }));
-        const rest = Math.max(span.startFrame, settledAt);
-        if (rest < span.endFrame) appendSpan(result, withBoard({ ...span, startFrame: rest }, { view: board.view, region: board.view, closest: board.view.width }));
+        const move = board !== undefined && sameRect(board.view, view) ? board : { view, from: board === undefined ? view : viewAt(board, span.startFrame, moveFrames), movedAtFrame: span.startFrame };
+        board = { look, elements: new Set(elements.map(({ wire }) => wire)), view: move.view, from: move.from, movedAtFrame: move.movedAtFrame };
+        appendMoves(result, span, board, moveFrames);
       }
       return result;
     },

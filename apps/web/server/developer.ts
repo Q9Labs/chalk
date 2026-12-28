@@ -5,7 +5,8 @@ import type { Engine } from "./engine";
 import { run } from "./engine";
 import { DashboardError } from "./http";
 import { keyDTO, webhookDTO } from "./dto";
-import type { ActionResult, RecordingRenderSettingsDTO, RecordingChatSettingsDTO, AllowedWebsitesDTO, DeliveryDTO, DeveloperAction, DeveloperDTO, SecretDTO } from "../src/lib/dashboard/contracts";
+import type { ActionResult, DeliveryDTO, DeveloperAction, DeveloperDTO, SecretDTO } from "../src/lib/dashboard/contracts";
+import type { AllowedWebsitesDTO, RecordingChatSettingsDTO, RecordingRenderSettingsDTO } from "../src/lib/dashboard/developer-settings";
 export async function developerPage(engine: Engine, cursors: { keyCursor?: string; webhookCursor?: string }): Promise<DeveloperDTO> {
   const params = { tenant_id: engine.tenantId };
   const [keys, webhooks, tenant] = await Promise.all([

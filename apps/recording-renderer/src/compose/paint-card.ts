@@ -70,21 +70,30 @@ function senderBlock(kit: PaintKit, card: SceneCardTile, { x, width }: Inner): B
 }
 
 function contentBlocks(kit: PaintKit, card: SceneCardTile, inner: Inner): readonly Block[] {
-  const paragraph = (text: string, look: Partial<TextLook> = {}): Block => textBlock(kit, inner, text, { ...BODY, ...look });
-  const label = (text: string | undefined): readonly Block[] => (text === undefined ? [] : [paragraph(text)]);
-  const blocks: Block[] = card.title === undefined ? [] : [paragraph(card.title, { weight: 600, size: 19, color: COLORS.textStrong })];
-  for (const block of card.blocks) {
-    if (block.type === "text") blocks.push(paragraph(block.text, block.tone === "heading" ? { weight: 600, color: COLORS.textStrong } : block.tone === "muted" ? { color: COLORS.mutedText } : {}));
-    else if (block.type === "list") blocks.push(...block.items.map((item, index) => paragraph(item, { marker: block.numbered ? `${index + 1}.` : "•" })));
-    else if (block.type === "code") blocks.push(paragraph(block.code, { size: 14, color: COLORS.softText }));
-    else if (block.type === "timer") blocks.push(paragraph(block.text, { weight: 500, color: COLORS.mutedText }));
-    else if (block.type === "image") blocks.push(paragraph(block.alt, { color: COLORS.mutedText }));
-    else if (block.type === "choices") blocks.push(...label(block.label), ...block.options.map((option) => optionBlock(kit, inner, option)));
-    else if (block.type === "short_text") blocks.push(paragraph(block.label), optionBlock(kit, inner, block.placeholder ?? "", COLORS.mutedText));
-    else blocks.push(paragraph(block.label), ratingBlock(kit, inner, block.scale), ...(block.lowLabel === undefined && block.highLabel === undefined ? [] : [endsBlock(kit, inner, block.lowLabel ?? "", block.highLabel ?? "")]));
-  }
-  if (card.actions.length > 0 && !card.closed) blocks.push(actionsBlock(kit, inner, card.actions));
-  return blocks;
+  const title = card.title === undefined ? [] : [textBlock(kit, inner, card.title, { ...BODY, weight: 600, size: 19, color: COLORS.textStrong })];
+  const actions = card.actions.length === 0 || card.closed ? [] : [actionsBlock(kit, inner, card.actions)];
+  return [...title, ...card.blocks.flatMap((block) => partsOf(kit, inner, block)), ...actions];
+}
+
+type CardPart = SceneCardTile["blocks"][number];
+type PartMakers = { readonly [Type in CardPart["type"]]: (kit: PaintKit, inner: Inner, part: Extract<CardPart, { readonly type: Type }>) => readonly Block[] };
+
+const TONES = { default: {}, heading: { weight: 600, color: COLORS.textStrong }, muted: { color: COLORS.mutedText } } as const;
+
+const PARTS: PartMakers = {
+  text: (kit, inner, { text, tone }) => [textBlock(kit, inner, text, { ...BODY, ...TONES[tone] })],
+  list: (kit, inner, { items, numbered }) => items.map((item, index) => textBlock(kit, inner, item, { ...BODY, marker: numbered ? `${index + 1}.` : "•" })),
+  code: (kit, inner, { code }) => [textBlock(kit, inner, code, { ...BODY, size: 14, color: COLORS.softText })],
+  timer: (kit, inner, { text }) => [textBlock(kit, inner, text, { ...BODY, weight: 500, color: COLORS.mutedText })],
+  image: (kit, inner, { alt }) => [textBlock(kit, inner, alt, { ...BODY, color: COLORS.mutedText })],
+  choices: (kit, inner, { label, options }) => [...(label === undefined ? [] : [textBlock(kit, inner, label, BODY)]), ...options.map((option) => optionBlock(kit, inner, option))],
+  short_text: (kit, inner, { label, placeholder }) => [textBlock(kit, inner, label, BODY), optionBlock(kit, inner, placeholder ?? "", COLORS.mutedText)],
+  rating: (kit, inner, { label, scale, lowLabel, highLabel }) => [textBlock(kit, inner, label, BODY), ratingBlock(kit, inner, scale), ...(lowLabel === undefined && highLabel === undefined ? [] : [endsBlock(kit, inner, lowLabel ?? "", highLabel ?? "")])],
+};
+
+function partsOf<Type extends CardPart["type"]>(kit: PaintKit, inner: Inner, part: Extract<CardPart, { readonly type: Type }>): readonly Block[] {
+  const make = PARTS[part.type as Type] as (kit: PaintKit, inner: Inner, part: Extract<CardPart, { readonly type: Type }>) => readonly Block[];
+  return make(kit, inner, part);
 }
 
 interface TextLook {

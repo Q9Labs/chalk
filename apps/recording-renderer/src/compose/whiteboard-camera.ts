@@ -28,35 +28,53 @@ const TOO_WIDE = 1.8;
  */
 export function createWhiteboardCamera(width: number, height: number): (step: BoardStep) => Rect {
   let view: Rect | undefined;
-  let recent: { readonly atMs: number; readonly rect: Rect }[] = [];
+  let recent: readonly RecentWriting[] = [];
   let jumpedAtMs = Number.NEGATIVE_INFINITY;
   /** Leaves enough room around the writing that it does not already touch the edge that moves the view. */
   const closeUp = (writing: Rect): Rect => framed(pad(writing, Math.max(PADDING * 2, EDGE * 1.5 * Math.max(writing.width, (writing.height * width) / height))), width, height, FOLLOW_SCALE);
+
+  const wholeBoard = (all: Rect, whole: Rect): Rect => {
+    const closest = width / FOLLOW_SCALE;
+    if (view !== undefined && contains(view, all) && view.width <= Math.max(closest, whole.width * SPARE * SPARE)) return view;
+    return scaled(whole, Math.max(SPARE, closest / whole.width));
+  };
+
+  const followed = (atMs: number, changed: Rect, whole: Rect): Rect => {
+    recent = [...recent.filter((item) => item.atMs > atMs - RECENT_MS), { atMs, rect: changed }];
+    const writing = heldTogether(changed, recent, (rect) => atMs - jumpedAtMs < RECENT_MS || closeUp(rect).width <= width / READABLE);
+    const wanted = closeUp(writing);
+    if (view !== undefined && contains(scaled(view, 1 - EDGE * 2), writing) && view.width <= wanted.width * TOO_WIDE) return view;
+    // The next line down is not a jump; a corner of the board a whole view away is.
+    if (view !== undefined && !overlaps(scaled(view, 3), writing)) jumpedAtMs = atMs;
+    return wanted.width >= whole.width ? whole : wanted;
+  };
+
   return ({ atMs, all, changed }) => {
     if (all === undefined) return (view ??= { x: 0, y: 0, width, height });
     const whole = framed(pad(all, PADDING), width, height, Number.POSITIVE_INFINITY);
     if (width / whole.width >= READABLE) {
       recent = [];
-      const closest = width / FOLLOW_SCALE;
-      if (view !== undefined && contains(view, all) && view.width <= Math.max(closest, whole.width * SPARE * SPARE)) return view;
-      return (view = scaled(whole, Math.max(SPARE, closest / whole.width)));
+      return (view = wholeBoard(all, whole));
     }
     if (changed === undefined) return (view = view !== undefined && overlaps(view, all) ? view : whole);
-    recent = [...recent.filter((item) => item.atMs > atMs - RECENT_MS), { atMs, rect: changed }];
-    const jumpedLately = atMs - jumpedAtMs < RECENT_MS;
-    let writing = changed;
-    for (const { rect } of recent.toReversed()) {
-      const more = union(writing, rect);
-      if (!jumpedLately && closeUp(more).width > width / READABLE) break;
-      writing = more;
-    }
-    const wanted = closeUp(writing);
-    const settled = view !== undefined && contains(scaled(view, 1 - EDGE * 2), writing) && view.width <= wanted.width * TOO_WIDE;
-    if (settled) return view!;
-    // The next line down is not a jump; a corner of the board a whole view away is.
-    if (view !== undefined && !overlaps(scaled(view, 3), writing)) jumpedAtMs = atMs;
-    return (view = wanted.width >= whole.width ? whole : wanted);
+    return (view = followed(atMs, changed, whole));
   };
+}
+
+interface RecentWriting {
+  readonly atMs: number;
+  readonly rect: Rect;
+}
+
+/** Adds recent writing to the newest, latest first, as long as `readable` allows. */
+function heldTogether(newest: Rect, recent: readonly RecentWriting[], readable: (rect: Rect) => boolean): Rect {
+  let writing = newest;
+  for (const { rect } of recent.toReversed()) {
+    const more = union(writing, rect);
+    if (!readable(more)) break;
+    writing = more;
+  }
+  return writing;
 }
 
 export function union(left: Rect, right: Rect): Rect {

@@ -1,4 +1,5 @@
-import { exactKeys, field, integerField, literalField, objectValue, stringField } from "../validation.js";
+import { exactKeys, field, integerField, objectValue, stringField } from "../validation.js";
+import { sidecarMoments, type SidecarBinding } from "./sidecar.js";
 
 /** The page of a presented file that the Board showed from `atMs` on. No page means no file was up, or its picture was never made. */
 export interface PresentedMoment {
@@ -21,11 +22,7 @@ export interface PageView {
   readonly center?: { readonly x: number; readonly y: number };
 }
 
-export interface PresentedFilesBinding {
-  readonly recordingId: string;
-  readonly episodeId: string;
-  readonly originAuthorityId: string;
-  readonly captureEpoch: number;
+export interface PresentedFilesBinding extends SidecarBinding {
   /** The page pictures frozen with the Recording. */
   readonly pageAssetIds: ReadonlySet<string>;
 }
@@ -34,12 +31,7 @@ const LABEL = "recording presented files";
 const MAXIMUM_MOMENTS = 100_000;
 
 export function parsePresentedFiles(value: unknown, binding: PresentedFilesBinding): readonly PresentedMoment[] {
-  const root = objectValue(value, LABEL);
-  exactKeys(root, ["version", "recordingId", "episodeId", "originAuthorityId", "captureEpoch", "moments"], LABEL);
-  const expected = { version: 1, recordingId: binding.recordingId, episodeId: binding.episodeId, originAuthorityId: binding.originAuthorityId, captureEpoch: binding.captureEpoch };
-  for (const [key, wanted] of Object.entries(expected)) literalField(root, key, wanted, `${LABEL} have a mismatched ${key}`);
-  const moments = field(root, "moments");
-  if (!Array.isArray(moments) || moments.length > MAXIMUM_MOMENTS) throw new TypeError(`${LABEL} moments are invalid`);
+  const moments = sidecarMoments(value, binding, MAXIMUM_MOMENTS, LABEL);
   let previousMs = 0;
   return moments.map((moment): PresentedMoment => {
     const parsed = parseMoment(moment, previousMs, binding.pageAssetIds);

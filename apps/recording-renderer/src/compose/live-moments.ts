@@ -1,9 +1,10 @@
 import type { ScreenAnnotationMark } from "@q9labsai/chalk-client";
-import { exactKeys, field, integerField, literalField, objectValue, patternedStringField, stringField } from "../validation.js";
+import { field, integerField, objectValue, patternedStringField, stringField } from "../validation.js";
 import { parseMark } from "./annotation-mark.js";
 import { ACTIVE_MARKS_V1, parseChange } from "./annotation-sidecar.js";
 import type { InkLayer } from "./annotation-timeline.js";
 import { parseCard, type AgentCard } from "./cards.js";
+import { sidecarMoments, type SidecarBinding } from "./sidecar.js";
 
 /** What people did in the call that no other recorded file holds: writing on a presented page, pointing, and AI cards. */
 export interface LiveMoments {
@@ -38,11 +39,7 @@ export interface PointerTrack {
   readonly samples: readonly PointerSample[];
 }
 
-export interface LiveMomentsBinding {
-  readonly recordingId: string;
-  readonly episodeId: string;
-  readonly originAuthorityId: string;
-  readonly captureEpoch: number;
+export interface LiveMomentsBinding extends SidecarBinding {
   /** When the Recording began, to place a card's countdown on its clock. */
   readonly startedAtMs: number;
 }
@@ -60,14 +57,8 @@ const COLOR = /^#[0-9a-f]{6}$/i;
  * it is what a newer Chalk saves before this renderer learns to draw it.
  */
 export function parseLiveMoments(value: unknown, binding: LiveMomentsBinding, skipped: (reason: string) => void): LiveMoments {
-  const root = objectValue(value, LABEL);
-  exactKeys(root, ["version", "recordingId", "episodeId", "originAuthorityId", "captureEpoch", "moments"], LABEL);
-  const expected = { version: 1, recordingId: binding.recordingId, episodeId: binding.episodeId, originAuthorityId: binding.originAuthorityId, captureEpoch: binding.captureEpoch };
-  for (const [key, wanted] of Object.entries(expected)) literalField(root, key, wanted, `${LABEL} have a mismatched ${key}`);
-  const moments = field(root, "moments");
-  if (!Array.isArray(moments) || moments.length > MAXIMUM_MOMENTS) throw new TypeError(`${LABEL} are invalid`);
   const reader = createReader(binding.startedAtMs);
-  for (const moment of moments as readonly unknown[]) {
+  for (const moment of sidecarMoments(value, binding, MAXIMUM_MOMENTS, LABEL)) {
     try {
       if (!reader.read(moment)) skipped("unknown kind");
     } catch (error) {

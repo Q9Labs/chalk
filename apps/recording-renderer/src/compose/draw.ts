@@ -57,7 +57,7 @@ export function roundedPath(context: SKRSContext2D, rect: Rect, radius: number):
   context.roundRect(rect.x, rect.y, rect.width, rect.height, Math.max(0, Math.min(radius, rect.width / 2, rect.height / 2)));
 }
 
-export function inset(rect: Rect, amount: number): Rect {
+function inset(rect: Rect, amount: number): Rect {
   return { x: rect.x + amount, y: rect.y + amount, width: Math.max(0, rect.width - amount * 2), height: Math.max(0, rect.height - amount * 2) };
 }
 
@@ -94,34 +94,37 @@ export function ellipsize(context: SKRSContext2D, text: string, maxWidth: number
 /** Breaks text into lines that fit, keeping its own line breaks. A last line that has more after it ends in an ellipsis. */
 export function wrapText(context: SKRSContext2D, text: string, maxWidth: number, maxLines: number, firstIndent = 0): readonly string[] {
   const lines: string[] = [];
-  const room = (): number => maxWidth - (lines.length === 0 ? firstIndent : 0);
-  const fits = (line: string): boolean => context.measureText(line).width <= room();
+  const fits = (line: string): boolean => context.measureText(line).width <= maxWidth - (lines.length === 0 ? firstIndent : 0);
   for (const paragraph of text.split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(/(?<=\s)/u)) {
-      if (fits((line + word).trimEnd())) {
-        line += word;
-        continue;
-      }
-      if (line !== "") lines.push(line.trimEnd());
-      line = word;
-      // One word longer than a line, such as a link.
-      while (lines.length <= maxLines && !fits(line.trimEnd())) {
-        const characters = [...line];
-        let count = characters.length - 1;
-        while (count > 1 && !fits(characters.slice(0, count).join(""))) count -= 1;
-        lines.push(characters.slice(0, count).join(""));
-        line = characters.slice(count).join("");
-      }
-      if (lines.length > maxLines) break;
-    }
-    lines.push(line.trimEnd());
-    if (lines.length > maxLines) break;
+    if (lines.length <= maxLines) wrapParagraph(paragraph, lines, maxLines, fits);
   }
   if (lines.length <= maxLines) return lines;
   const kept = lines.slice(0, maxLines);
   const indent = maxLines === 1 ? firstIndent : 0;
   return [...kept.slice(0, -1), ellipsize(context, `${kept.at(-1)!}…`, maxWidth - indent)];
+}
+
+/** Adds the paragraph's lines, and stops once there is one more than `maxLines`. `fits` measures against the line that comes next. */
+function wrapParagraph(paragraph: string, lines: string[], maxLines: number, fits: (line: string) => boolean): void {
+  let line = "";
+  for (const word of paragraph.split(/(?<=\s)/u)) {
+    if (fits((line + word).trimEnd())) {
+      line += word;
+      continue;
+    }
+    if (line !== "") lines.push(line.trimEnd());
+    line = word;
+    // One word longer than a line, such as a link.
+    while (lines.length <= maxLines && !fits(line.trimEnd())) {
+      const characters = [...line];
+      let count = characters.length - 1;
+      while (count > 1 && !fits(characters.slice(0, count).join(""))) count -= 1;
+      lines.push(characters.slice(0, count).join(""));
+      line = characters.slice(count).join("");
+    }
+    if (lines.length > maxLines) return;
+  }
+  lines.push(line.trimEnd());
 }
 
 const RIGHT_TO_LEFT = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
