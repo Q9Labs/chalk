@@ -366,6 +366,8 @@ type Querier interface {
 	// Separate pending expiry from admitted cleanup. The lateral lookup starts
 	// cleanup at current active seats, never at retained admitted-request history.
 	ListDueAdmissionRequests(ctx context.Context, pageSize int32) ([]ListDueAdmissionRequestsRow, error)
+	// Archived rows are kept forever, so find the open ones through their own small index first. A claim reclaimed above
+	// still shows its old state here.
 	ListDueAutoSpaceLifecycles(ctx context.Context, arg ListDueAutoSpaceLifecyclesParams) ([]AutoSpaceLifecycle, error)
 	// Only a file attached to a message was shared in the chat; an upload never sent stays private to its sender.
 	ListEpisodeChatMessageAttachments(ctx context.Context, arg ListEpisodeChatMessageAttachmentsParams) ([]ListEpisodeChatMessageAttachmentsRow, error)
@@ -391,7 +393,8 @@ type Querier interface {
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)
 	// Revoked identities are kept forever (thousands of rows), so the list leaves them out unless they still hold a
 	// live lease. The controller observes any revoked node it still manages one identity at a time. Live leases are
-	// few: count them once and join.
+	// few: count them once, and look a revoked node up by its lease owner (an array, so the lease owner index serves it)
+	// instead of reading every revoked node.
 	ListRecordingFleetNodeObservations(ctx context.Context, arg ListRecordingFleetNodeObservationsParams) ([]ListRecordingFleetNodeObservationsRow, error)
 	ListRecordingJobsForReconciliation(ctx context.Context, arg ListRecordingJobsForReconciliationParams) ([]RecordingJob, error)
 	// The jobs that ClaimRecordingJob passes over because their capture has no key or no presentation.

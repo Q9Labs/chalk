@@ -746,14 +746,17 @@ select lifecycle.tenant_id, lifecycle.space_id, lifecycle.deadline_at,
        lifecycle.retry_count, lifecycle.last_error_family, lifecycle.archive_completed_at,
        lifecycle.journey_id, lifecycle.created_at, lifecycle.updated_at
 from auto_space_lifecycles lifecycle
-left join reclaim_expired_claims reclaimed
-  on reclaimed.tenant_id = lifecycle.tenant_id
- and reclaimed.space_id = lifecycle.space_id
 left join space_public_arrivals creator_arrival
   on creator_arrival.tenant_id = lifecycle.tenant_id
  and creator_arrival.space_id = lifecycle.space_id
  and creator_arrival.arrival_handle = lifecycle.creator_arrival_handle
-where (lifecycle.state = 'active' or reclaimed.tenant_id is not null)
+where (lifecycle.tenant_id, lifecycle.space_id) in (
+      select open_lifecycle.tenant_id, open_lifecycle.space_id
+      from auto_space_lifecycles open_lifecycle
+      where open_lifecycle.state = 'active'
+      union all
+      select reclaimed.tenant_id, reclaimed.space_id from reclaim_expired_claims reclaimed
+  )
   and (lifecycle.deadline_at <= $1
        or (
            creator_arrival.state in ('left', 'rejected', 'unavailable')
@@ -795,6 +798,8 @@ type ListDueAutoSpaceLifecyclesParams struct {
 	PageSize int32              `json:"page_size"`
 }
 
+// Archived rows are kept forever, so find the open ones through their own small index first. A claim reclaimed above
+// still shows its old state here.
 func (q *Queries) ListDueAutoSpaceLifecycles(ctx context.Context, arg ListDueAutoSpaceLifecyclesParams) ([]AutoSpaceLifecycle, error) {
 	rows, err := q.db.Query(ctx, listDueAutoSpaceLifecycles, arg.NowAt, arg.PageSize)
 	if err != nil {

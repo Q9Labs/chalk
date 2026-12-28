@@ -453,9 +453,7 @@ where node.environment = $1
   and node.worker_id is not null
   and (
       node.state in ('active', 'draining')
-      or (node.state = 'revoked' and exists (
-          select 1 from active_leases where active_leases.lease_owner = node.worker_id::text
-      ))
+      or (node.state = 'revoked' and node.worker_id::text = any(array(select active_leases.lease_owner from active_leases)))
   )
 order by node.provider_id
 `
@@ -480,7 +478,8 @@ type ListRecordingFleetNodeObservationsRow struct {
 
 // Revoked identities are kept forever (thousands of rows), so the list leaves them out unless they still hold a
 // live lease. The controller observes any revoked node it still manages one identity at a time. Live leases are
-// few: count them once and join.
+// few: count them once, and look a revoked node up by its lease owner (an array, so the lease owner index serves it)
+// instead of reading every revoked node.
 func (q *Queries) ListRecordingFleetNodeObservations(ctx context.Context, arg ListRecordingFleetNodeObservationsParams) ([]ListRecordingFleetNodeObservationsRow, error) {
 	rows, err := q.db.Query(ctx, listRecordingFleetNodeObservations, arg.Environment, arg.Role)
 	if err != nil {
