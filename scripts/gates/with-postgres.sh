@@ -133,13 +133,18 @@ postgres_ready() {
 start_docker_postgres() {
   container="chalk-gate-postgres-${suffix}"
   pull_postgres_image "${docker_bin}"
+  # The data stays in memory, so the image makes no volume. A full gate writes about 140 MB; the cap protects a shared host.
   "${docker_bin}" run \
+    --rm \
+    --tmpfs /var/lib/postgresql:size=2g \
     --name "${container}" \
     -e POSTGRES_DB=chalk_gate \
     -e POSTGRES_USER=postgres \
     -e POSTGRES_PASSWORD=postgres \
     -p 127.0.0.1::5432 \
     -d "${postgres_image}" >/dev/null
+  # Docker drops the log with the container, so read it from the start in case PostgreSQL stops early.
+  exec 3< <("${docker_bin}" logs --follow "${container}" 2>&1)
 
   for _ in {1..60}; do
     if postgres_ready; then
@@ -150,9 +155,11 @@ start_docker_postgres() {
 
   if ! postgres_ready; then
     echo "Gate PostgreSQL service did not become ready" >&2
-    "${docker_bin}" logs "${container}" >&2 || true
+    "${docker_bin}" rm -f --volumes "${container}" >/dev/null 2>&1 || true
+    cat <&3 >&2
     exit 1
   fi
+  exec 3<&-
 
   local port
   port="$("${docker_bin}" port "${container}" 5432/tcp | awk -F: 'END {print $NF}')"

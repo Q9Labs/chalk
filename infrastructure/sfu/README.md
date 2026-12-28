@@ -12,6 +12,8 @@ A node is disposable infrastructure; the control-plane certificates and placemen
 
 SFU nodes move before the API when the SFU source changes. A behind node is normal during an upgrade, not a failure by itself. The unsafe state is running a new API against a node whose wire protocol it no longer accepts.
 
+The recorder beside a node is the other way round. It must never be newer than the live API, because an older API does not say when a track ended, and the recorder then drops the sound before each mute and at the end of every class. `deploy production <address> --worker-only` asks the live API which build it is and refuses a newer recorder before it changes the node. `--ahead-of-api` overrides that; use it only when no recorder at all would be worse.
+
 Live calls matter more than node freshness. A normal release drains a node and refuses to begin while live calls would be interrupted. Rollback and hotfix paths may force movement because they are already emergency actions, but the operator must understand that forcing means interruption.
 
 Nodes only move forward in normal operation. A rollback may still use an older node's newer protocol when compatibility allows it; do not manufacture downtime just to make versions match aesthetically.

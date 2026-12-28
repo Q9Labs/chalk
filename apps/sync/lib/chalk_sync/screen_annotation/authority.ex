@@ -10,7 +10,7 @@ defmodule ChalkSync.ScreenAnnotation.Authority do
       Store.context(identity) ++
         [Store.uuid(identity.participant_id), identity.participant_generation]
 
-    case Postgrex.query(connection, SQL.read(), params, Database.projection_read()) do
+    case Database.projection_read(connection, SQL.read(), params) do
       {:ok, %{rows: [row]}} -> decode(row, identity)
       {:ok, %{rows: []}} -> {:error, "not_active"}
       {:error, _reason} -> {:retryable, :storage_unavailable}

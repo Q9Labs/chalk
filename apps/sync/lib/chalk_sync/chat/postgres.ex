@@ -23,9 +23,6 @@ defmodule ChalkSync.Chat.Repository.Postgres do
 
   @transaction_timeout_ms TransactionSettings.transaction_timeout_ms()
 
-  # One person may send 30 messages in 10 seconds and hold at most 4% of a Space stream's
-  # 250,000 messages and 2 GiB, however many times they rejoin.
-
   @impl true
   def authorize(%Identity{} = identity, capability)
       when is_binary(capability) or is_nil(capability) do
@@ -72,34 +69,19 @@ defmodule ChalkSync.Chat.Repository.Postgres do
     with :ok <- Input.validate_input(input) do
       fingerprint = Input.request_fingerprint(text, attachment_ids)
 
-      case Append.append_transaction(identity, input, fingerprint) do
-        {:ok, result} ->
-          {:ok, result}
-
-        {:error, {:error, reason}} ->
-          {:error, reason}
-
-        {:error, _reason} ->
-          Append.resolve_uncertain_append(identity, client_message_id, fingerprint)
-      end
+      with :unknown <- Append.append(identity, input, fingerprint),
+           do: Append.resolve_uncertain_append(identity, client_message_id, fingerprint)
     end
   rescue
-    _exception ->
-      Append.resolve_uncertain_append(
-        identity,
-        client_message_id,
-        Input.request_fingerprint(text, attachment_ids)
-      )
+    _exception -> resolve(identity, input)
   catch
-    :exit, _reason ->
-      Append.resolve_uncertain_append(
-        identity,
-        client_message_id,
-        Input.request_fingerprint(text, attachment_ids)
-      )
+    :exit, _reason -> resolve(identity, input)
   end
 
   def append(%Identity{}, _input), do: {:error, :invalid_payload}
+
+  defp resolve(identity, %{client_message_id: id, text: text, attachment_ids: files}),
+    do: Append.resolve_uncertain_append(identity, id, Input.request_fingerprint(text, files))
 
   @impl true
   def head(%EpisodeKey{} = episode) do
@@ -109,25 +91,15 @@ defmodule ChalkSync.Chat.Repository.Postgres do
                Database.connection(episode),
                SQL.read_head(),
                Store.episode_params(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: []}} -> {:ok, Store.empty_head()}
-          {:ok, %{rows: [[head, floor]]}} -> {:ok, head(head, floor)}
+          {:ok, %{rows: [[head, floor]]}} -> {:ok, Store.head(head, floor)}
           {:error, _reason} -> {:error, :dependency_unavailable}
         end
       end,
       {:error, :dependency_unavailable}
     )
-  end
-
-  defp head(nil, nil), do: Store.empty_head()
-  defp head(0, nil), do: Store.empty_head()
-
-  defp head(head_sequence, retained_floor) do
-    %{
-      head_sequence: Integer.to_string(head_sequence),
-      retained_floor_sequence: Integer.to_string(retained_floor)
-    }
   end
 
   @impl true
@@ -138,7 +110,7 @@ defmodule ChalkSync.Chat.Repository.Postgres do
                Database.connection(episode),
                SQL.list_read_receipts(),
                Store.episode_params(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: rows}} -> {:ok, Enum.map(rows, &Store.receipt/1)}
           {:error, _reason} -> {:error, :dependency_unavailable}

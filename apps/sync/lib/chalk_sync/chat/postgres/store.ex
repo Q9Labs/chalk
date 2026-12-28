@@ -66,6 +66,15 @@ defmodule ChalkSync.Chat.Postgres.Store do
 
   def empty_head, do: %{head_sequence: nil, retained_floor_sequence: nil}
 
+  def head(nil, nil), do: empty_head()
+
+  def head(head_sequence, retained_floor) do
+    %{
+      head_sequence: Integer.to_string(head_sequence),
+      retained_floor_sequence: Integer.to_string(retained_floor)
+    }
+  end
+
   def receipt([participant_id, generation, sequence, %DateTime{} = read_at]) do
     %{
       participant_id: UUID.load!(participant_id),

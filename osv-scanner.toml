@@ -2,3 +2,8 @@
 id = "GHSA-238p-pmpm-9mq7"
 ignoreUntil = 2027-01-08
 reason = "KaTeX 0.16.47 reaches browser whiteboards through Excalidraw/Mermaid; user-authored diagram math can reach it. The advisory requires separate prototype pollution and unsanitized insertion; Mermaid defaults to strict security and sanitizes rendered math and SVG. Chalk math uses MathJax, not KaTeX. The 0.18.2 bump changes renderer CSS classes (base/strut/sizing) in all seven compatibility samples, so defer this minor upgrade to a Mermaid/whiteboard compatibility change. Re-reviewed 9 Dec 2026: the lockfile still has katex 0.16.47, 0.18.2 is the first fixed version (0.19.1 is latest) and the whiteboard compatibility change has not landed. Revisit by this date, if sanitizer/security settings change, or if a prototype-pollution path is found."
+
+[[IgnoredVulns]]
+id = "GHSA-rfgr-cjwv-66j6"
+ignoreUntil = 2027-01-31
+reason = "semver 7 is slow on a crafted version range of about 16,000 characters or more. Everything whose range allows 7.8.6 has it. Four packages pin an older version exactly. react-native-reanimated 4.2.1 and react-native-worklets 0.7.2 (semver 7.7.3) pass only ranges from their own compatibility.json, during the build and once when the mobile app starts, so no user input reaches it. dependency-cruiser 18.2.0 and @q9labsai/gates 0.4.1 (semver 7.8.5) are development tools and do not ship. dependency-cruiser passes its own fixed ranges, and gates passes the ranges in this repository's package.json files, so a pull request could at most slow its own check. Reviewed 25 Dec 2026. Remove this entry when these four allow 7.8.6; gates needs a new release for that."

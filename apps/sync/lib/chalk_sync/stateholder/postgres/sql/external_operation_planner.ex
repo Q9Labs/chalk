@@ -206,7 +206,8 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.ExternalOperationPlanner do
     where pipelines.tenant_id = $1 and reservations.tenant_id = $1
       and reservations.space_id = $2 and reservations.episode_id = $3
       and pipelines.recording_id = $4 and reservations.recording_id = $4
-      and pipelines.capture_epoch = $5
+      -- A capture whose last attempt stored nothing settles on an older epoch than that attempt reports.
+      and pipelines.capture_epoch <= $5
       and floor(extract(epoch from reservations.ends_at) * 1000)::bigint = $6
       and reservations.ends_at <= clock_timestamp()
     for share of pipelines, reservations

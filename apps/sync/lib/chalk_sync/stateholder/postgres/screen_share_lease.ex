@@ -48,7 +48,7 @@ defmodule ChalkSync.Stateholder.Postgres.ScreenShareLease do
         replace?
       ]
 
-      case Postgrex.query(connection, acquire_query(), params, timeout: 1_000) do
+      case Postgrex.query(connection, acquire_query(), params, timeout: 2_000) do
         {:ok, %{rows: [row]}} -> {:ok, load(row)}
         {:ok, %{rows: []}} -> {:error, :screen_share_in_use}
         {:error, _error} -> {:error, :dependency_unavailable}
@@ -77,7 +77,7 @@ defmodule ChalkSync.Stateholder.Postgres.ScreenShareLease do
         requested_until
       ]
 
-      case Postgrex.query(connection, renew_query(), params, timeout: 1_000) do
+      case Postgrex.query(connection, renew_query(), params, timeout: 2_000) do
         {:ok, %{rows: [row]}} -> {:ok, load(row)}
         {:ok, %{rows: []}} -> {:error, :lease_expired}
         {:error, _error} -> {:error, :dependency_unavailable}
@@ -105,7 +105,7 @@ defmodule ChalkSync.Stateholder.Postgres.ScreenShareLease do
       lease.owner_generation
     ]
 
-    case Postgrex.query(connection, release_query(), params, timeout: 1_000) do
+    case Postgrex.query(connection, release_query(), params, timeout: 2_000) do
       {:ok, %{num_rows: 1}} -> :ok
       {:ok, %{num_rows: 0}} -> {:error, :lease_not_owned}
       {:error, _error} -> {:error, :dependency_unavailable}

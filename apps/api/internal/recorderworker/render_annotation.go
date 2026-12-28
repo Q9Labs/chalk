@@ -42,7 +42,7 @@ func videoFrameRequest(resolved recordingrender.ResolvedInput, timeline recordin
 		WorkspaceDirectory: workspaceDirectory, PresentationPath: presentationPath, PresentationSHA256: hex.EncodeToString(resolved.PresentationSHA256),
 		AssetDirectory: assetDirectory, DecodedMediaPath: decoded.IndexPath,
 		DecodedMediaSHA256: decoded.IndexSHA256, Width: timeline.Initial.Profile.Viewport.Width, Height: timeline.Initial.Profile.Viewport.Height,
-		FPS: nativeRenderFPS, DurationMs: resolved.DurationMillis,
+		FPS: nativeRenderFPS, DurationMs: resolved.DurationMillis, CaptureReadyAtMs: resolved.CaptureReadyAt.UnixMilli(),
 	}
 	sidecar, err := findAnnotationSidecar(timeline.Assets, assetDirectory)
 	if err != nil {

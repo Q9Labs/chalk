@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "5bff6a4afcfd"
+const SchemaVer = "73516248c630"
 
 // Event names.
 const (
@@ -17,6 +17,7 @@ const (
 	EventRecordingCaptureEmpty     = "recording.capture_empty"
 	EventRecordingDbAttemptFailure = "recording.db.attempt_failure"
 	EventRecordingDbJob            = "recording.db.job"
+	EventReleaseDeployed           = "release.deployed"
 	EventSelftestAdmit             = "selftest.admit"
 	EventSelftestBanner            = "selftest.banner"
 	EventSelftestNote              = "selftest.note"
@@ -51,6 +52,7 @@ const (
 // Field names.
 const (
 	FieldAbandonReason      = "abandon_reason"
+	FieldActor              = "actor"
 	FieldAdmissionRequestID = "admission_request_id"
 	FieldAgentID            = "agent_id"
 	FieldAnnotationCommand  = "annotation_command"
@@ -130,10 +132,13 @@ const (
 	FieldProviderMediaID    = "provider_media_id"
 	FieldReasonCode         = "reason_code"
 	FieldRecordingID        = "recording_id"
+	FieldReleaseID          = "release_id"
 	FieldReleaseSHA         = "release_sha"
+	FieldReleaseStatus      = "release_status"
 	FieldRenewalCount       = "renewal_count"
 	FieldRequestID          = "request_id"
 	FieldRttMs              = "rtt_ms"
+	FieldRunURL             = "run_url"
 	FieldSchemaVer          = "schema_ver"
 	FieldSDKVersion         = "sdk_version"
 	FieldSeq                = "seq"
@@ -162,6 +167,7 @@ const (
 
 var registryFields = map[string]fieldSpec{
 	"abandon_reason":       {typ: "enum", group: "event", required: false, values: []string{"leave", "close", "failed"}},
+	"actor":                {typ: "string", group: "event", required: false},
 	"admission_request_id": {typ: "id", group: "trail", required: false},
 	"agent_id":             {typ: "id", group: "trail", required: false},
 	"annotation_command":   {typ: "enum", group: "event", required: false, values: []string{"bind", "commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"}},
@@ -241,10 +247,13 @@ var registryFields = map[string]fieldSpec{
 	"provider_media_id":    {typ: "id", group: "trail", required: false},
 	"reason_code":          {typ: "string", group: "record", required: false},
 	"recording_id":         {typ: "id", group: "trail", required: false},
+	"release_id":           {typ: "string", group: "event", required: false},
 	"release_sha":          {typ: "string", group: "build", required: false},
+	"release_status":       {typ: "enum", group: "event", required: false, values: []string{"succeeded", "failed", "rolled_back"}},
 	"renewal_count":        {typ: "int", group: "event", required: false},
 	"request_id":           {typ: "id", group: "trail", required: false},
 	"rtt_ms":               {typ: "number", group: "event", required: false},
+	"run_url":              {typ: "string", group: "event", required: false},
 	"schema_ver":           {typ: "string", group: "build", required: true},
 	"sdk_version":          {typ: "string", group: "build", required: false},
 	"seq":                  {typ: "int", group: "delivery", required: true},
@@ -282,6 +291,7 @@ var registryEvents = map[string]eventSpec{
 	"recording.capture_empty":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "media_bundle_count": {required: true}, "gap_bundle_count": {required: true}, "track_count": {required: false}, "packet_count": {required: false}}},
 	"recording.db.attempt_failure": {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "attempt_count": {required: true}, "error_code": {required: true}}},
 	"recording.db.job":             {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "job_kind": {required: true}, "job_state": {required: true}, "error_code": {required: false}, "attempt_count": {required: true}, "claimed": {required: true}, "stop_after_ms": {required: false}, "renewal_count": {required: false}}},
+	"release.deployed":             {kind: "op", dataset: "infra", side: "server", testOnly: false, fields: map[string]fieldRule{"release_sha": {required: true}, "release_status": {required: true}, "release_id": {required: false}, "run_url": {required: false}, "actor": {required: false}}},
 	"selftest.admit":               {kind: "decision", dataset: "lifecycle", side: "server", testOnly: true, decisions: []string{"admitted", "refused"}, fields: map[string]fieldRule{}},
 	"selftest.banner":              {kind: "surface", dataset: "lifecycle", side: "client", testOnly: true, fields: map[string]fieldRule{"banner_kind": {required: true}}},
 	"selftest.note":                {kind: "fact", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"note_kind": {required: true, values: []string{"a"}}}},

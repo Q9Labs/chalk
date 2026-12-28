@@ -51,9 +51,9 @@ plan_checks() {
   if [[ "${MANAGED_ENVIRONMENT:-nightly}" == nightly ]]; then
     check dispatcher-configuration python3 scripts/releases/media.py check_configuration --environment nightly
   fi
-  # The controller's groups run side by side: `restore` already runs the healthy and rollback groups, and these ten cover
+  # The controller's groups run side by side: `restore` already runs the healthy and rollback groups, and these eleven cover
   # everything `--group all` runs, so the slowest group (about 100 seconds) replaces one run of about 345.
-  for group in validation adoption inputs restore recording source-reuse ssm-contract image-cleanup committed-history adoption-pressure; do
+  for group in validation adoption inputs restore recording source-reuse ssm-contract image-cleanup committed-history adoption-pressure handover; do
     check "controller-$group" "$controller" --group "$group"
   done
   check managed-media-runtime bash infrastructure/managed-episode/scripts/test-validate-media-runtime

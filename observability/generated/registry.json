@@ -1,5 +1,5 @@
 {
-  "schema_ver": "5bff6a4afcfd",
+  "schema_ver": "73516248c630",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -546,6 +546,14 @@
       "sensitivity": null,
       "owner": "areas/join",
       "doc": "Why a join attempt ended before the call went live: leave when the app or person called leave(), close when the host tore the client down with close(), failed when the attempt failed on its own (access refused, Sync or media timing out)."
+    },
+    {
+      "name": "actor",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/platform",
+      "doc": "Who started the deploy: the GitHub login of the CI run, or the name an operator passed. Absent when neither is known."
     },
     {
       "name": "admission_request_id",
@@ -1221,12 +1229,29 @@
       "doc": "The recording."
     },
     {
+      "name": "release_id",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/platform",
+      "doc": "The managed release envelope a deploy applied. Absent for an SFU node deploy, which has none."
+    },
+    {
       "name": "release_sha",
       "type": "string",
       "required": false,
       "sensitivity": null,
       "owner": "envelope.build",
       "doc": "The git commit the program was built from."
+    },
+    {
+      "name": "release_status",
+      "type": "enum",
+      "values": ["succeeded", "failed", "rolled_back"],
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/platform",
+      "doc": "How a deploy ended: succeeded put release_sha live, rolled_back put an earlier release_sha back, and failed means release_sha may or may not be running."
     },
     {
       "name": "renewal_count",
@@ -1252,6 +1277,14 @@
       "sensitivity": null,
       "owner": "areas/join",
       "doc": "The mean round trip on the selected ICE candidate pair over a call_stats window. Only a STUN answer sets it, so it proves the ICE path worked."
+    },
+    {
+      "name": "run_url",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/platform",
+      "doc": "The CI run that deployed. Absent for a deploy an operator ran by hand."
     },
     {
       "name": "schema_ver",
@@ -1840,6 +1873,39 @@
         }
       ],
       "doc": "One recording job as Postgres holds it, read at check time by apps/api/cmd/recording-evidence. It never goes to the log store. The emit sites are the reader and the pipeline writes whose codes it carries."
+    },
+    {
+      "name": "release.deployed",
+      "kind": "op",
+      "dataset": "infra",
+      "side": "server",
+      "modules": ["api", "sync", "sfu", "web"],
+      "area": "platform",
+      "test_only": false,
+      "fields": {
+        "release_sha": {
+          "required": true
+        },
+        "release_status": {
+          "required": true
+        },
+        "release_id": {
+          "required": false
+        },
+        "run_url": {
+          "required": false
+        },
+        "actor": {
+          "required": false
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "scripts/observability/emit-deploy-marker.mjs",
+          "literal": "\"release.deployed\""
+        }
+      ],
+      "doc": "One service's deploy, written when it ends; duration_ms says when it began. module is the service, env the environment and release_sha the commit. An SFU deploy writes one for each node it restarted. A missing row does not prove no deploy happened: the marker never blocks a deploy, so a failed write is only a warning in its log."
     },
     {
       "name": "selftest.admit",

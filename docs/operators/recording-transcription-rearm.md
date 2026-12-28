@@ -10,7 +10,8 @@ then produce the transcript. It never edits the immutable Episode snapshot and a
 deployment never runs it.
 
 Inject `CHALK_DATABASE_URL` and the `CHALK_R2_*` settings through the operator
-environment, never in arguments or logs.
+environment, never in arguments or logs. In production,
+[run it on the server](recording-tools-on-the-server.md).
 
 ## Inspect, then apply
 
