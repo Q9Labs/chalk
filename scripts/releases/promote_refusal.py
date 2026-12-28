@@ -1,8 +1,8 @@
 """Whether a Promote run was refused for live calls before it deployed anything.
 
 A refusal deployed nothing, so it neither uses up the automatic attempt for its SHA nor pages anyone, and Promote rolls
-nothing back. Two places refuse: the `live-calls` job before the release starts, and the deploy job's recheck right
-before anything drains, which also reports a node deploy that refused before its drain. Anything else that failed, even
+nothing back. Two places refuse: the `live-calls` job of an automatic release, and the deploy job when a Chalk SFU node
+refused right before its drain. Anything else that failed, even
 in the same job, counts as a real failure.
 
   promote_refusal.py <run id>   prints `refused` or `failed` for a finished Promote run"""
@@ -12,7 +12,7 @@ import sys
 
 LIVE_CALLS_JOB = 'live-calls'
 # The step name in ci.yml's deploy-managed job. promote-graph.test.mjs checks the workflow still uses it.
-RECHECK_STEP = 'Recheck live calls right before the backend deploys'
+RECHECK_STEP = 'Stop when a node refused to drain for live calls'
 
 
 def refused(jobs):

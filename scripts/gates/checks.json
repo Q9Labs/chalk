@@ -1430,7 +1430,7 @@
     {
       "id": "workflow:promote.yml#live-calls",
       "owner": "Release chain",
-      "catches": "A production deploy that would restart the API and Sync and drop participants who are in a live call.",
+      "catches": "An automatic production deploy that starts while participants are in a live call, or too late in the quiet window.",
       "runs": ["promote"],
       "blocks": "release",
       "minutes": null,

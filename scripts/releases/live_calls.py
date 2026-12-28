@@ -1,6 +1,7 @@
-"""Live-call guard and quiet window: the rules that keep a release from restarting production during calls.
+"""Live-call guard and quiet window: the rules that keep a release from cutting sound and video in a call.
 
-Promote runs this file as the `live-calls` job; release.py uses its window and count for automatic promotion."""
+Each Chalk SFU node runs this file right before its drain, and an automatic Promote as its `live-calls` job; release.py uses
+its window and count for automatic promotion. The API and Sync move over while classes run, so they do not wait."""
 import json
 import os
 import sys
@@ -69,10 +70,10 @@ def describe(result):
     return f'live calls unknown: {result.reason}'
 
 
-def await_quiet(read, sleep, *, wait_minutes=LIVE_CALL_WAIT_MINUTES, allow_live_calls=False, say=print,
+def await_quiet(read, sleep, *, wait_minutes=LIVE_CALL_WAIT_MINUTES, say=print,
                 deadline=None, now=lambda: datetime.now(timezone.utc)):
-    """Return when no live call runs. Raise when calls last past the wait, the count cannot be read (unless a person
-    allowed it) or the deadline, the end of an automatic release's quiet window, has passed."""
+    """Return when no live call runs. Raise when calls last past the wait, the count cannot be read or the
+    deadline, the end of an automatic release's quiet window, has passed."""
     def require_open():
         if deadline and now() >= deadline:
             raise ValueError(f'too late to deploy inside the quiet window: the guard refuses from {deadline:%H:%M}Z; the next quiet-window tick tries again')
@@ -84,15 +85,12 @@ def await_quiet(read, sleep, *, wait_minutes=LIVE_CALL_WAIT_MINUTES, allow_live_
         if isinstance(result, Quiet):
             say('No live calls. Continuing.')
             return
-        if allow_live_calls:
-            say(f'allow_live_calls=true: continuing with {describe(result)}.')
-            return
         if minute == wait_minutes:
             break
         say(f'Waiting for calls to end ({describe(result)}); minute {minute} of {wait_minutes}.')
         sleep(60)
     raise ValueError(f'{describe(result)} after waiting {wait_minutes} minutes. Run Promote again when calls have ended, '
-                     'or set allow_live_calls to deploy anyway.')
+                     'or set allow_live_calls to cut them.')
 
 
 # Auto-promote deploys only while few people call: 21:00 to 01:00 UTC is 01:00 to 05:00 in Dubai.
@@ -141,10 +139,9 @@ def require_quiet_window():
 def main():
     try:
         deploy_before = os.environ.get('DEPLOY_BEFORE')
-        # The deploy job's recheck right before the destructive steps waits less: Promote already waited once.
+        # A node's read right before its drain waits less, because it holds the production lock that a hotfix needs.
         wait_minutes = int(os.environ.get('LIVE_CALLS_WAIT_MINUTES') or LIVE_CALL_WAIT_MINUTES)
-        await_quiet(read_configured, time.sleep, wait_minutes=wait_minutes, allow_live_calls=os.environ.get('ALLOW_LIVE_CALLS') == 'true',
-                    deadline=last_start(datetime.fromisoformat(deploy_before)) if deploy_before else None)
+        await_quiet(read_configured, time.sleep, wait_minutes=wait_minutes, deadline=last_start(datetime.fromisoformat(deploy_before)) if deploy_before else None)
     except ValueError as error:
         sys.exit(f'Release refused: {error}')
 
