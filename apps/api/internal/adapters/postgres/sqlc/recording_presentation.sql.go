@@ -1179,6 +1179,45 @@ func (q *Queries) InsertRecordingPresentationSource(ctx context.Context, arg Ins
 	return i, err
 }
 
+const listRecordingMoments = `-- name: ListRecordingMoments :many
+select saved.at_ms, saved.kind, saved.moment
+from recording_moments saved
+join recordings recording on recording.id = saved.recording_id and recording.tenant_id = $1
+where saved.recording_id = $2
+order by saved.at_ms, saved.ordinal
+`
+
+type ListRecordingMomentsParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+type ListRecordingMomentsRow struct {
+	AtMs   int64  `json:"at_ms"`
+	Kind   string `json:"kind"`
+	Moment []byte `json:"moment"`
+}
+
+func (q *Queries) ListRecordingMoments(ctx context.Context, arg ListRecordingMomentsParams) ([]ListRecordingMomentsRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingMoments, arg.TenantID, arg.RecordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecordingMomentsRow
+	for rows.Next() {
+		var i ListRecordingMomentsRow
+		if err := rows.Scan(&i.AtMs, &i.Kind, &i.Moment); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecordingPresentationAssetsForRender = `-- name: ListRecordingPresentationAssetsForRender :many
 select ordinal, asset_id, asset_kind, object_key, object_version,
     object_etag, content_type, byte_size, sha256

@@ -346,10 +346,6 @@ func capturePlanParticipants(folded []foldedCapturePlanParticipant, persisted []
 func capturePlanTracks(publications []persistedCapturePlanPublication, participantGenerations map[utilities.ID]int64) ([]captureplan.TrackSnapshot, error) {
 	tracks := make([]captureplan.TrackSnapshot, 0, len(publications))
 	for _, publication := range publications {
-		// The recorder can take shared tab sound since this release. Plans ask for it in the next one, when every running recorder can.
-		if publication.Source == mediaplane.SourceScreenAudio {
-			continue
-		}
 		if publication.Enabled && publication.PublicationID == nil {
 			return nil, fmt.Errorf("invalid capture publication identity: %w", captureplan.ErrInvalidTrack)
 		}

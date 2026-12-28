@@ -50,10 +50,11 @@ defmodule ChalkSync.Application do
         annotation_availability_child(),
         annotation_presence_child(),
         annotation_housekeeping_child(),
-        presenting_availability_child(),
-        presenting_fanout_child(),
-        presenting_housekeeping_child(),
+        database_worker(ChalkSync.Presenting.Availability),
+        database_worker(ChalkSync.Presenting.Fanout),
+        database_worker(ChalkSync.Presenting.Housekeeping),
         document_annotation_presence_child(),
+        database_worker(ChalkSync.RecordedPointers),
         lifecycle_consumer_child(),
         external_operation_consumer_children(),
         work_wake_child(),
@@ -207,14 +208,6 @@ defmodule ChalkSync.Application do
     if database_workers?(), do: {ChalkSync.ScreenAnnotation.Housekeeping, []}
   end
 
-  defp presenting_availability_child do
-    if database_workers?(), do: {ChalkSync.Presenting.Availability, []}
-  end
-
-  defp presenting_fanout_child do
-    if database_workers?(), do: {ChalkSync.Presenting.Fanout, []}
-  end
-
   defp document_annotation_presence_child do
     presence = ChalkSync.DocumentAnnotation.presence_options()
 
@@ -236,9 +229,7 @@ defmodule ChalkSync.Application do
     end
   end
 
-  defp presenting_housekeeping_child do
-    if database_workers?(), do: {ChalkSync.Presenting.Housekeeping, []}
-  end
+  defp database_worker(module), do: if(database_workers?(), do: {module, []})
 
   defp instance_id do
     Application.get_env(:chalk_sync, :instance_id) ||

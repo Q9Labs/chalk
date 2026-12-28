@@ -37,7 +37,11 @@ type PresentedFileFact struct {
 }
 
 func (fact PresentedFileFact) assetID() string {
-	return fmt.Sprintf("%s:%s:%d", presentedPageAssetKind, fact.DocumentID, fact.Page)
+	return presentedPageAssetID(fact.DocumentID, fact.Page)
+}
+
+func presentedPageAssetID(documentID string, page int32) string {
+	return fmt.Sprintf("%s:%s:%d", presentedPageAssetKind, documentID, page)
 }
 
 type presentedPageReference struct {
@@ -74,24 +78,10 @@ func (freezer Freezer) addPresentedFiles(ctx context.Context, source CompletionS
 	for _, page := range pages {
 		stored[page.Asset.ID] = struct{}{}
 	}
-	body, err := json.Marshal(struct {
-		Version           int               `json:"version"`
-		RecordingID       string            `json:"recordingId"`
-		EpisodeID         string            `json:"episodeId"`
-		OriginAuthorityID string            `json:"originAuthorityId"`
-		CaptureEpoch      int64             `json:"captureEpoch"`
-		Moments           []presentedMoment `json:"moments"`
-	}{1, source.RecordingID.String(), source.EpisodeID.String(), source.PresentationHandle.String(), source.CaptureEpoch, presentedMoments(facts, stored)})
+	sidecar, err := momentsSidecar(source, presentedFilesAssetKind, presentedMoments(facts, stored))
 	if err != nil {
-		return fmt.Errorf("encode recording presented files: %w", err)
+		return err
 	}
-	digest := sha256.Sum256(body)
-	digestHex := hex.EncodeToString(digest[:])
-	sidecar := assetMaterial{Body: body, Asset: Asset{
-		ID: presentedFilesAssetKind, Kind: presentedFilesAssetKind,
-		ObjectKey:   presentationObjectPrefix(source) + "/assets/presented-files-" + digestHex + ".json",
-		ContentType: "application/json", ByteSize: int64(len(body)), SHA256: digestHex,
-	}}
 	for _, material := range append(pages, sidecar) {
 		built.Assets = append(built.Assets, material)
 		built.Timeline.Assets = append(built.Timeline.Assets, material.Asset)
@@ -100,6 +90,28 @@ func (freezer Freezer) addPresentedFiles(ctx context.Context, source CompletionS
 		return fmt.Errorf("%w: %v", ErrInvalidCompletionSource, err)
 	}
 	return nil
+}
+
+// momentsSidecar is a frozen JSON file that lists what happened when, bound to its Recording.
+func momentsSidecar[M any](source CompletionSource, kind string, moments []M) (assetMaterial, error) {
+	body, err := json.Marshal(struct {
+		Version           int    `json:"version"`
+		RecordingID       string `json:"recordingId"`
+		EpisodeID         string `json:"episodeId"`
+		OriginAuthorityID string `json:"originAuthorityId"`
+		CaptureEpoch      int64  `json:"captureEpoch"`
+		Moments           []M    `json:"moments"`
+	}{1, source.RecordingID.String(), source.EpisodeID.String(), source.PresentationHandle.String(), source.CaptureEpoch, moments})
+	if err != nil {
+		return assetMaterial{}, fmt.Errorf("encode recording %s: %w", kind, err)
+	}
+	digest := sha256.Sum256(body)
+	digestHex := hex.EncodeToString(digest[:])
+	return assetMaterial{Body: body, Asset: Asset{
+		ID: kind, Kind: kind,
+		ObjectKey:   presentationObjectPrefix(source) + "/assets/" + strings.ReplaceAll(kind, "_", "-") + "-" + digestHex + ".json",
+		ContentType: "application/json", ByteSize: int64(len(body)), SHA256: digestHex,
+	}}, nil
 }
 
 // presentedFilesOnCaptureClock keeps what the Recording could show. What was up before capture began is up at zero.

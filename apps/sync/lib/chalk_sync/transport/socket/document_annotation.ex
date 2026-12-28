@@ -11,6 +11,7 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
   alias ChalkSync.Contract.GeneratedScreenAnnotationV1, as: Schema
   alias ChalkSync.DocumentAnnotation
   alias ChalkSync.DocumentAnnotation.Repository
+  alias ChalkSync.RecordedPointers
   alias ChalkSync.ScreenAnnotation.{Layer, Presence}
   alias ChalkSync.Transport.Socket.AnnotationProjection
   alias ChalkSync.Transport.Socket.Evidence
@@ -134,7 +135,11 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
           "expires_at_ms" => now + @limits["ephemeralTtlMs"]
         })
 
-      Presence.publish(sample, presence())
+      page = Map.put(witness.target, "surface", "page")
+      episode = state.identity.episode
+
+      with :ok <- Presence.publish(sample, presence()),
+           do: RecordedPointers.add_laser(episode, page, witness.author, frame["cursor"], now)
     end
 
     {:ok, state}

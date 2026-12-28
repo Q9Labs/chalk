@@ -71,6 +71,7 @@ defmodule ChalkSync.Transport.Socket.AnnotationProjection do
     witness = %{
       layer: id,
       publication: share.publication,
+      sharer: layer.binding["sharer_id"],
       fence: layer.fence,
       revision: layer.revision,
       until: min(share.until, witness_deadline(state, now)),

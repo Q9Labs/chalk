@@ -235,6 +235,13 @@ where sources.tenant_id = sqlc.arg(tenant_id)
   and sources.recording_id = sqlc.arg(recording_id)
   and sources.capture_epoch = sqlc.arg(capture_epoch);
 
+-- name: ListRecordingMoments :many
+select saved.at_ms, saved.kind, saved.moment
+from recording_moments saved
+join recordings recording on recording.id = saved.recording_id and recording.tenant_id = sqlc.arg(tenant_id)
+where saved.recording_id = sqlc.arg(recording_id)
+order by saved.at_ms, saved.ordinal;
+
 -- name: ListRecordingPresentedFiles :many
 select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, page.image_key
 from recording_presented_files moment
