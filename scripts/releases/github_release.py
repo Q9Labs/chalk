@@ -161,7 +161,7 @@ class GitHub:
         return [item for page in json.loads(data) for item in (page[key] if key else page)]
 
     def deployments(self, environment, task='nightly-cut', sha=None, manifest_sha256=None, passed_only=True, limit=1):
-        # GitHub returns newest IDs first. Page only this environment/task; inspect statuses only after the payload identifies a usable candidate.
+        # GitHub returns newest IDs first. Page only this environment/task; inspect statuses only after the payload identifies a usable candidate. A later deployment marks the running release inactive, so any success counts for it.
         route = f'deployments?environment={environment}&task={task}&per_page=100' + (f'&sha={sha}' if sha else '')
         page, found = 1, []
         while True:
@@ -175,11 +175,11 @@ class GitHub:
                 if manifest_sha256 and info.get('manifest_sha256') != manifest_sha256:
                     continue
                 if task in ('nightly-cut', 'production-release'):
-                    status = self.request(f"deployments/{item['id']}/statuses?per_page=1")
-                    item['latest_status'] = status[0]['state'] if status else 'pending'
+                    statuses = self.request(f"deployments/{item['id']}/statuses?per_page=10")
+                    item['latest_status'] = statuses[0]['state'] if statuses else 'pending'
                     if task == 'nightly-cut' and item['latest_status'] in ('pending', 'queued', 'in_progress'):
                         continue
-                    if task == 'production-release' and item['latest_status'] != 'success':
+                    if task == 'production-release' and not any(status['state'] == 'success' for status in statuses):
                         continue
                 found.append(item)
                 if len(found) == limit:
