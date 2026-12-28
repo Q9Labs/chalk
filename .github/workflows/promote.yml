@@ -20,7 +20,7 @@ on:
         type: string
         required: false
       allow_live_calls:
-        description: Deploy even while participants are in calls, or when the live count cannot be read. A deploy restarts the API and Sync, which drops live calls
+        description: Restart a Chalk SFU node that is behind this release even while participants are in calls, which cuts their sound and video. The API and Sync never wait for calls
         type: boolean
         default: false
 permissions:
@@ -245,7 +245,8 @@ jobs:
           python3 scripts/releases/sfu_window.py pin --parameter "$PARAMETER" --snapshot "$snapshot" --revision "$TARGET_SHA"
           echo "snapshot=${snapshot}" >>"$GITHUB_OUTPUT"
   live-calls:
-    # A deploy restarts the API and Sync and drops every live call. Wait for calls to end, then refuse; the count comes from the production API's /readyz.
+    # Only an automatic release waits for calls to end here. A person's release goes on: the API and Sync move over while classes run, and a
+    # Chalk SFU node, whose restart does cut sound and video, reads the live calls itself right before its drain.
     # It waits for the window snapshot build, so the quiet-window deadline is applied after it and the release starts right after this.
     needs: [select, approve, chalk-sfu-spaces, sfu-nodes, sfu-window-image]
     runs-on: ubuntu-24.04
@@ -256,10 +257,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Wait for live calls to end
+        if: inputs.deploy_before != ''
         env:
           LIVE_CALLS_API_URL: ${{ secrets.CHALK_PROOF_API_URL }}
           LIVE_CALLS_API_TOKEN: ${{ secrets.CHALK_OPERATOR_READ_TOKEN }}
-          ALLOW_LIVE_CALLS: ${{ inputs.allow_live_calls }}
           DEPLOY_BEFORE: ${{ inputs.deploy_before }}
         run: python3 scripts/releases/live_calls.py
   release:
@@ -501,7 +502,7 @@ jobs:
       packages: write # Release publishes the application images to GHCR.
       attestations: write
     needs: [select, approve, release, proof]
-    # A release the live-call recheck refused deployed nothing, so there is nothing to roll back.
+    # A release that a node refused for live calls deployed nothing, so there is nothing to roll back.
     if: >-
       always() && needs.approve.result == 'success' && needs.release.result != 'skipped' &&
       needs.release.outputs.live_calls_refused != 'true' &&

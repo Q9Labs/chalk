@@ -162,7 +162,7 @@ on:
         type: boolean
         default: false
       live_calls_recheck:
-        description: Read the live-call count again right before the first step that drains a Chalk SFU node or restarts the API, and refuse when calls do not end within a few minutes. Promote sets it unless the person allowed live calls; a restoring run never does
+        description: Read the live-call count right before each Chalk SFU node drains, and refuse when calls do not end within a few minutes. Promote sets it unless the person allowed live calls; a restoring run never does
         type: boolean
         default: false
       gate_checked:
@@ -203,7 +203,7 @@ on:
       restored_source_release_id:
         value: ${{ jobs.deploy-managed.outputs.restored_source_release_id }}
       live_calls_refused:
-        description: The live-call recheck refused before anything drained or restarted, so nothing deployed
+        description: A Chalk SFU node refused to drain while calls were live, so nothing deployed
         value: ${{ jobs.deploy-managed.outputs.live_calls_refused }}
       recorders_left:
         description: The Chalk SFU nodes whose recorder a rollback could not confirm off, although the API is back
@@ -1219,8 +1219,8 @@ jobs:
       - name: Bring the Chalk SFU nodes to this release before the API deploys
         # Managed releases deploy the API, Sync and web, never the nodes, and a node behind the API refuses what the API sends. A node already
         # past the release stays. A run that restores service (sfu_best_effort) must not be blocked by a node, so there a failure is reported and the deploy goes on.
-        # With the live-call recheck on, each node reads the live calls again after its image is built and loaded and right before its drain
-        # (SFU_BEFORE_DRAIN). A refusal there drains nothing; the recheck step below reports it.
+        # With the live-call recheck on, each node reads the live calls after its image is built and loaded and right before its drain
+        # (SFU_BEFORE_DRAIN). A refusal there drains nothing; the step below reports it.
         id: sfu-nodes
         if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '') && inputs.managed_environment == 'production'
         continue-on-error: ${{ inputs.sfu_best_effort }}
@@ -1250,25 +1250,17 @@ jobs:
           if [[ "$status" == 75 ]]; then echo "refused=true" >>"$GITHUB_OUTPUT"; exit 0; fi
           exit "$status"
 
-      - name: Recheck live calls right before the backend deploys
-        # The live-calls job read the count before the images were built, often many minutes ago, and a class can start in between. This
-        # read sits right before the backend deploy, the first step that drains the API and Sync, and each node deploy above reads again
-        # right before its own drain. Promote and auto-promote recognise a refusal by this step's name (scripts/releases/promote_refusal.py),
-        # so a node's refusal fails here too. A refusal leaves nothing that needs recovery: nodes only move forward and an older API places
-        # on a newer node. So Promote rolls nothing back and auto-promote keeps the attempt. The quiet-window deadline is not applied again.
+      - name: Stop when a node refused to drain for live calls
+        # The API and Sync move to the new release while classes run, so only a Chalk SFU node waits for calls. When one still had calls
+        # after its wait, nothing on it drained and nothing here deploys. Promote and auto-promote recognise a refusal by this step's name
+        # (scripts/releases/promote_refusal.py). It leaves nothing that needs recovery: nodes only move forward and an older API places on
+        # a newer node. So Promote rolls nothing back and auto-promote keeps the attempt.
         id: live-calls-recheck
-        if: always() && !failure() && !cancelled() && inputs.live_calls_recheck
-        env:
-          NODES_REFUSED: ${{ steps.sfu-nodes.outputs.refused }}
-          LIVE_CALLS_API_URL: ${{ secrets.CHALK_PROOF_API_URL }}
-          LIVE_CALLS_API_TOKEN: ${{ secrets.CHALK_OPERATOR_READ_TOKEN }}
-          LIVE_CALLS_WAIT_MINUTES: "5"
+        if: always() && !failure() && !cancelled() && steps.sfu-nodes.outputs.refused == 'true'
         run: |
-          if [[ "$NODES_REFUSED" == true ]] || ! python3 scripts/releases/live_calls.py; then
-            echo "refused=true" >>"$GITHUB_OUTPUT"
-            echo "::error title=Refused for live calls::Classes were live right before the first drain, so nothing drained or deployed."
-            exit 1
-          fi
+          echo "refused=true" >>"$GITHUB_OUTPUT"
+          echo "::error title=Refused for live calls::Classes were live right before a node's drain, so that node did not drain and nothing deployed."
+          exit 1
 
       - name: Deploy, health-check, and prove release
         id: deploy

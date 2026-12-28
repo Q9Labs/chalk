@@ -72,7 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.decide.outputs.sha }}
         run: |
-          # A run refused for live calls (by the guard job or the deploy's recheck) deployed nothing, so it does not use up the attempt.
+          # A run refused for live calls (by the guard job or a node) deployed nothing, so it does not use up the attempt.
           ids="$(gh run list --workflow promote.yml --limit 100 --json databaseId,displayTitle --jq ".[] | select(.displayTitle | endswith(\"${SHA}\")) | .databaseId")"
           tried=0
           for id in ${ids}; do

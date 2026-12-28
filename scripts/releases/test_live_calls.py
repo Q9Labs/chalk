@@ -60,14 +60,10 @@ class LiveCallsTests(unittest.TestCase):
         self.assertIn('participants are in live calls after waiting 3 minutes', str(error.exception))
         self.assertIn('allow_live_calls', str(error.exception))
 
-    def test_promote_treats_an_unreadable_count_as_busy_and_a_person_can_allow_it(self):
+    def test_promote_treats_an_unreadable_count_as_busy(self):
         with self.assertRaises(ValueError) as error:
             live_calls.await_quiet(lambda: live_calls.Unknown('no answer'), lambda seconds: None, wait_minutes=2, say=lambda line: None)
         self.assertIn('live calls unknown: no answer', str(error.exception))
-        for reading in (live_calls.Busy(), live_calls.Unknown('no answer')):
-            naps, said = self.await_quiet([reading], allow_live_calls=True)
-            self.assertEqual(naps, [])
-            self.assertTrue(said[0].startswith('allow_live_calls=true: continuing with '))
 
     def test_promote_refuses_once_the_quiet_window_has_closed(self):
         clock = iter([at(0, 59, day=16)] * 2 + [at(1, 5, day=16)])
@@ -120,12 +116,11 @@ class GuardEntryTests(unittest.TestCase):
             live_calls.main()
         return seen
 
-    def test_promote_waits_twenty_minutes_and_the_deploy_recheck_waits_only_its_own(self):
+    def test_an_automatic_promote_waits_twenty_minutes_and_a_node_waits_only_its_own(self):
         self.assertEqual(self.run_main({})['wait_minutes'], live_calls.LIVE_CALL_WAIT_MINUTES)
-        recheck = self.run_main({'LIVE_CALLS_WAIT_MINUTES': '5'})
-        self.assertEqual(recheck['wait_minutes'], 5)
-        self.assertFalse(recheck['allow_live_calls'])
-        self.assertIsNone(recheck['deadline'])
+        node = self.run_main({'LIVE_CALLS_WAIT_MINUTES': '5'})
+        self.assertEqual(node['wait_minutes'], 5)
+        self.assertIsNone(node['deadline'])
 
 
 class AutoPromoteWindowTests(unittest.TestCase):
