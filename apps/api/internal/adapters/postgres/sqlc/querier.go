@@ -198,6 +198,10 @@ type Querier interface {
 	FindMCPOAuthGrantByToken(ctx context.Context, tokenHash string) (FindMCPOAuthGrantByTokenRow, error)
 	FindServiceTenantID(ctx context.Context, arg FindServiceTenantIDParams) (pgtype.UUID, error)
 	FinishTranscriptionAttempt(ctx context.Context, arg FinishTranscriptionAttemptParams) (TranscriptionAttempt, error)
+	// An allocation that never got a file has no cleanup job, so it stays.
+	ForgetRecordingBundleAllocations(ctx context.Context, recordingID pgtype.UUID) ([]string, error)
+	ForgetRecordingBundles(ctx context.Context, recordingID pgtype.UUID) (int64, error)
+	ForgetRecordingPieceCleanupJobs(ctx context.Context, arg ForgetRecordingPieceCleanupJobsParams) (int64, error)
 	ForgetSFUWindowIntent(ctx context.Context, id string) (int64, error)
 	GetAPIKeyMutation(ctx context.Context, arg GetAPIKeyMutationParams) (ApiKeyMutationRequest, error)
 	GetActiveAPIKeyByPrefix(ctx context.Context, keyPrefix string) (GetActiveAPIKeyByPrefixRow, error)
@@ -407,6 +411,8 @@ type Querier interface {
 	ListRecordingTranscriptionRearmCandidates(ctx context.Context, arg ListRecordingTranscriptionRearmCandidatesParams) ([]ListRecordingTranscriptionRearmCandidatesRow, error)
 	ListRecordingTranscriptionSourceChunks(ctx context.Context, arg ListRecordingTranscriptionSourceChunksParams) ([]RecordingTranscriptionSourceChunk, error)
 	ListRecordingTranscriptionSourcesNeedingCleanup(ctx context.Context, arg ListRecordingTranscriptionSourcesNeedingCleanupParams) ([]RecordingTranscriptionSource, error)
+	// Only whole recordings, so a recording has the records of all its pieces or of none.
+	ListRecordingsWithForgettablePieces(ctx context.Context, pageSize int32) ([]pgtype.UUID, error)
 	// The newest confirmed grant of every source in a live Chalk SFU Episode whose
 	// authorization still stands, in key order after the cursor. A stop decided at
 	// or after the grant ends it whatever its delivery outcome, so a dropped or
