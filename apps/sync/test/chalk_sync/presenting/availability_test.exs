@@ -11,7 +11,8 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
     clear(db)
     on_exit(fn -> clear(db) end)
     start_availability(true)
-    start_supervised!({WorkWake, url: ChalkSync.SyncPostgres.database_url!()})
+    start_supervised!(ChalkSync.SyncPostgres.listener())
+    start_supervised!({WorkWake, []})
     :ok
   end
 

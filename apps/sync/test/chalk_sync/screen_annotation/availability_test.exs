@@ -12,6 +12,7 @@ defmodule ChalkSync.ScreenAnnotation.AvailabilityTest do
       start_supervised!({Bandit, plug: ChalkSync.Transport.Router, ip: {127, 0, 0, 1}, port: 0})
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
+    start_supervised!(ChalkSync.SyncPostgres.listener())
     Proof.start_availability()
     on_exit(fn -> Proof.clear_availability(db) end)
     Proof.set_availability(db, true)

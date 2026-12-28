@@ -198,6 +198,7 @@ defmodule ChalkSync.ScreenAnnotation.AttachmentTest do
   end
 
   test "the runtime switch drops an attached Helper and refuses a new attachment", ctx do
+    start_supervised!(ChalkSync.SyncPostgres.listener())
     Proof.start_availability()
     on_exit(fn -> Proof.clear_availability(ctx.connection) end)
     Proof.set_availability(ctx.connection, true)
