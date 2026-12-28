@@ -67,6 +67,8 @@ export interface SpaceHeaderProps {
   onLayoutChange?: (layout: "grid" | "focus") => void;
   /** The floating call window. Absent where the browser cannot float the call (Safari, Firefox, phones). */
   popOut?: SpaceHeaderPopOut;
+  /** A control beside the call timer, such as a time-limit warning someone has put away. */
+  timeControl?: ReactNode;
   /** A control for notices that have no room on the stage, placed at the header's end, before the people button. */
   notices?: ReactNode;
   className?: string;

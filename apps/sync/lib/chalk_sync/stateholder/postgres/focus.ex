@@ -13,7 +13,7 @@ defmodule ChalkSync.Stateholder.Postgres.Focus do
                Database.connection(episode),
                "select coalesce((config_snapshot -> 'focus' ->> 'enabled')::boolean, false) from episodes where tenant_id=$1 and space_id=$2 and id=$3",
                Scope.episode(episode),
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: [[enabled]]}} when is_boolean(enabled) -> {:ok, enabled}
           {:ok, %{rows: []}} -> {:error, :episode_not_found}
@@ -55,7 +55,7 @@ defmodule ChalkSync.Stateholder.Postgres.Focus do
                 DateTime.from_unix!(started_at_ms, :millisecond),
                 DateTime.from_unix!(ended_at_ms, :millisecond)
               ],
-            timeout: 1_000
+            timeout: 2_000
           )
 
           :ok

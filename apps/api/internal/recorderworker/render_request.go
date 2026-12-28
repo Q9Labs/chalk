@@ -34,6 +34,7 @@ type FrameRenderRequest struct {
 	Height             int                     `json:"height"`
 	FPS                int                     `json:"fps"`
 	DurationMs         int64                   `json:"duration_ms"`
+	CaptureReadyAtMs   int64                   `json:"capture_ready_at_ms"`
 	AnnotationSidecar  *FrameAnnotationSidecar `json:"-"`
 }
 
@@ -41,8 +42,8 @@ func (request FrameRenderRequest) Validate() error {
 	if request.SchemaVersion != FrameRenderRequestVersion || request.RecordingID == "" || request.EpisodeID == "" {
 		return errors.New("frame render request identity is incomplete")
 	}
-	if request.Width <= 0 || request.Height <= 0 || request.Width%2 != 0 || request.Height%2 != 0 || request.Width > 3840 || request.Height > 2160 || request.FPS <= 0 || request.FPS > 60 || request.DurationMs <= 0 || request.DurationMs > recordingpipeline.MaximumRecordingDuration.Milliseconds() {
-		return errors.New("frame render request dimensions, frame rate, or duration are invalid")
+	if !request.hasValidPicture() || request.CaptureReadyAtMs <= 0 || request.DurationMs <= 0 || request.DurationMs > recordingpipeline.MaximumRecordingDuration.Milliseconds() {
+		return errors.New("frame render request dimensions, frame rate, start, or duration are invalid")
 	}
 	if !isLowerSHA256(request.PresentationSHA256) || !isLowerSHA256(request.DecodedMediaSHA256) {
 		return errors.New("frame render request checksums must be lowercase SHA-256 values")
@@ -56,6 +57,10 @@ func (request FrameRenderRequest) Validate() error {
 		return errors.New("frame render inputs must stay inside the attempt workspace")
 	}
 	return validateAnnotationSidecar(request.WorkspaceDirectory, request.AnnotationSidecar)
+}
+
+func (request FrameRenderRequest) hasValidPicture() bool {
+	return request.Width > 0 && request.Height > 0 && request.Width%2 == 0 && request.Height%2 == 0 && request.Width <= 3840 && request.Height <= 2160 && request.FPS > 0 && request.FPS <= 60
 }
 
 type boundedCommandOutput struct {

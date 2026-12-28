@@ -130,4 +130,19 @@ describe("CallPopOutWindow", () => {
     render(true, { ...content, reactionsEnabled: false });
     expect(body.querySelector("[data-reactions-trigger]")).toBeNull();
   });
+
+  it("shows the last minutes of a call over the window, and adds time from it for the host", async () => {
+    let added = 0;
+    const { body } = await opened({ ...content, timeLimit: { seconds: 298, action: { label: "Add 30 min", onClick: () => added++ } } });
+    const limit = body.querySelector(".chalk-po-limit")!;
+    expect(limit.textContent).toContain("4:58 left");
+    expect(limit.hasAttribute("data-urgent")).toBe(false);
+    act(() => limit.querySelector("button")!.click());
+    expect(added).toBe(1);
+    render(true, { ...content, timeLimit: { seconds: 42 } });
+    expect(body.querySelector(".chalk-po-limit")?.hasAttribute("data-urgent")).toBe(true);
+    expect(body.querySelector(".chalk-po-limit button")).toBeNull();
+    render(true, content);
+    expect(body.querySelector(".chalk-po-limit")).toBeNull();
+  });
 });

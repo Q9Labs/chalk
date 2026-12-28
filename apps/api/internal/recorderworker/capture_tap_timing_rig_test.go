@@ -37,6 +37,7 @@ type tapTimingRig struct {
 	bundles   *tapTimingBundles
 	lifecycle *captureTestLifecycle
 	done      chan error
+	hangUp    func() // the call server closes the recorder's connection
 
 	mu     sync.Mutex
 	writer *protocol.CaptureTapWriter
@@ -104,6 +105,7 @@ func (r *tapTimingRig) serve(listener *net.UnixListener) {
 	defer writer.Close()
 	r.mu.Lock()
 	r.writer = writer
+	r.hangUp = func() { _ = conn.Close() }
 	r.mu.Unlock()
 	reader := protocol.NewCaptureTapFrameReader(conn)
 	for {

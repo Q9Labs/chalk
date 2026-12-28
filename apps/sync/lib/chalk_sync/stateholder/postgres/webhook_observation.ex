@@ -36,8 +36,8 @@ defmodule ChalkSync.Stateholder.Postgres.WebhookObservation do
   end
 
   # These reads only write a log line, while the person who asked for the work waits. DBConnection would run a timed-out
-  # read up to 3 more times and hold that person for 4 s.
-  @one_try [timeout: 1_000, checkout_retries: 0]
+  # read up to 3 more times and hold that person for 8 s.
+  @one_try [timeout: 2_000, checkout_retries: 0]
 
   def external_operation(
         episode,

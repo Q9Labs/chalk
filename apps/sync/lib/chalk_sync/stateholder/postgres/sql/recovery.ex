@@ -18,6 +18,22 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.Recovery do
     """
   end
 
+  def head_unchanged do
+    """
+    select exists (
+      select 1
+      from sync_episode_control c
+      join episodes e
+        on e.tenant_id = c.tenant_id and e.space_id = c.space_id and e.id = c.episode_id
+      where c.tenant_id = $1 and c.space_id = $2 and c.episode_id = $3
+        and e.status = 'active'
+        and c.control_revision = $4
+        and c.state_schema_version = $5
+        and c.state_digest = $6
+    )
+    """
+  end
+
   def read_participant_status do
     """
     select generation, status, last_left_reason, joined_at

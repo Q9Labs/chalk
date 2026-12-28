@@ -120,21 +120,22 @@ func Write(ctx context.Context, request Request) (result Result, resultErr error
 	sort.Slice(stateValues, func(i, j int) bool {
 		return stateValues[i].presentation.SourceID < stateValues[j].presentation.SourceID
 	})
-	sources := make([]Source, 0, len(stateValues))
-	degradation := make([]recordingpipeline.VideoDegradation, 0)
-	discontinuities := make([]Discontinuity, 0)
-	for _, state := range stateValues {
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
-		}
+	decoded, err := decodeSources(ctx, stateValues, func(ctx context.Context, state *sourceState) (decodedSource, error) {
 		state.spanStartMS, state.spanEndMS = visualSourceSpan(request.Presentation, state.presentation.SourceID)
 		state.visibleSpans = visualSourceSpans(request.Presentation, state.presentation.SourceID)
 		state.observedGaps = gaps
 		state.hasSpan = true
-		source, sourceDiscontinuities, err := decodeSource(ctx, runner, ffmpegPath, temporaryDirectory, mediaDirectory, state, request.DurationMS, request.VideoPassthrough)
-		if err != nil {
-			return Result{}, err
-		}
+		source, discontinuities, err := decodeSource(ctx, runner, ffmpegPath, temporaryDirectory, mediaDirectory, state, request.DurationMS, request.VideoPassthrough)
+		return decodedSource{source: source, discontinuities: discontinuities}, err
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	sources := make([]Source, 0, len(stateValues))
+	degradation := make([]recordingpipeline.VideoDegradation, 0)
+	discontinuities := make([]Discontinuity, 0)
+	for index, state := range stateValues {
+		source, sourceDiscontinuities := decoded[index].source, decoded[index].discontinuities
 		if source.SourceID != "" {
 			sources = append(sources, source)
 		}

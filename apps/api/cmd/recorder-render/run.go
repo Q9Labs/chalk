@@ -117,8 +117,8 @@ func runWorker(config renderWorkerConfig) error {
 }
 
 func parseComposeThreads(rawThreads string) (int, error) {
-	// One x264 thread per vCPU; more adds CPU without saving wall time.
-	threads := min(runtime.NumCPU(), 4)
+	// The compositor draws this many pieces of the video at once.
+	threads := min(runtime.NumCPU(), 64)
 	if strings.TrimSpace(rawThreads) != "" {
 		var err error
 		threads, err = strconv.Atoi(strings.TrimSpace(rawThreads))

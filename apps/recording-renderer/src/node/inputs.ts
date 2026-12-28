@@ -5,11 +5,13 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { deriveRecordingMediaSourceId, parseRecordingPresentationTimelineV1, type RecordingPresentationTimelineV1 } from "@q9labsai/recording-presentation";
 import { parseDecodedMediaIndexV1, type DecodedMediaIndexV1 } from "../decoded-media.js";
 import { parseRecordingAnnotation, type BoundAnnotationLayer } from "../compose/annotation-sidecar.js";
+import { parsePresentedFiles, type PresentedMoment } from "../compose/presented-files.js";
 import type { ComposeRequestV1 } from "./request.js";
 
 const MAXIMUM_PRESENTATION_BYTES = 64 << 20;
 const MAXIMUM_DECODED_INDEX_BYTES = 16 << 20;
 const MAXIMUM_ANNOTATION_BYTES = 32 << 20;
+const MAXIMUM_PRESENTED_FILES_BYTES = 32 << 20;
 
 export interface VerifiedFileBinding {
   readonly path: string;
@@ -25,6 +27,7 @@ export interface VerifiedRenderInputs {
   readonly mediaFiles: ReadonlyMap<string, VerifiedFileBinding>;
   readonly mixPath: string;
   readonly annotation: readonly BoundAnnotationLayer[];
+  readonly presentedFiles: readonly PresentedMoment[];
 }
 
 export interface AnnotationInputFile {
@@ -52,7 +55,8 @@ export async function loadVerifiedRenderInputs(request: ComposeRequestV1, annota
 
   const annotationInput = selectAnnotationInput(timeline, assetDirectory, annotationFile);
   const annotation = annotationInput === undefined ? [] : await loadAnnotation(workspaceDirectory, annotationInput, timeline);
-  return { workspaceDirectory, timeline, media, assets, mediaFiles, mixPath, annotation };
+  const presentedFiles = await loadPresentedFiles(assetDirectory, timeline);
+  return { workspaceDirectory, timeline, media, assets, mediaFiles, mixPath, annotation, presentedFiles };
 }
 
 async function verifyPresentationAssets(timeline: RecordingPresentationTimelineV1, assetDirectory: string): Promise<ReadonlyMap<string, VerifiedFileBinding>> {
@@ -97,6 +101,18 @@ async function loadAnnotation(workspace: string, file: AnnotationInputFile, time
     if (event.kind === "media_source_changed") sources.set(event.source.sourceId, event.source);
   }
   return parseRecordingAnnotation(value, { recordingId: timeline.recordingId, episodeId: timeline.episodeId, originAuthorityId: timeline.clock.originAuthorityId, captureEpoch: timeline.clock.captureEpoch, sources });
+}
+
+async function loadPresentedFiles(assetDirectory: string, timeline: RecordingPresentationTimelineV1): Promise<readonly PresentedMoment[]> {
+  const frozen = timeline.assets.filter((asset) => asset.kind === "presented_files");
+  if (frozen.length > 1) throw new TypeError("multiple frozen presented files assets");
+  const [asset] = frozen;
+  if (asset === undefined) return [];
+  const path = await confinedRealPath(assetDirectory, join(assetDirectory, asset.sha256));
+  const value = await readVerifiedJson(path, asset.sha256, MAXIMUM_PRESENTED_FILES_BYTES, "recording presented files");
+  const { recordingId, episodeId, clock, assets } = timeline;
+  const pageAssetIds = new Set(assets.filter(({ kind }) => kind === "presented_page").map(({ id }) => id));
+  return parsePresentedFiles(value, { recordingId, episodeId, originAuthorityId: clock.originAuthorityId, captureEpoch: clock.captureEpoch, pageAssetIds });
 }
 
 async function validateSharedAuthority(request: ComposeRequestV1, timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1): Promise<void> {

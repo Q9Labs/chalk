@@ -24,7 +24,7 @@ func TestCapturePlanWakeDialsPostgresDirectlyBehindPgBouncer(t *testing.T) {
 			t.Fatal(err)
 		}
 		pooledPort := pooled.Port
-		direct := directConnConfig(pooled)
+		direct := DirectConnConfig(pooled)
 		if direct.Port != want || direct.Host != pooled.Host || direct.User != pooled.User || direct.Password != pooled.Password {
 			t.Fatalf("%s dialed %s:%d as %s", url, direct.Host, direct.Port, direct.User)
 		}

@@ -23,6 +23,8 @@ export const bounds = {
   avOffsetMs: 300,
   // A mute, an unshare or a host stop the node hears takes effect at once, so captured media may outlive it by 15 s at most. Only a stop the node never heard of waits for the source lease (60 s by default), and this script never cuts the control path.
   endMs: 15_000,
+  // The most a Recording may lose at its end. A healthy one stops within 100 ms of the host.
+  shortMs: 2000,
   // Silence beyond the script's own longest gap (hold tones and the next marker start on different clocks).
   silenceToleranceMs: 2500,
   // Tone detection: share of a hop's energy at the tone frequency, and the level below which a hop is silent.
@@ -209,6 +211,14 @@ function heldTone(signals, clock, hz, startMs, endMs) {
   return { heardSeconds: heard, endedAfterMs: lastEnd === null ? null : Math.round((lastEnd - to) * 1000) };
 }
 
+function holdFailures({ name, action, startMs, endMs, heardSeconds, endedAfterMs }) {
+  const needed = Math.min(bounds.heldToneSeconds, seconds(endMs - startMs) / 2);
+  if (heardSeconds < needed) return [`Recording carries ${name} for only ${heardSeconds.toFixed(1)}s before the ${action}`];
+  if (endedAfterMs > bounds.endMs) return [`Recording still carries ${name} ${endedAfterMs} ms after the ${action}, beyond ${bounds.endMs} ms`];
+  if (action === "host stop" && endedAfterMs < -bounds.shortMs) return [`Recording loses ${name} ${-endedAfterMs} ms before the host stop, beyond ${bounds.shortMs} ms`];
+  return [];
+}
+
 /** Everything measured from the Recording against the script, and the failures. */
 export function judgeScript(script, signals, durationSeconds) {
   const failures = [];
@@ -234,11 +244,7 @@ export function judgeScript(script, signals, durationSeconds) {
     { name: "guest 2's tone", hz: markerHz[script.hold.guest], startMs: script.hold.startMs, endMs: script.hold.muteMs, action: "mute" },
     { name: `guest ${script.stop.guest + 1}'s tone`, hz: markerHz[script.stop.guest], startMs: script.stop.holdStartMs, endMs: script.stop.stopMs, action: "host stop" },
   ].map((hold) => ({ ...hold, ...heldTone(signals, clock, hold.hz, hold.startMs, hold.endMs) }));
-  for (const hold of holds) {
-    const needed = Math.min(bounds.heldToneSeconds, seconds(hold.endMs - hold.startMs) / 2);
-    if (hold.heardSeconds < needed) failures.push(`Recording carries ${hold.name} for only ${hold.heardSeconds.toFixed(1)}s before the ${hold.action}`);
-    else if (hold.endedAfterMs > bounds.endMs) failures.push(`Recording still carries ${hold.name} ${hold.endedAfterMs} ms after the ${hold.action}, beyond ${bounds.endMs} ms`);
-  }
+  failures.push(...holds.flatMap(holdFailures));
 
   const shared = signals.green.filter((frame) => frame.time >= clock(script.screen.startMs) + bounds.heldToneSeconds && frame.time <= clock(script.screen.stopMs));
   const sharedShare = shared.length ? shared.filter((frame) => frame.share >= bounds.screenGreenShare).length / shared.length : 0;
