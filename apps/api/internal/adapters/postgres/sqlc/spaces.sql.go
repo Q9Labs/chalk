@@ -707,6 +707,54 @@ func (q *Queries) GetTenantSpace(ctx context.Context, arg GetTenantSpaceParams) 
 	return i, err
 }
 
+const listRolesForSpaces = `-- name: ListRolesForSpaces :many
+select
+    id,
+    tenant_id,
+    space_id,
+    name,
+    capabilities,
+    updated_at,
+    created_at
+from space_roles
+where tenant_id = $1
+  and space_id = any($2::uuid[])
+order by created_at, id
+`
+
+type ListRolesForSpacesParams struct {
+	TenantID pgtype.UUID   `json:"tenant_id"`
+	SpaceIds []pgtype.UUID `json:"space_ids"`
+}
+
+func (q *Queries) ListRolesForSpaces(ctx context.Context, arg ListRolesForSpacesParams) ([]SpaceRole, error) {
+	rows, err := q.db.Query(ctx, listRolesForSpaces, arg.TenantID, arg.SpaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpaceRole
+	for rows.Next() {
+		var i SpaceRole
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.SpaceID,
+			&i.Name,
+			&i.Capabilities,
+			&i.UpdatedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSpaceRoles = `-- name: ListSpaceRoles :many
 select
     id,

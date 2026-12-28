@@ -201,6 +201,20 @@ where tenant_id = sqlc.arg(tenant_id)
   and space_id = sqlc.arg(space_id)
 order by created_at, id;
 
+-- name: ListRolesForSpaces :many
+select
+    id,
+    tenant_id,
+    space_id,
+    name,
+    capabilities,
+    updated_at,
+    created_at
+from space_roles
+where tenant_id = sqlc.arg(tenant_id)
+  and space_id = any(sqlc.arg(space_ids)::uuid[])
+order by created_at, id;
+
 -- name: GetTenantSpace :one
 select
     id,
