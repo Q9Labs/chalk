@@ -1,5 +1,5 @@
 import type { VideoEncoder } from "../generated/render-contract.js";
-import type { VideoPlacement, VideoSegment } from "./scene.js";
+import type { VideoPlacement, VideoSegment } from "./segments.js";
 
 export interface ComposeOutput {
   readonly width: number;
@@ -18,7 +18,7 @@ export interface PlannedSource {
   readonly decodeFromStartSeconds?: number;
 }
 
-const COMMON_ARGS = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"];
+export const COMMON_ARGS = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"];
 
 function encoderArgs(encoder: VideoEncoder): readonly string[] {
   // ultrafast measured SSIM 0.998 against medium at 2 Mb/s for about a third of
@@ -31,80 +31,16 @@ function encoderArgs(encoder: VideoEncoder): readonly string[] {
 // FFmpeg reads -threads per input and per output, so the cap has to be set on
 // every decoder, the filter graph, and the encoder. Decoders and filters stay
 // single-threaded under a cap: Episode-sized inputs gain little from threads.
-function inputThreadArgs(output: ComposeOutput): readonly string[] {
+export function inputThreadArgs(output: ComposeOutput): readonly string[] {
   return output.threads === undefined ? [] : ["-threads", "1"];
 }
 
-function outputThreadArgs(output: ComposeOutput): readonly string[] {
+export function outputThreadArgs(output: ComposeOutput): readonly string[] {
   return output.threads === undefined ? [] : ["-filter_complex_threads", "1", "-threads", String(output.threads)];
 }
 
-function seconds(value: number): string {
+export function seconds(value: number): string {
   return value.toFixed(6);
-}
-
-/**
- * Seconds of video decoded only to reach segment starts: each segment's input
- * seek decodes forward from the nearest earlier keyframe. Keyframes are sorted.
- */
-function seekDecodeSeconds(keyframes: readonly number[], starts: readonly number[]): number {
-  let total = 0;
-  for (const start of starts) {
-    let previous = 0;
-    for (const keyframe of keyframes) {
-      if (keyframe > start) break;
-      previous = keyframe;
-    }
-    total += start - previous;
-  }
-  return total;
-}
-
-/**
- * Re-encoding a track costs about four decodes of it (camera minute: x264
- * ultrafast 3.5 CPU-s against 0.9 CPU-s to decode), so it pays once the
- * segments' seeks would decode more than that.
- */
-export function needsDenseKeyframes(keyframes: readonly number[], starts: readonly number[], durationSeconds: number): boolean {
-  return seekDecodeSeconds(keyframes, starts) > 4 * durationSeconds;
-}
-
-/** ffprobe arguments that print one line per keyframe time; only keyframes are decoded. */
-export function keyframeProbeArgs(path: string): readonly string[] {
-  return ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries", "frame=pts_time,width,height", "-of", "csv=p=0", path];
-}
-
-/** Re-encodes a track with a keyframe every 30 frames, keeping its timestamps, so each segment seek decodes at most about a second. */
-export function denseKeyframeArgs(inputPath: string, outputPath: string, output: ComposeOutput, frozenDurationSeconds?: number): readonly string[] {
-  // Materialize holds before seeking: a seek inside a sparse damaged span must
-  // not jump to a future keyframe, nor lose the last image beyond input EOF.
-  const holds = frozenDurationSeconds === undefined ? [] : ["-vf", `tpad=stop_mode=clone:stop_duration=${seconds(frozenDurationSeconds)},fps=${output.fps}`, "-t", seconds(frozenDurationSeconds)];
-  return [
-    ...COMMON_ARGS,
-    ...inputThreadArgs(output),
-    "-reinit_filter",
-    "0",
-    "-i",
-    inputPath,
-    "-map",
-    "0:v:0",
-    "-an",
-    ...outputThreadArgs(output),
-    ...holds,
-    "-fps_mode",
-    frozenDurationSeconds === undefined ? "passthrough" : "cfr",
-    "-c:v",
-    "libx264",
-    "-preset",
-    "ultrafast",
-    "-g",
-    "30",
-    "-pix_fmt",
-    "yuv420p",
-    "-f",
-    "matroska",
-    outputPath,
-  ];
 }
 
 /** An ffconcat list that shows each UI image for its span; the concat demuxer ignores the last duration unless the last file repeats. */
@@ -248,8 +184,13 @@ function segmentFilter(
   return chains.join(";");
 }
 
-export function muxArgs(segmentListPath: string, audioPath: string, outputPath: string, frameCount: number, output: ComposeOutput): readonly string[] {
-  const outputSeconds = frameCount / output.fps;
+/** Encodes the mixed audio on its own, so it can run beside the drawing. */
+export function audioArgs(mixPath: string, outputPath: string, frameCount: number, output: ComposeOutput): readonly string[] {
+  const filter = `asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,apad,atrim=end=${seconds(frameCount / output.fps)}`;
+  return [...COMMON_ARGS, "-i", mixPath, "-map", "0:a:0", "-af", filter, "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "128k", "-ar", "48000", "-ac", "2", outputPath];
+}
+
+export function muxArgs(segmentListPath: string, audioPath: string, outputPath: string, output: ComposeOutput): readonly string[] {
   return [
     ...COMMON_ARGS,
     "-f",
@@ -264,8 +205,7 @@ export function muxArgs(segmentListPath: string, audioPath: string, outputPath: 
     "0:v:0",
     "-map",
     "1:a:0",
-    ...outputThreadArgs(output),
-    "-c:v",
+    "-c",
     "copy",
     "-r",
     String(output.fps),
@@ -273,18 +213,6 @@ export function muxArgs(segmentListPath: string, audioPath: string, outputPath: 
     // Restore the composed cadence without adding, dropping, or encoding frames.
     "-bsf:v",
     `setts=ts=N/(${output.fps}*TB):duration=1/(${output.fps}*TB)`,
-    "-af",
-    `asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,apad,atrim=end=${seconds(outputSeconds)}`,
-    "-c:a",
-    "aac",
-    "-profile:a",
-    "aac_low",
-    "-b:a",
-    "128k",
-    "-ar",
-    "48000",
-    "-ac",
-    "2",
     "-tag:v",
     "avc1",
     "-movflags",

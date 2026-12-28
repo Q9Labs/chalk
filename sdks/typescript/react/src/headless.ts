@@ -8,3 +8,5 @@ export type { Participant } from "./components/participant-grid/ParticipantGrid"
 export { createRecordingWhiteboardCursor, loadRecordingWhiteboardFiles, parseRecordingWhiteboardStateV1, recordingWhiteboardSceneAppState } from "./components/whiteboard-view/recording-whiteboard-state";
 export type { RecordingWhiteboardCursor } from "./components/whiteboard-view/recording-whiteboard-state";
 export type { RecordingWhiteboardStateV1 } from "./components/whiteboard-view/recording-whiteboard-state";
+export { DARK_CHALK_THEME_TOKENS } from "./theme";
+export { getParticipantColor } from "./utils/colorGenerator";

@@ -8,6 +8,8 @@ The proof identity is a dedicated credential held in the team password store, wi
 
 Proof Spaces belong on the Chalk SFU media plane unless a proof explicitly tests another plane. That keeps the default evidence aligned with the media system production actually uses.
 
+To check one Chalk SFU node, pass `--sfu-node=<node>` (for example `--sfu-node=fra1-a`), or set the "Real call proof" workflow's `sfu_node` input. Every Episode the run starts must then land on that node: the API refuses the Episode when the node is full, draining, guarded or silent, and never moves it to another node. The run reads each Episode's node back when it starts and again at the end, and fails if either differs. No other node is drained or changed. The API accepts a node name only with the operator read token beside the proof's own key; `docs/managed-release.md` says where that token lives.
+
 Overlap is a correctness problem, not just a flake. A proof that cannot acquire its needed capture slot, origin or window must retry or fail honestly rather than racing another proof and attributing the wrong evidence.
 
 ## What a proof must show
@@ -33,6 +35,8 @@ Window-node load proofs prove placement and scale against real capacity constrai
 ## Webhooks and hosted integrators
 
 One-time webhook endpoint proofs create the endpoint, record exactly what was created, prove delivery, and undo it in the same lane. A failure leaves enough information to remove the endpoint manually.
+
+Webhooks reach a proof through our own catcher, a Cloudflare Worker in `webhook-catcher/`. It keeps the exact bytes of one run's webhooks in one object, so a stored webhook is always in the next read, and it deletes itself after six hours. Its address is a secret: `webhook-catcher/deploy <address file>` deploys or updates it, checks it and writes the address to that file only. Never put the address in the repository, a log or a report.
 
 Hosted integrator proofs are manual because they include a real third-party account's consent and admin state. Do not automate away a step whose risk is account mutation outside Chalk.
 

@@ -14,6 +14,6 @@ defmodule ChalkSync.ServerCase do
       )
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(pid)
-    %{port: port}
+    %{port: port, listener: pid}
   end
 end

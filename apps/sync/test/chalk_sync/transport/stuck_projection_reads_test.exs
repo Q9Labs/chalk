@@ -5,11 +5,14 @@ defmodule ChalkSync.Transport.StuckProjectionReadsTest do
   """
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
+  alias ChalkSync.Database
   alias ChalkSync.DocumentAnnotation.Repository, as: Documents
   alias ChalkSync.Presenting.Repository, as: Stage
   alias ChalkSync.Presenting.RepositoryFixtures, as: Fixtures
   alias ChalkSync.ScreenAnnotation.{Proof, Repository}
   alias ChalkSync.StuckDatabase
+  alias ChalkSync.SyncPostgres
+  alias ChalkSync.TestProcess
   alias ChalkSync.Transport.Socket.Annotation
   alias ChalkSync.Transport.Socket.DocumentAnnotation
   alias ChalkSync.Transport.Socket.Presenting
@@ -133,6 +136,24 @@ defmodule ChalkSync.Transport.StuckProjectionReadsTest do
 
       assert shown["document_id"] == document
     end
+  end
+
+  test "people who waited through a stall do not cost the class its connection" do
+    [connection] = SyncPostgres.start_connections(SyncPostgres.database_url!(), 1)
+    session = fn -> Postgrex.query!(connection, "select pg_backend_pid()", []).rows end
+    before = session.()
+
+    stall = Task.async(fn -> Postgrex.query!(connection, "select pg_sleep(2.5)", []) end)
+    Process.sleep(50)
+
+    reads =
+      for _person <- 1..10,
+          do: Task.async(fn -> Database.projection_read(connection, "select 1", []) end)
+
+    assert Enum.all?(Task.await_many(reads), &match?({:error, _reason}, &1))
+    Task.await(stall)
+    assert session.() == before
+    TestProcess.stop(connection)
   end
 
   defp socket(identity), do: %{phase: :live, identity: identity, observability: nil}

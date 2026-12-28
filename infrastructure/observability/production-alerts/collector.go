@@ -180,10 +180,7 @@ func collectState(ctx context.Context, client *http.Client, databaseURL, readine
 	return append(snapshots, readiness...), err
 }
 
-func collectReadiness(ctx context.Context, client *http.Client, endpoint string) snapshot {
-	if endpoint == "" {
-		endpoint = "http://127.0.0.1:14100/readyz"
-	}
+func probeReadiness(ctx context.Context, client *http.Client, endpoint string) snapshot {
 	item := snapshot{Rule: ruleSyncReadiness, Value: 1, Reason: "unreachable", Time: time.Now().UTC().Format(time.RFC3339Nano)}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

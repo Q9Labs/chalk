@@ -17,7 +17,7 @@ export interface WhiteboardRendererOptions {
   readonly loadAsset: (assetId: string) => Promise<WhiteboardAsset>;
 }
 
-export type WhiteboardRenderer = (stateAssetId: string, colorScheme: "light" | "dark", rect: Rect, revision?: number) => Promise<Canvas>;
+export type WhiteboardRenderer = (stateAssetId: string, rect: Rect, revision?: number) => Promise<Canvas>;
 
 type Excalidraw = typeof import("@excalidraw/excalidraw");
 type ChalkWhiteboard = typeof import("@q9labsai/chalk-whiteboard");
@@ -39,7 +39,7 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
     return { excalidraw, whiteboard };
   }
 
-  async function render(stateAssetId: string, colorScheme: "light" | "dark", rect: Rect, revision: number): Promise<Canvas> {
+  async function render(stateAssetId: string, rect: Rect, revision: number): Promise<Canvas> {
     modules ??= load();
     const { excalidraw, whiteboard } = await modules;
     if (current?.assetId !== stateAssetId) current = { assetId: stateAssetId, cursor: options.loadAsset(stateAssetId).then((asset) => createRecordingWhiteboardCursor(JSON.parse(asset.bytes.toString("utf8")))) };
@@ -52,7 +52,7 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
     const canvas = await excalidraw.exportToCanvas({
       elements,
       files,
-      appState: { ...recordingWhiteboardSceneAppState(state, "#ffffff"), exportBackground: false, exportWithDarkMode: colorScheme === "dark" },
+      appState: { ...recordingWhiteboardSceneAppState(state, "#ffffff"), exportBackground: false, exportWithDarkMode: true },
       exportPadding: 16,
       getDimensions: (width: number, height: number) => {
         const scale = Math.min(rect.width / Math.max(1, width), rect.height / Math.max(1, height));
@@ -63,9 +63,9 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
     return canvas;
   }
 
-  return async (stateAssetId, colorScheme, rect, revision = 0) => {
-    const key = `${stateAssetId}:${revision}:${colorScheme}:${rect.width}x${rect.height}`;
-    if (rendered?.key !== key) rendered = { key, canvas: render(stateAssetId, colorScheme, rect, revision) };
+  return async (stateAssetId, rect, revision = 0) => {
+    const key = `${stateAssetId}:${revision}:${rect.width}x${rect.height}`;
+    if (rendered?.key !== key) rendered = { key, canvas: render(stateAssetId, rect, revision) };
     return await rendered.canvas;
   };
 }

@@ -6,29 +6,18 @@ defmodule ChalkSync.Presenting.Fanout do
   presenting socket on this node re-reads once. Sockets therefore only poll as a slow safety net.
   """
 
-  @behaviour Postgrex.SimpleConnection
+  use GenServer
 
-  alias ChalkSync.Database
+  alias ChalkSync.Database.Listener
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.UUID
-  alias Postgrex.SimpleConnection
 
   @channel "chalk_presenting"
 
-  def child_spec(options), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
+  def start_link(options),
+    do: GenServer.start_link(__MODULE__, options, name: Keyword.get(options, :name, __MODULE__))
 
-  def start_link(options) do
-    {:ok, opts} = Database.listener_options(Keyword.fetch!(options, :url))
-
-    SimpleConnection.start_link(
-      __MODULE__,
-      opts,
-      Keyword.merge(opts,
-        name: Keyword.get(options, :name, __MODULE__),
-        sync_connect: false
-      )
-    )
-  end
+  def channel, do: @channel
 
   def group(episode), do: {__MODULE__, EpisodeKey.authority_key(episode)}
   def join(episode), do: :pg.join(group(episode), self())
@@ -44,30 +33,26 @@ defmodule ChalkSync.Presenting.Fanout do
   end
 
   @impl true
-  def init(opts), do: {:ok, opts}
-
-  @impl true
-  def handle_connect(opts), do: {:query, "LISTEN #{@channel}", opts}
-
-  @impl true
-  def handle_result([%{command: :listen}], opts) do
-    invalidate_all()
-    {:noreply, opts}
+  def init(options) do
+    :ok = Listener.subscribe([@channel], Keyword.get(options, :listener, Listener))
+    {:ok, nil}
   end
 
-  def handle_result(%Postgrex.Error{} = error, _opts), do: raise(error)
-
   @impl true
-  def handle_disconnect(opts), do: {:noreply, opts}
+  def handle_info({Listener, :ready}, state) do
+    invalidate_all()
+    {:noreply, state}
+  end
 
-  @impl true
-  def notify(@channel, payload, _opts) do
+  def handle_info({Listener, :offline}, state), do: {:noreply, state}
+
+  def handle_info({Listener, @channel, payload}, state) do
     with [tenant, space, episode] <- String.split(payload, ":"),
          true <- Enum.all?([tenant, space, episode], &match?({:ok, _}, UUID.dump(&1))) do
       key = %EpisodeKey{tenant_id: tenant, space_id: space, episode_id: episode}
       for pid <- :pg.get_local_members(group(key)), do: send(pid, :presenting_changed)
     end
 
-    :ok
+    {:noreply, state}
   end
 end

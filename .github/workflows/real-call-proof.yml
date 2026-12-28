@@ -32,6 +32,10 @@ on:
         description: Exact deployed revision to prove; defaults to the workflow revision
         type: string
         default: ""
+      sfu_node:
+        description: Run every call of the proofs on this Chalk SFU node, such as fra1-a, without draining the others; empty leaves it to placement
+        type: string
+        default: ""
       leave_baseline_median_ms:
         description: Captured production baseline; empty measures the local old SDK reference
         type: string
@@ -104,6 +108,9 @@ on:
         required: false
       CHALK_PROOF_WEBHOOK_SERVICE_URL:
         description: Proof identifier, held as an environment secret so it never prints in logs
+        required: false
+      CHALK_OPERATOR_READ_TOKEN:
+        description: Operator token; only a run that names an SFU node uses it
         required: false
       CHALK_ALERTS_DISCORD_WEBHOOK_URL:
         description: Production alerts Discord webhook; only timer runs use it
@@ -238,6 +245,8 @@ jobs:
           RUN_PREFIX: ${{ steps.invocation.outputs.suffix }}
           PROOFS: ${{ inputs.proofs || 'smoke transcript' }}
           CHALK_PROOF_TRANSCRIBE: ${{ inputs.transcribe }}
+          CHALK_PROOF_SFU_NODE: ${{ inputs.sfu_node }}
+          CHALK_OPERATOR_READ_TOKEN: ${{ inputs.sfu_node && secrets.CHALK_OPERATOR_READ_TOKEN || '' }}
           # Promote's Chalk SFU proof reuses the two Spaces that chalk-sfu-spaces moved, found by slug.
           CHALK_PROOF_SPACE_BY_SLUG: ${{ inputs.environment == 'production' }}
           # The dedicated proof Space, also supplied to older proof revisions.
@@ -254,6 +263,8 @@ jobs:
           CHALK_PROOF_WEBHOOK_ENDPOINT_ID: ${{ secrets.CHALK_PROOF_WEBHOOK_ENDPOINT_ID }}
           CHALK_PROOF_WEBHOOK_SERVICE_URL: ${{ secrets.CHALK_PROOF_WEBHOOK_SERVICE_URL }}
         run: |
+          # An older proof revision would ignore the node and pass on another one.
+          [[ -z "$CHALK_PROOF_SFU_NODE" || -f scripts/prod-proof/sfu-node.mjs ]] || { echo "This proof revision cannot name an SFU node." >&2; exit 1; }
           read -r -a proofs <<< "$PROOFS"
           # A revision from before the rename knows only the old names; the labels below keep the new ones.
           checked=("${proofs[@]}")

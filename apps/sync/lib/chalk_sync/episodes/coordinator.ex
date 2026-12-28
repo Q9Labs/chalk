@@ -12,6 +12,10 @@ defmodule ChalkSync.Episodes.Coordinator do
   alias ChalkSync.Stateholder.Identity
   alias ChalkSync.Stateholder.Recovery
 
+  # The Coordinator reads missed events from Postgres itself, for one person after the other, and answers nobody
+  # meanwhile. Whoever gives up sooner loses their socket and starts over, behind the same people.
+  @call_timeout_ms 10_000
+
   def start_link(%EpisodeKey{} = episode) do
     GenServer.start_link(ChalkSync.Episodes.Coordinator.Server, episode, name: via(episode))
   end
@@ -27,18 +31,14 @@ defmodule ChalkSync.Episodes.Coordinator do
   @spec subscribe(Identity.t(), map(), pid()) :: {:ok, pid()} | {:error, atom()}
   def subscribe(%Identity{} = identity, head, socket \\ self()) when is_pid(socket) do
     with {:ok, coordinator} <- ensure_started(identity.episode) do
-      GenServer.call(coordinator, {:subscribe, socket, head}, 3000)
+      GenServer.call(coordinator, {:subscribe, socket, head}, @call_timeout_ms)
     end
   catch
     :exit, _reason -> {:error, :coordinator_unavailable}
   end
 
   @spec begin_recovery(Identity.t(), pid(), map()) :: {:ok, pid()} | {:error, atom()}
-  def begin_recovery(
-        %Identity{} = identity,
-        socket \\ self(),
-        protocol_options \\ %{}
-      )
+  def begin_recovery(%Identity{} = identity, socket \\ self(), protocol_options \\ %{})
       when is_pid(socket) and is_map(protocol_options) do
     begin_socket_recovery(identity, socket, protocol_options, true)
   catch
@@ -54,7 +54,7 @@ defmodule ChalkSync.Episodes.Coordinator do
                GenServer.call(
                  coordinator,
                  {:begin_recovery, socket, identity, protocol_options},
-                 3000
+                 @call_timeout_ms
                ) do
           {:ok, coordinator}
         end
@@ -90,18 +90,14 @@ defmodule ChalkSync.Episodes.Coordinator do
         coordinator,
         %Recovery{} = recovery,
         socket \\ self(),
-        timeout_ms \\ 3000
+        timeout_ms \\ @call_timeout_ms
       ) do
-    GenServer.call(coordinator, {:activate_recovery, socket, recovery}, timeout_ms)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:activate_recovery, socket, recovery}, timeout_ms)
   end
 
   @spec advance_recovery(pid(), pid()) :: :ok | {:error, atom()}
   def advance_recovery(coordinator, socket \\ self()) do
-    GenServer.call(coordinator, {:advance_recovery, socket}, 3000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:advance_recovery, socket})
   end
 
   @spec unsubscribe(pid(), pid()) :: :ok
@@ -113,20 +109,16 @@ defmodule ChalkSync.Episodes.Coordinator do
   def publish(%EpisodeKey{} = episode, event) when is_map(event) do
     case whereis(episode) do
       nil -> :ok
-      coordinator -> GenServer.call(coordinator, {:publish, event}, 3000)
+      coordinator -> call(coordinator, {:publish, event})
     end
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
   end
 
   @spec publish_pending(EpisodeKey.t(), map(), pid()) :: {:ok, [binary()]} | {:error, atom()}
   def publish_pending(%EpisodeKey{} = episode, event, socket \\ self()) when is_map(event) do
     case whereis(episode) do
       nil -> {:ok, []}
-      coordinator -> GenServer.call(coordinator, {:publish_pending, socket, event}, 3000)
+      coordinator -> call(coordinator, {:publish_pending, socket, event})
     end
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
   end
 
   @spec hint(EpisodeKey.t(), non_neg_integer()) :: :ok
@@ -143,21 +135,13 @@ defmodule ChalkSync.Episodes.Coordinator do
           | :empty
           | {:error, atom()}
   def pop(coordinator, socket \\ self()) do
-    GenServer.call(coordinator, {:pop, socket}, 1000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:pop, socket})
   end
 
   @spec acknowledge(pid(), pos_integer(), String.t(), pid()) :: :ok | {:error, atom()}
   def acknowledge(coordinator, revision, state_digest, socket \\ self())
       when is_integer(revision) and revision >= 1 and is_binary(state_digest) do
-    GenServer.call(
-      coordinator,
-      {:acknowledge, socket, revision, state_digest},
-      1000
-    )
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:acknowledge, socket, revision, state_digest})
   end
 
   @spec acknowledge_recovery(pid(), String.t(), non_neg_integer(), String.t(), pid()) ::
@@ -171,68 +155,48 @@ defmodule ChalkSync.Episodes.Coordinator do
       )
       when is_binary(recovery_id) and is_integer(revision) and revision >= 0 and
              is_binary(state_digest) do
-    GenServer.call(
-      coordinator,
-      {:acknowledge_recovery, socket, recovery_id, revision, state_digest},
-      1000
-    )
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:acknowledge_recovery, socket, recovery_id, revision, state_digest})
   end
 
   @spec live_target(pid(), Identity.t(), map(), pid()) :: {:ok, map()} | {:error, atom()}
   def live_target(coordinator, %Identity{} = identity, target, socket \\ self()) do
-    GenServer.call(
+    call(
       coordinator,
       {:live_target, socket, identity, target},
       ProviderCall.deadline_ms()
     )
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
   end
 
   @spec directed_request(pid(), Identity.t(), map(), pid()) :: {:ok, map()} | {:error, atom()}
   def directed_request(coordinator, %Identity{} = identity, request, socket \\ self()) do
-    GenServer.call(coordinator, {:directed_request, socket, identity, request}, 3000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:directed_request, socket, identity, request})
   end
 
   @spec acknowledge_request(pid(), Identity.t(), String.t(), pid()) :: :ok | {:error, atom()}
   def acknowledge_request(coordinator, %Identity{} = identity, request_id, socket \\ self()) do
-    GenServer.call(coordinator, {:acknowledge_request, socket, identity, request_id}, 1000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:acknowledge_request, socket, identity, request_id})
   end
 
   @spec set_connection_quality(pid(), Identity.t(), String.t(), pid()) :: :ok | {:error, atom()}
   def set_connection_quality(coordinator, %Identity{} = identity, quality, socket \\ self()) do
-    GenServer.call(coordinator, {:set_connection_quality, socket, identity, quality}, 3000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:set_connection_quality, socket, identity, quality})
   end
 
   @spec set_app_state(pid(), Identity.t(), String.t(), boolean(), pid()) :: :ok | {:error, atom()}
   def set_app_state(coordinator, %Identity{} = identity, app_state, windowed, socket \\ self()) do
-    GenServer.call(coordinator, {:set_app_state, socket, identity, app_state, windowed}, 3000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:set_app_state, socket, identity, app_state, windowed})
   end
 
   @doc false
   @spec expire_live_requests(pid(), integer()) :: :ok | {:error, atom()}
   def expire_live_requests(coordinator, now_ms) when is_integer(now_ms) do
-    GenServer.call(coordinator, {:expire_live_requests, now_ms}, 1000)
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, {:expire_live_requests, now_ms})
   end
 
   @doc false
   @spec reconcile_live(pid()) :: :ok | {:error, atom()}
   def reconcile_live(coordinator) do
-    GenServer.call(coordinator, :reconcile_live, ProviderCall.deadline_ms())
-  catch
-    :exit, _reason -> {:error, :coordinator_unavailable}
+    call(coordinator, :reconcile_live, ProviderCall.deadline_ms())
   end
 
   @spec publication_observed(EpisodeKey.t()) :: :ok
@@ -252,14 +216,36 @@ defmodule ChalkSync.Episodes.Coordinator do
   end
 
   @spec drain_all() :: :ok
-  def drain_all do
-    ChalkSync.Episodes.Supervisor
-    |> DynamicSupervisor.which_children()
-    |> Enum.each(fn {_id, pid, _type, _modules} -> GenServer.cast(pid, :drain) end)
+  def drain_all, do: Enum.each(running(), &drain/1)
 
-    :ok
+  @doc "The Coordinator of every Episode this node serves."
+  @spec running() :: [pid()]
+  def running do
+    for {_id, pid, _type, _modules} <-
+          DynamicSupervisor.which_children(ChalkSync.Episodes.Supervisor),
+        is_pid(pid),
+        do: pid
   catch
-    :exit, _reason -> :ok
+    :exit, _reason -> []
+  end
+
+  @doc "The Episodes this node serves."
+  @spec episodes() :: [EpisodeKey.t()]
+  def episodes do
+    Registry.select(ChalkSync.Episodes.Registry, [{{:_, :_, :"$1"}, [{:is_map, :"$1"}], [:"$1"]}])
+  end
+
+  @doc "Closes the sockets of an Episode, after the given time."
+  @spec drain(pid(), non_neg_integer()) :: :ok
+  def drain(coordinator, after_ms \\ 0) do
+    Process.send_after(coordinator, :drain, after_ms)
+    :ok
+  end
+
+  defp call(coordinator, message, timeout_ms \\ @call_timeout_ms) do
+    GenServer.call(coordinator, message, timeout_ms)
+  catch
+    :exit, _reason -> {:error, :coordinator_unavailable}
   end
 
   defp ensure_started(episode) do
@@ -277,6 +263,6 @@ defmodule ChalkSync.Episodes.Coordinator do
   end
 
   defp via(episode) do
-    {:via, Registry, {ChalkSync.Episodes.Registry, EpisodeKey.authority_key(episode)}}
+    {:via, Registry, {ChalkSync.Episodes.Registry, EpisodeKey.authority_key(episode), episode}}
   end
 end

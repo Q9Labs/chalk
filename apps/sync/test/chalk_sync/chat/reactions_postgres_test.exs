@@ -83,12 +83,12 @@ defmodule ChalkSync.Chat.ReactionsPostgresTest do
     }
 
     assert {:ok, %{"outcome" => "accepted", "state" => state}} =
-             Chat.react(first, input, fanout: fanout)
+             react(first, input, fanout: fanout)
 
     assert GeneratedV1.valid_server_frame?(state)
     assert_receive {:peer_frame, ^state}
     assert state["reactions"] == [%{"emoji" => "👏", "participant_ids" => [first.participant_id]}]
-    assert {:ok, %{"state" => ^state}} = Chat.react(first, input, fanout: fanout)
+    assert {:ok, %{"state" => ^state}} = react(first, input, fanout: fanout)
 
     assert {:ok, %{"messages" => [restored]}} =
              Pagination.read_chat_page(second, %{
@@ -103,10 +103,10 @@ defmodule ChalkSync.Chat.ReactionsPostgresTest do
     assert GeneratedV1.valid_server_frame?(restored)
 
     assert {:ok, %{"state" => %{"reactions" => []} = cleared}} =
-             Chat.react(first, %{input | on: false}, fanout: fanout)
+             react(first, %{input | on: false}, fanout: fanout)
 
-    assert {:ok, %{"state" => ^cleared}} = Chat.react(first, %{input | on: false}, fanout: fanout)
-    assert {:ok, _result} = Chat.react(first, input, fanout: fanout)
+    assert {:ok, %{"state" => ^cleared}} = react(first, %{input | on: false}, fanout: fanout)
+    assert {:ok, _result} = react(first, input, fanout: fanout)
 
     Postgrex.query!(
       connection,
@@ -211,14 +211,14 @@ defmodule ChalkSync.Chat.ReactionsPostgresTest do
     }
 
     assert {:ok, %{"outcome" => "rejected", "error_code" => "overloaded"}} =
-             Chat.react(second, input, fanout: fanout)
+             react(second, input, fanout: fanout)
 
     assert {:ok, %{"outcome" => "accepted", "state" => snapshot}} =
-             Chat.react(first, %{input | on: false}, fanout: fanout)
+             react(first, %{input | on: false}, fanout: fanout)
 
     assert GeneratedV1.valid_server_frame?(snapshot)
     assert Enum.sum(Enum.map(snapshot["reactions"], &length(&1["participant_ids"]))) == 127
-    assert {:ok, %{"outcome" => "accepted"}} = Chat.react(second, input, fanout: fanout)
+    assert {:ok, %{"outcome" => "accepted"}} = react(second, input, fanout: fanout)
   end
 
   test "rejects emoji outside the fixed set and participants without sendChat", %{
@@ -243,7 +243,7 @@ defmodule ChalkSync.Chat.ReactionsPostgresTest do
     }
 
     assert {:ok, %{"outcome" => "rejected", "error_code" => "invalid_payload"}} =
-             Chat.react(first, input, fanout: fanout)
+             react(first, input, fanout: fanout)
 
     Postgrex.query!(
       connection,
@@ -254,11 +254,17 @@ defmodule ChalkSync.Chat.ReactionsPostgresTest do
     observer = second
 
     assert {:ok, %{"outcome" => "rejected", "error_code" => "capability_denied"}} =
-             Chat.react(observer, %{input | emoji: "👍"}, fanout: fanout)
+             react(observer, %{input | emoji: "👍"}, fanout: fanout)
 
     for emoji <- GeneratedV1.metadata()["collaboration"]["reactions"] do
       assert {:ok, %{"outcome" => "accepted"}} =
-               Chat.react(first, %{input | emoji: emoji}, fanout: fanout)
+               react(first, %{input | emoji: emoji}, fanout: fanout)
     end
+  end
+
+  defp react(identity, input, options) do
+    {frame, tell_others} = Chat.react(identity, input, options)
+    tell_others.()
+    {:ok, frame}
   end
 end

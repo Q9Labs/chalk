@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.Socket.State do
 
   alias ChalkSync.Observability
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
+  alias ChalkSync.Transport.Socket.ChatWrites
 
   # The client sends its hello once its Sync token is in hand, which on a reconnect can mean an access refresh over
   # the same slow link; 5 s closed 3G and high-latency clients with 1008 before their hello arrived.
@@ -31,6 +32,7 @@ defmodule ChalkSync.Transport.Socket.State do
       direct: direct,
       terminal: nil,
       hello_timer: timer,
+      hello_until: nil,
       heartbeat_timer: nil,
       entry_timer: nil,
       entry_confirmation: Map.get(opts, :entry_confirmation, false),
@@ -69,6 +71,7 @@ defmodule ChalkSync.Transport.Socket.State do
       collaboration_negotiated: false,
       collaboration_version: nil,
       collaboration_queue: CollaborationQueue.new(),
+      chat_writes: %ChatWrites{},
       connection_attributes: connection_attributes,
       observability: observability
     }

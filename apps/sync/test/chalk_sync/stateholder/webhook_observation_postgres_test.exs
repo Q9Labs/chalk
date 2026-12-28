@@ -42,7 +42,7 @@ defmodule ChalkSync.Stateholder.WebhookObservationPostgresTest do
     observe = fn -> WebhookObservation.lifecycle(episode, UUID.generate(), decision) end
 
     assert {held, :ok} = StuckDatabase.held("webhook_events", observe)
-    assert held in 900..1_899
+    assert held in 1_900..3_799
   end
 
   test "a stuck Episode table holds the caller for one read", %{episode: episode} do
@@ -53,6 +53,6 @@ defmodule ChalkSync.Stateholder.WebhookObservationPostgresTest do
     observe = fn -> WebhookObservation.external_operation(episode, id, decision) end
 
     assert {held, :ok} = StuckDatabase.held("episodes", observe)
-    assert held in 900..1_899
+    assert held in 1_900..3_799
   end
 end

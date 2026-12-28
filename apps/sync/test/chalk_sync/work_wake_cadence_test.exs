@@ -74,6 +74,18 @@ defmodule ChalkSync.WorkWakeCadenceTest do
       send(third, :release)
       refute_receive {:claiming, _worker}, 80
     end
+
+    test "claims nothing more once its Sync stops, not even after a wake" do
+      start_lane(fn _limit -> send_polled() end)
+      assert_receive {:polled, _at}, 1_000
+
+      lanes = [ExternalOperationConsumer.Local]
+      :ok = ExternalOperationConsumer.rest(lanes)
+      :ok = ExternalOperationConsumer.await_rested(lanes, now_ms() + 1_000)
+      flush_polls()
+      send(ExternalOperationConsumer.Local, :wake)
+      refute_receive {:polled, _at}, 300
+    end
   end
 
   describe "the lifecycle consumer" do

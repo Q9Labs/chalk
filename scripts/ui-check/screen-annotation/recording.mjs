@@ -242,8 +242,8 @@ function findTargets(image) {
     { x: 18, y: 58, width: 160, height: 175 },
     { x: 120, y: 300, width: 178, height: 165 },
     { x: 230, y: 140, width: 185, height: 185 },
-    { x: 420, y: 66, width: 178, height: 195 },
-    { x: 535, y: 294, width: 173, height: 146 },
+    { x: 480, y: 66, width: 300, height: 140 },
+    { x: 620, y: 294, width: 160, height: 146 },
   ];
   return regions.map((region, index) => {
     const point = centroid(image, region, targetPixel);
