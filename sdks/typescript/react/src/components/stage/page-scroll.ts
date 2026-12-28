@@ -155,6 +155,8 @@ export class PageScroll {
     const last = part === 1 || (Math.abs(left) <= SAME_PX && Math.abs(top) <= SAME_PX);
     element.scrollLeft = x.scroll + left * (last ? 1 : part);
     element.scrollTop = y.scroll + top * (last ? 1 : part);
+    // A browser that scrolls by whole pixels rounds the last small steps away.
+    if (!last && element.scrollLeft === x.scroll && element.scrollTop === y.scroll) return this.#move(1);
     this.#left = element.scrollLeft;
     this.#top = element.scrollTop;
     return !last;

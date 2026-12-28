@@ -243,6 +243,26 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 	}
 }
 
+func TestScrollingLeavesRoomForPageTurns(t *testing.T) {
+	call := newPresentedCall(t)
+	lesson := shownFile{document: call.file(t, []int32{1, 2}, nil), page: 1, started: time.Now().Add(-time.Minute)}
+	call.show(t, lesson)
+	call.attempt(t)
+	call.commit(t)
+	execCleanupFixture(t, call.tx, `update recording_presented_files set revision=15000 where recording_id=$1`, call.RecordingID.Bytes())
+	lesson.view = &recordingpresentation.PageView{Zoom: 175, Center: &recordingpresentation.PagePoint{X: 1, Y: 2}}
+	call.show(t, lesson)
+	if count := call.saved(t); count != 1 {
+		t.Fatalf("saved %d changes, want scrolling to stop at its share", count)
+	}
+	lesson.page = 2
+	call.show(t, lesson)
+	call.show(t)
+	if count := call.saved(t); count != 3 {
+		t.Fatalf("saved %d changes, want the page turn and the end too", count)
+	}
+}
+
 func TestRecordingDeleteErasesPresentedFiles(t *testing.T) {
 	ctx := t.Context()
 	call := newPresentedCall(t)

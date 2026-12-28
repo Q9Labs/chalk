@@ -7042,7 +7042,11 @@ begin
       and pipeline.state in ('capture_leased', 'capturing_segmented') and pipeline.stop_requested_at is null
       and (shown.document_id, shown.page, shown.started_at_ms, shown.zoom, shown.view_x, shown.view_y)
           is distinct from (saved.document_id, saved.page, saved.started_at_ms, saved.zoom, saved.view_x, saved.view_y)
-      and coalesce(saved.revision, 0) < 20000;
+      -- Scrolling leaves room for page turns, so that a video never stays on the wrong page.
+      and coalesce(saved.revision, 0) < case
+          when (shown.document_id, shown.page, shown.started_at_ms)
+              is distinct from (saved.document_id, saved.page, saved.started_at_ms) then 20000
+          else 15000 end;
 end;
 $$;
 

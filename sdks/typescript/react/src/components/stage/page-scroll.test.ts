@@ -71,6 +71,17 @@ it("follows the presenter without taking its own scrolling for the student's", (
   expect(onMove).not.toHaveBeenCalled();
 });
 
+it("arrives and rests in a browser that scrolls by whole pixels", () => {
+  const follower = { page: 1, view: middleAt(500), follows: true };
+  const { element, scroll } = place(follower);
+  let top = element.scrollTop;
+  Object.defineProperty(element, "scrollTop", { get: () => top, set: (value: number) => (top = Math.round(value)) });
+  scroll.update({ ...follower, view: middleAt(1_200) });
+  vi.advanceTimersByTime(2_000);
+  expect(element.scrollTop).toBe(1_200);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it("stays where the student scrolls until they go back to the presenter", () => {
   const onMove = vi.fn();
   const follower = { page: 1, view: middleAt(500), follows: true, onMove };
