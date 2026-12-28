@@ -2,7 +2,7 @@ defmodule ChalkSync.ScreenAnnotation.AttachmentTest do
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
   alias ChalkSync.Auth.JWTTokenVerifier
-  alias ChalkSync.ScreenAnnotation.{Attachment, Availability, Proof, Repository}
+  alias ChalkSync.ScreenAnnotation.{Attachment, Proof, Repository}
   alias ChalkSync.TestWSClient
   alias ChalkSync.Transport.CompanionSockets
   alias ChalkSync.UUID
@@ -198,7 +198,8 @@ defmodule ChalkSync.ScreenAnnotation.AttachmentTest do
   end
 
   test "the runtime switch drops an attached Helper and refuses a new attachment", ctx do
-    start_supervised!(Availability)
+    start_supervised!(ChalkSync.SyncPostgres.listener())
+    Proof.start_availability()
     on_exit(fn -> Proof.clear_availability(ctx.connection) end)
     Proof.set_availability(ctx.connection, true)
     {socket, _layer} = connect_attachment(ctx)

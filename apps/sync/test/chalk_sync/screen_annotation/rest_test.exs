@@ -3,7 +3,7 @@ defmodule ChalkSync.ScreenAnnotation.RestTest do
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
   alias ChalkSync.Database.Listener
-  alias ChalkSync.ScreenAnnotation.{Availability, Fanout, Presence, Proof, Repository}
+  alias ChalkSync.ScreenAnnotation.{Fanout, Presence, Proof, Repository}
   alias ChalkSync.SyncPostgres
   alias ChalkSync.Transport.Socket.Annotation
   alias ChalkSync.UUID
@@ -187,7 +187,7 @@ defmodule ChalkSync.ScreenAnnotation.RestTest do
   end
 
   test "turning annotation off and on reaches a resting socket on the next tick", ctx do
-    start_supervised!(Availability)
+    Proof.start_availability()
     on_exit(fn -> Proof.clear_availability(ctx.connection) end)
     Proof.set_availability(ctx.connection, true)
     assert {:ok, state} = Annotation.tick(socket(ctx.participant))
