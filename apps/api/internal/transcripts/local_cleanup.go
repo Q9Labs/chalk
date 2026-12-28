@@ -185,8 +185,8 @@ func (s *LocalCleanupScheduler) forgetDeletedPieces(ctx context.Context) {
 		return
 	}
 	if err != nil {
-		s.logger.ErrorContext(ctx, "forgetting deleted recording pieces failed", "event", "recording_pieces.forget", "recordings", forgotten.Recordings, "pieces", forgotten.Pieces, "error", err.Error())
+		s.logger.ErrorContext(ctx, "forgetting deleted recording pieces failed", "event", "recording_sources.forget_pieces", "recordings", forgotten.Recordings, "pieces", forgotten.Pieces, "error", err.Error())
 	} else if forgotten.Recordings > 0 {
-		s.logger.InfoContext(ctx, "forgot deleted recording pieces", "event", "recording_pieces.forget", "recordings", forgotten.Recordings, "pieces", forgotten.Pieces)
+		s.logger.InfoContext(ctx, "forgot deleted recording pieces", "event", "recording_sources.forget_pieces", "recordings", forgotten.Recordings, "pieces", forgotten.Pieces)
 	}
 }
