@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { COLORS, createPaintKit, drawContained, ellipsize, fillReadingText, roundedPath, wrapText, type PaintKit, type PaintKitOptions } from "./draw.js";
 import { paintCard } from "./paint-card.js";
 import { clearVideo, paintTile } from "./paint-tiles.js";

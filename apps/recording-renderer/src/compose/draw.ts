@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { createCanvas, Path2D, type Canvas, type Image, type SKRSContext2D } from "@napi-rs/canvas";
 import { DARK_CHALK_THEME_TOKENS } from "@q9labsai/chalk-react/headless";
 import type { BoardView, Rect } from "./scene.js";

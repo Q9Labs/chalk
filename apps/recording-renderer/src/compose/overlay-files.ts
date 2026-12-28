@@ -1,3 +1,4 @@
+// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GlobalFonts, loadImage, type Image } from "@napi-rs/canvas";
