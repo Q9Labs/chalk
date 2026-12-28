@@ -34,7 +34,7 @@ defmodule ChalkSync.Stateholder.Postgres.Lifecycle do
         |> Postgrex.query(
           SQL.record_lifecycle_failure(),
           Scope.lifecycle_intent(episode, lifecycle_intent_id) ++ [Atom.to_string(reason)],
-          timeout: 1_000
+          timeout: 2_000
         )
         |> case do
           {:ok, _result} -> :ok
@@ -209,7 +209,7 @@ defmodule ChalkSync.Stateholder.Postgres.Lifecycle do
     connection = Database.alternate_connection(episode)
     params = Scope.participant(identity) ++ [identity.participant_generation, generation]
 
-    case Postgrex.query(connection, SQL.read_entry_confirmation(), params, timeout: 1_000) do
+    case Postgrex.query(connection, SQL.read_entry_confirmation(), params, timeout: 2_000) do
       {:ok, %{rows: [[true]]}} -> resolve_uncertain(episode, lifecycle_intent_id, nil)
       _ -> {:retryable, :decision_unavailable}
     end
@@ -221,7 +221,7 @@ defmodule ChalkSync.Stateholder.Postgres.Lifecycle do
     connection = Database.alternate_connection(episode)
     params = Scope.lifecycle_intent(episode, lifecycle_intent_id)
 
-    case Postgrex.query(connection, SQL.read_lifecycle_intent_outcome(), params, timeout: 1_000) do
+    case Postgrex.query(connection, SQL.read_lifecycle_intent_outcome(), params, timeout: 2_000) do
       {:ok, %{rows: [["applied", nil, event_id, revision]]}} ->
         event_params = [
           Scope.uuid(episode.tenant_id),
@@ -229,7 +229,7 @@ defmodule ChalkSync.Stateholder.Postgres.Lifecycle do
           Scope.uuid(lifecycle_intent_id)
         ]
 
-        case Postgrex.query(connection, SQL.read_lifecycle_event(), event_params, timeout: 1_000) do
+        case Postgrex.query(connection, SQL.read_lifecycle_event(), event_params, timeout: 2_000) do
           {:ok, %{rows: [row]}} ->
             {:ok,
              %LifecycleDecision{

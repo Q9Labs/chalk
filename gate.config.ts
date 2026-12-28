@@ -9,7 +9,7 @@ const taskIds = gateTaskIds();
 // Raw color, spacing, radius, font-size and shadow values may only shrink. theme/tokens.ts defines the tokens.
 const designTokenOptions = {
   baselinePath: "scripts/gates/design-tokens-baseline.json",
-  roots: ["apps/web/src", "packages/ui/src", "sdks/typescript/react/src", "sdks/typescript/react-native/src", "apps/mobile"],
+  roots: ["apps/recording-renderer/src", "apps/web/src", "packages/ui/src", "sdks/typescript/react/src", "sdks/typescript/react-native/src", "apps/mobile"],
   ignore: ["**/theme/tokens.ts"],
 };
 const sharedTargetRoots = ["apps/api", "apps/sync", "apps/recording-renderer", "apps/transcription-dispatcher", "contract", "docs", "infrastructure", "packages", "scratchpad", "scripts", "sdks/typescript", "tools", "AGENTS.md", "CHANGELOG.md", "GLOSSARY.md", "README.md", "design.md", "theory.md"];

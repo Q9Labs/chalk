@@ -5,18 +5,14 @@ defmodule ChalkSync.DatabaseListenerTest do
   """
   use ExUnit.Case, async: false
 
-  alias ChalkSync.AgentCards.Fanout.PostgresNotifications, as: AgentCards
   alias ChalkSync.Database
-  alias ChalkSync.Database.WorkWake
-  alias ChalkSync.DocumentAnnotation
-  alias ChalkSync.Fanout.PostgresNotifications, as: Heads
-  alias ChalkSync.Presenting.Fanout, as: Presenting
+  alias ChalkSync.Database.Channels
+  alias ChalkSync.Database.Listener
   alias ChalkSync.ScreenAnnotation.Fanout, as: Annotation
   alias ChalkSync.ScreenAnnotation.Presence
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.SyncPostgres
   alias ChalkSync.UUID
-  alias ChalkSync.WhiteboardV1.Fanout, as: Whiteboard
 
   @moduletag timeout: 90_000
   @idle_interval_ms 5_000
@@ -26,41 +22,28 @@ defmodule ChalkSync.DatabaseListenerTest do
     {:ok, connection: connection, proxy: start_proxy()}
   end
 
-  test "every listener that reconnects and then hears nothing is pinged", ctx do
-    source = [url: SyncPostgres.database_url!(), source_id: UUID.generate()]
-
-    listeners = [
-      {Annotation, source},
-      {Annotation, source ++ DocumentAnnotation.fanout_options()},
-      {AgentCards, source},
-      {Presenting, source},
-      {WorkWake, source},
-      worker(Heads, source),
-      worker(Whiteboard, source)
-    ]
-
-    Enum.each(listeners, &start_supervised!/1)
-    first = await_listeners(ctx.connection, length(listeners))
+  test "one connection hears everything, and is pinged when it reconnects and then hears nothing",
+       ctx do
+    start_supervised!(SyncPostgres.listener())
+    first = await_listener(ctx.connection)
+    [{_pid, {_changed_at, query}}] = Map.to_list(first)
+    assert for(channel <- Channels.all(), not (query =~ channel), do: channel) == []
     terminate(ctx.connection, first)
-    second = await_listeners(ctx.connection, length(listeners), first)
+    second = await_listener(ctx.connection, first)
 
     Process.sleep(2 * @idle_interval_ms)
     now = listeners(ctx.connection)
     assert Map.keys(now) == Map.keys(second)
-
-    unpinged =
-      for {pid, {changed_at, query}} <- second, match?({^changed_at, _}, now[pid]), do: query
-
-    assert unpinged == []
+    [{pid, {changed_at, _query}}] = Map.to_list(second)
+    refute match?({^changed_at, _}, now[pid])
   end
 
   test "a listener whose path goes silent is replaced and wakes its sockets", ctx do
-    source = [url: ctx.proxy.url, source_id: UUID.generate()]
-    start_supervised!({Annotation, source})
-    start_supervised!(worker(Whiteboard, source))
-    first = await_listeners(ctx.connection, 2)
+    start_supervised!(SyncPostgres.listener(ctx.proxy.url))
+    start_supervised!({Annotation, source_id: UUID.generate(), publisher: ctx.connection})
+    first = await_listener(ctx.connection)
     terminate(ctx.connection, first)
-    second = await_listeners(ctx.connection, 2, first)
+    second = await_listener(ctx.connection, first)
 
     episode = %EpisodeKey{
       tenant_id: UUID.generate(),
@@ -79,7 +62,7 @@ defmodule ChalkSync.DatabaseListenerTest do
     Presence.begin_refresh(identity)
     assert_receive :annotation_changed, 5_000
     assert (System.monotonic_time(:millisecond) - silenced_at) in 15_000..25_000
-    await_listeners(ctx.connection, 2, Map.merge(first, second))
+    await_listener(ctx.connection, Map.merge(first, second))
 
     Presence.begin_refresh(identity)
     payload = "#{episode.tenant_id}:#{episode.space_id}:#{episode.episode_id}:control"
@@ -88,19 +71,37 @@ defmodule ChalkSync.DatabaseListenerTest do
   end
 
   # A ping that falls due while the connection is down must not reach the missing connection.
-  test "listeners outlive an outage longer than the idle interval", ctx do
-    source = [url: ctx.proxy.url, source_id: UUID.generate()]
-    owners = [start_supervised!({Annotation, source}), start_supervised!(worker(Heads, source))]
-    first = await_listeners(ctx.connection, 2)
-    references = Enum.map(owners, &Process.monitor/1)
+  test "the listener outlives an outage longer than the idle interval", ctx do
+    owner = start_supervised!(SyncPostgres.listener(ctx.proxy.url))
+    first = await_listener(ctx.connection)
+    reference = Process.monitor(owner)
 
     refuse(ctx.proxy, true)
     terminate(ctx.connection, first)
     Process.sleep(@idle_interval_ms + 1_000)
     refuse(ctx.proxy, false)
 
-    await_listeners(ctx.connection, 2, first)
-    for reference <- references, do: refute_received({:DOWN, ^reference, _, _, _})
+    await_listener(ctx.connection, first)
+    refute_received({:DOWN, ^reference, _, _, _})
+  end
+
+  test "a subscriber hears each state, also when it comes late or the listener crashes", ctx do
+    [channel | _] = Channels.all()
+    :ok = Listener.subscribe([channel])
+    listener = start_supervised!(SyncPostgres.listener())
+    assert_receive {Listener, :offline}
+    assert_receive {Listener, :ready}, 5_000
+
+    late =
+      Task.async(fn -> Listener.subscribe([]) && receive(do: ({Listener, status} -> status)) end)
+
+    assert Task.await(late) == :ready
+
+    Process.exit(listener, :kill)
+    assert_receive {Listener, :offline}, 5_000
+    assert_receive {Listener, :ready}, 5_000
+    notify(ctx.connection, channel, "after the crash")
+    assert_receive {Listener, ^channel, "after the crash"}, 1_000
   end
 
   # A ping reads from the same connection that notifications arrive on.
@@ -128,8 +129,6 @@ defmodule ChalkSync.DatabaseListenerTest do
     assert sent -- heard == []
   end
 
-  defp worker(module, options), do: %{id: module, start: {module, :start_link, [options]}}
-
   defp notify(connection, channel, payload),
     do: Postgrex.query!(connection, "select pg_notify($1, $2)", [channel, payload])
 
@@ -138,11 +137,11 @@ defmodule ChalkSync.DatabaseListenerTest do
         do: Postgrex.query!(connection, "select pg_terminate_backend($1)", [pid])
   end
 
-  defp await_listeners(connection, count, gone \\ %{}) do
+  defp await_listener(connection, gone \\ %{}) do
     Enum.find_value(1..200, fn _ ->
       found = Map.drop(listeners(connection), Map.keys(gone))
-      if map_size(found) == count, do: found, else: Process.sleep(50) && nil
-    end) || flunk("expected #{count} listeners, found #{inspect(listeners(connection))}")
+      if map_size(found) == 1, do: found, else: Process.sleep(50) && nil
+    end) || flunk("expected one listener, found #{inspect(listeners(connection))}")
   end
 
   defp listeners(connection) do

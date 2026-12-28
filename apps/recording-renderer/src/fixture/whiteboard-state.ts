@@ -8,6 +8,7 @@ export function whiteboardState(revision: 1 | 2): Buffer {
     type: "text",
   });
   const elements = [
+    // token-ratchet-ignore: fixture ink is a wire-format color, not a UI theme color.
     { id: "box-1", index: "a0", type: "rectangle", payload: { ...base, x: 40, y: 80, width: 320, height: 180, backgroundColor: "#a5d8ff", fillStyle: "hachure", roundness: { type: 3 }, seed: 1 } },
     text("title", "a1", 40, 10, "Q3 onboarding flow", 36),
     text("box-1-label", "a2", 70, 150, "Sign up", 28),
@@ -34,10 +35,12 @@ export function whiteboardState(revision: 1 | 2): Buffer {
         elbowed: false,
       },
     },
+    // token-ratchet-ignore: fixture ink is a wire-format color, not a UI theme color.
     { id: "box-2", index: "a4", type: "ellipse", payload: { ...base, x: 560, y: 80, width: 260, height: 180, backgroundColor: "#ffc9c9", seed: 4 } },
     text("box-2-label", "a5", 610, 150, "First call", 28),
     ...(revision === 2
-      ? [{ id: "note", index: "a6", type: "diamond", payload: { ...base, x: 300, y: 330, width: 260, height: 160, backgroundColor: "#b2f2bb", fillStyle: "cross-hatch", seed: 5 } }, text("note-label", "a7", 345, 395, "Invite team?", 24), text("emoji", "a8", 600, 400, "Ship it 🚀", 28)]
+      ? // token-ratchet-ignore: fixture ink is a wire-format color, not a UI theme color.
+        [{ id: "note", index: "a6", type: "diamond", payload: { ...base, x: 300, y: 330, width: 260, height: 160, backgroundColor: "#b2f2bb", fillStyle: "cross-hatch", seed: 5 } }, text("note-label", "a7", 345, 395, "Invite team?", 24), text("emoji", "a8", 600, 400, "Ship it 🚀", 28)]
       : []),
   ].map((element) => ({ id: element.id, type: element.type, version: revision, version_nonce: revision, index: element.index, is_deleted: false, payload: element.payload }));
   return Buffer.from(JSON.stringify({ schemaVersion: "recording_whiteboard_state.v1", sceneId: "scene-1", revision, appState: {}, elements }));

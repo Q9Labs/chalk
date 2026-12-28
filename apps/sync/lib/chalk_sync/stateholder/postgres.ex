@@ -18,6 +18,7 @@ defmodule ChalkSync.Stateholder.Postgres do
   alias ChalkSync.Stateholder.LifecycleDecision
   alias ChalkSync.Stateholder.Postgres.CommandDecision
   alias ChalkSync.Stateholder.Postgres.FaultHooks
+  alias ChalkSync.Stateholder.Postgres.HeadCheck
   alias ChalkSync.Stateholder.Postgres.JoinSeats
   alias ChalkSync.Stateholder.Postgres.Lifecycle
   alias ChalkSync.Stateholder.Postgres.Media
@@ -70,12 +71,19 @@ defmodule ChalkSync.Stateholder.Postgres do
 
   @impl ChalkSync.Stateholder
   def admit_entry(%Identity{} = identity, requested) do
-    case Transaction.run(identity.episode, &JoinSeats.Admit.admit_entry(&1, identity, requested)) do
-      {:ok, admitted} -> {:ok, admitted}
-      {:error, {:error, reason}} -> {:error, reason}
-      {:error, {:retryable, reason}} -> {:retryable, reason}
-      {:error, _reason} -> {:retryable, :dependency_unavailable}
-    end
+    admit = &JoinSeats.Admit.admit_entry(&1, identity, requested)
+
+    Database.guard(
+      fn ->
+        case Transaction.run(identity.episode, admit) do
+          {:ok, admitted} -> {:ok, admitted}
+          {:error, {:error, reason}} -> {:error, reason}
+          {:error, {:retryable, reason}} -> {:retryable, reason}
+          {:error, _reason} -> {:retryable, :dependency_unavailable}
+        end
+      end,
+      {:retryable, :dependency_unavailable}
+    )
   end
 
   @impl ChalkSync.Stateholder
@@ -190,7 +198,17 @@ defmodule ChalkSync.Stateholder.Postgres do
     )
   end
 
+  # A Coordinator asks this every few seconds and after every reconnect, and the answer is nearly always that nothing
+  # changed. One question settles that, without loading and checking the whole folded state.
   @impl ChalkSync.Stateholder
+  def recover_episode(%EpisodeKey{} = episode, %{state_schema_version: _version} = cursor) do
+    case HeadCheck.unchanged(episode, cursor) do
+      {:ok, %Recovery{} = recovery} -> {:ok, recovery}
+      :changed -> recover(episode, cursor)
+      {:retryable, reason} -> {:retryable, reason}
+    end
+  end
+
   def recover_episode(%EpisodeKey{} = episode, cursor), do: recover(episode, cursor)
 
   @impl ChalkSync.Stateholder

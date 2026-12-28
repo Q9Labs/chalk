@@ -4,7 +4,7 @@ Use this guide for web, SDK, Go API, Sync, and Android work. Windows uses PowerS
 
 ## Install the tools
 
-Every OS needs Git, Node.js, pnpm, and a running Docker-compatible engine. Use Node.js 24.21.0 from `.tool-versions` and pnpm 12.8.1 from `package.json`. API and Sync toolchains live in the dev images. You do not need host Go, Erlang, Elixir, or OpenSSL to run the stack.
+Every OS needs Git, Node.js, pnpm, and a running Docker-compatible engine. Use Node.js 24.21.0 from `.tool-versions` and pnpm 12.10.0 from `package.json`. API and Sync toolchains live in the dev images. You do not need host Go, Erlang, Elixir, or OpenSSL to run the stack.
 
 ### macOS
 
@@ -14,7 +14,7 @@ Install [Homebrew](https://brew.sh), then run:
 brew install git node@24
 brew install --cask orbstack
 brew link --force node@24
-npm install --global pnpm@12.8.1
+npm install --global pnpm@12.10.0
 open -a OrbStack
 ```
 
@@ -39,7 +39,7 @@ sudo usermod -aG docker "$USER"
 Sign out and back in after changing the group. Use the [Node.js downloads](https://nodejs.org/en/download) for Node.js 24.21.0 and your CPU architecture. Then install pnpm:
 
 ```sh
-npm install --global pnpm@12.8.1
+npm install --global pnpm@12.10.0
 ```
 
 ### Windows
@@ -55,7 +55,7 @@ winget install --exact --id Docker.DockerDesktop
 Start Docker Desktop and select Linux containers. Docker Desktop may use its WSL 2 backend internally. You do not need a WSL distribution or a WSL shell. Reopen PowerShell after installing the tools, then run:
 
 ```powershell
-npm install --global pnpm@12.8.1
+npm install --global pnpm@12.10.0
 ```
 
 If PowerShell blocks an npm script shim, use `npm.cmd` or `pnpm.cmd`. Chalk resolves Windows command shims when it starts child tools.

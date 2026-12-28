@@ -342,6 +342,15 @@ with claimant as (
         or (recording_jobs.kind = 'transcription' and recording_pipelines.capture_completed_at is not null
             and recording_pipelines.state <> 'deleted')
         or (recording_jobs.kind = 'render' and recording_pipelines.state in ('render_queued', 'retryable_failure')))
+      -- These jobs read the media with the key and the presentation of the pipeline's epoch. One that lacks either can
+      -- never run, and picked here it would stand in front of every other recording's job on each claim.
+      and (recording_jobs.kind not in ('render', 'transcription') or (recording_pipelines.capture_ready_at is not null
+          and exists (select 1 from recording_presentations presentation
+              where presentation.recording_id = recording_jobs.recording_id and presentation.tenant_id = recording_jobs.tenant_id
+                and presentation.capture_epoch = recording_pipelines.capture_epoch)
+          and exists (select 1 from recording_data_keys data_key
+              where data_key.recording_id = recording_jobs.recording_id and data_key.tenant_id = recording_jobs.tenant_id
+                and data_key.capture_epoch = recording_pipelines.capture_epoch)))
     -- Captures go to the class that has waited longest. Every capture is available from the epoch, so available_at says
     -- nothing about its turn, and a class whose recorder died keeps its place ahead of younger ones.
     order by recording_jobs.priority desc,
@@ -417,13 +426,27 @@ left join recording_presentations
 left join recording_data_keys
   on recording_data_keys.tenant_id = leased.tenant_id
  and recording_data_keys.recording_id = leased.recording_id
- and recording_data_keys.capture_epoch = pipeline.capture_epoch
-where leased.kind not in ('render', 'transcription')
-   or (
-	   recording_presentations.presentation_handle is not null
-	   and recording_data_keys.key_handle is not null
-	   and recording_pipelines.capture_ready_at is not null
-	);
+ and recording_data_keys.capture_epoch = pipeline.capture_epoch;
+
+-- name: ListRecordingJobsWithoutSource :many
+-- The jobs that ClaimRecordingJob passes over because their capture has no key or no presentation.
+select jobs.id, jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.kind, jobs.created_at,
+    pipelines.capture_epoch, source.has_presentation, source.has_key
+from recording_jobs jobs
+join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
+cross join lateral (
+    select exists (select 1 from recording_presentations presentation
+            where presentation.recording_id = jobs.recording_id and presentation.tenant_id = jobs.tenant_id
+              and presentation.capture_epoch = pipelines.capture_epoch) as has_presentation,
+        exists (select 1 from recording_data_keys data_key
+            where data_key.recording_id = jobs.recording_id and data_key.tenant_id = jobs.tenant_id
+              and data_key.capture_epoch = pipelines.capture_epoch) as has_key
+) source
+where jobs.kind in ('render', 'transcription') and jobs.state = 'pending'
+  and pipelines.capture_completed_at is not null and pipelines.state <> 'deleted'
+  and (pipelines.capture_ready_at is null or not source.has_presentation or not source.has_key)
+order by jobs.created_at, jobs.id
+limit 100;
 
 -- name: GetRecordingJobAttemptAuthorityByClaimRequest :one
 select authority.job_id, authority.attempt_count, authority.fencing_generation,
@@ -856,6 +879,8 @@ with completion_eligibility as materialized (
     update recording_pipelines
     set state = case when tenants.recording_render_mode = 'automatic' then 'render_queued' else 'capture_complete' end,
         capture_completed_at = now(), updated_at = now(),
+        -- An attempt that ended before it stored anything has no key. The media is under the newest epoch that has one.
+        capture_epoch = coalesce(recording_capture_finish_epoch(recording_pipelines.recording_id), capture_epoch),
         capture_media_bundle_count = sqlc.arg(media_bundle_count), capture_gap_bundle_count = sqlc.arg(gap_bundle_count),
         capture_track_count = sqlc.narg(track_count), capture_packet_count = sqlc.narg(packet_count),
         capture_completeness = case when eligibility.completion_available and not eligibility.stop_confirmed then 'partial' else 'complete' end

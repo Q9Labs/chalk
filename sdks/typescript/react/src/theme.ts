@@ -17,7 +17,7 @@ export const LIGHT_CHALK_THEME_TOKENS = {
   dangerHover: "#c4373c",
   dangerPressed: "#b3363a",
   dangerText: "#bf272c",
-  positive: "#2b8a3e",
+  positive: "#268039",
   warning: "#8a6400",
   accent: "#1b70a0",
   wash: "rgba(0,0,0,.04)",

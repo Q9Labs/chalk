@@ -4,6 +4,7 @@ import { callAnnotation } from "../../lib/screen-annotation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PublicSpaceAdmission } from "../../lib/chalk-access";
 import { accountWouldAllowLonger, signUpOffer } from "../../lib/call-policy";
+import { CallTimeTitle } from "../../lib/call-time-title";
 import { createLocalSpaceClient } from "../../lib/local-space-client";
 import { markCallActive, onPageFailure } from "../../lib/chunkReload";
 import { CallErrorBoundary } from "./CallErrorBoundary";
@@ -133,6 +134,7 @@ export function LocalSpace({
         }}
       >
         {homeError ? <p role="alert">{homeError}</p> : null}
+        <CallTimeTitle deadline={connection.episode?.deadline} />
         <Chalk
           screenAnnotation={annotation}
           timeLimit={{
