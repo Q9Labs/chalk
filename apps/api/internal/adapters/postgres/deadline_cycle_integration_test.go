@@ -16,10 +16,10 @@ import (
 
 // savepointTransactor keeps the scheduler's transactions inside one outer
 // transaction that the test rolls back, so nothing is committed.
-type savepointTransactor struct{ outer pgx.Tx }
+type savepointTransactor struct{ pgx.Tx }
 
 func (t savepointTransactor) BeginTx(ctx context.Context, _ pgx.TxOptions) (pgx.Tx, error) {
-	return t.outer.Begin(ctx)
+	return t.Begin(ctx)
 }
 
 type schedulerEpisode struct {
@@ -154,7 +154,7 @@ func (f schedulerFixture) run() episodes.DeadlineCycle {
 
 func (f schedulerFixture) runWithBatch(batch int32) episodes.DeadlineCycle {
 	f.t.Helper()
-	repository := NewEpisodeLifecycleRepository(savepointTransactor{outer: f.tx})
+	repository := NewEpisodeLifecycleRepository(savepointTransactor{f.tx})
 	cycle, err := repository.EnqueueDueEpisodeDeadlines(f.ctx, batch)
 	if err != nil {
 		f.t.Fatalf("deadline scheduler cycle: %v", err)

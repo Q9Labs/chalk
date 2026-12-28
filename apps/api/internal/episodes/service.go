@@ -111,6 +111,8 @@ type Repository interface {
 }
 
 type DeadlineSchedulerRepository interface {
+	// AnyActiveEpisode is false when EnqueueDueEpisodeDeadlines would find nothing. It is one small read.
+	AnyActiveEpisode(context.Context) (bool, error)
 	EnqueueDueEpisodeDeadlines(context.Context, int32) (DeadlineCycle, error)
 }
 

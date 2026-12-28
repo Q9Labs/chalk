@@ -94,3 +94,14 @@ func (q *Queries) LockTelemetryOutbox(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockTelemetryOutbox)
 	return err
 }
+
+const telemetryOutboxIsReady = `-- name: TelemetryOutboxIsReady :one
+select exists (select 1 from telemetry_outbox where available_at <= now())
+`
+
+func (q *Queries) TelemetryOutboxIsReady(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, telemetryOutboxIsReady)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

@@ -484,6 +484,9 @@ where
     and id = sqlc.arg(episode_id)
 for update;
 
+-- name: AnyActiveEpisode :one
+select exists (select 1 from episodes where status = 'active');
+
 -- name: ClaimDueEpisodeDeadlines :many
 select
     episodes.tenant_id,

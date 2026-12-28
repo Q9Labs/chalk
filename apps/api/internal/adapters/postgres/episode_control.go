@@ -239,19 +239,6 @@ func (r EpisodeLifecycleRepository) EnqueueDueEpisodeDeadlines(ctx context.Conte
 	return cycle.result, err
 }
 
-// The shared row lock serializes deadline claims with Sync startup. sqlc does
-// not model pg_locks; the dedicated Sync session holds advisory (1128811595, 1).
-func lockPresenceRecoveryFloor(ctx context.Context, tx pgx.Tx) (pgtype.Timestamptz, error) {
-	return lockPresenceRuntimeFloor(ctx, tx, 1)
-}
-
-func lockPresenceRuntimeFloor(ctx context.Context, tx pgx.Tx, witness int) (pgtype.Timestamptz, error) {
-	var floor pgtype.Timestamptz
-	err := tx.QueryRow(ctx, `select (case when `+presenceWitnessHeld+` then recover_after end)::timestamptz as recover_after
-from sync_presence_runtime where singleton for share;`, witness).Scan(&floor)
-	return floor, err
-}
-
 func lockTenantExternalOperation(ctx context.Context, queries *sqlc.Queries, tenantID, spaceID, episodeID utilities.ID, operationName string, request episodes.Request) (sqlc.SyncExternalOperation, error) {
 	operation, err := queries.LockTenantExternalOperationForRequest(ctx, sqlc.LockTenantExternalOperationForRequestParams{
 		TenantID: uuid(tenantID), SpaceID: uuid(spaceID), EpisodeID: uuid(episodeID), OperationName: operationName, RequestKey: request.Key,

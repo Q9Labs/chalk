@@ -22,6 +22,7 @@ import (
 )
 
 type episodeLifecycleTransactor interface {
+	sqlc.DBTX
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
 
@@ -50,17 +51,14 @@ func (r EpisodeLifecycleRepository) transaction(ctx context.Context, work func(*
 	}
 	defer tx.Rollback(ctx)
 
-	if _, err := tx.Exec(ctx, `select
+	// One round trip: set_config returns the value that now applies to this transaction.
+	var synchronousCommit string
+	if err := tx.QueryRow(ctx, `select
 		set_config('synchronous_commit', 'on', true),
 		set_config('lock_timeout', '750ms', true),
 		set_config('statement_timeout', '2s', true),
-		set_config('transaction_timeout', '3s', true)`); err != nil {
+		set_config('transaction_timeout', '3s', true)`).Scan(&synchronousCommit, nil, nil, nil); err != nil {
 		return fmt.Errorf("set lifecycle transaction bounds: %w", err)
-	}
-
-	var synchronousCommit string
-	if err := tx.QueryRow(ctx, "show synchronous_commit").Scan(&synchronousCommit); err != nil {
-		return fmt.Errorf("verify lifecycle synchronous commit: %w", err)
 	}
 	if synchronousCommit != "on" {
 		return episodes.ErrSynchronousCommit
