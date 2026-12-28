@@ -16,6 +16,8 @@ const (
 	localCleanupMaxClaims     = 50
 	localCleanupRetryDelay    = 5 * time.Minute
 	LocalCleanupInterval      = time.Hour
+	// About 80 pieces each, so one hourly pass stays a few seconds of small transactions.
+	localCleanupMaxForgottenRecordings = 50
 )
 
 // LocalCleanupService is the durable cleanup boundary used when Recording is
@@ -28,6 +30,7 @@ type LocalCleanupService interface {
 	CompleteCleanup(context.Context, CleanupLeaseInput) (CleanupJob, error)
 	RetryCleanup(context.Context, CleanupRetryInput) (CleanupJob, error)
 	RecoverExpiredCleanup(context.Context, time.Time, time.Time) ([]CleanupJob, error)
+	ForgetDeletedPieces(context.Context, int32) (ForgottenPieces, error)
 }
 
 type LocalCleanupObjectStore interface {
@@ -166,10 +169,24 @@ func (s *LocalCleanupScheduler) Run(ctx context.Context) error {
 		} else if result.Claimed > 0 {
 			s.logger.InfoContext(ctx, "recording source cleanup cycle completed", "event", "recording_sources.cleanup", "claimed", result.Claimed, "completed", result.Completed, "failed", result.Failed)
 		}
+		s.forgetDeletedPieces(ctx)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
 		}
+	}
+}
+
+// forgetDeletedPieces keeps the piece tables from growing forever: files go after their retention, their records a week later.
+func (s *LocalCleanupScheduler) forgetDeletedPieces(ctx context.Context) {
+	forgotten, err := s.worker.service.ForgetDeletedPieces(ctx, localCleanupMaxForgottenRecordings)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		s.logger.ErrorContext(ctx, "forgetting deleted recording pieces failed", "event", "recording_sources.forget_pieces", "recordings", forgotten.Recordings, "pieces", forgotten.Pieces, "error", err.Error())
+	} else if forgotten.Recordings > 0 {
+		s.logger.InfoContext(ctx, "forgot deleted recording pieces", "event", "recording_sources.forget_pieces", "recordings", forgotten.Recordings, "pieces", forgotten.Pieces)
 	}
 }

@@ -72,6 +72,13 @@ type CleanupRepository interface {
 	CompleteCleanup(context.Context, CleanupLeaseInput) (CleanupJob, error)
 	RetryCleanup(context.Context, CleanupRetryInput) (CleanupJob, error)
 	RecoverExpiredCleanup(context.Context, time.Time, time.Time) ([]CleanupJob, error)
+	ForgetDeletedPieces(context.Context, int32) (ForgottenPieces, error)
+}
+
+// ForgottenPieces counts the recording pieces whose records were removed after their files.
+type ForgottenPieces struct {
+	Recordings int
+	Pieces     int64
 }
 
 func (s Service) EnqueueCleanup(ctx context.Context, input CleanupEnqueueInput) (CleanupJob, error) {
@@ -142,4 +149,11 @@ func (s Service) RecoverExpiredCleanup(ctx context.Context, now, dueAt time.Time
 		return nil, ErrArtifactRepository
 	}
 	return s.cleanup.RecoverExpiredCleanup(ctx, now, dueAt)
+}
+
+func (s Service) ForgetDeletedPieces(ctx context.Context, maxRecordings int32) (ForgottenPieces, error) {
+	if s.cleanup == nil {
+		return ForgottenPieces{}, ErrArtifactRepository
+	}
+	return s.cleanup.ForgetDeletedPieces(ctx, maxRecordings)
 }
