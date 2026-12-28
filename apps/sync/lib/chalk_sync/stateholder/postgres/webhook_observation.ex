@@ -151,15 +151,14 @@ defmodule ChalkSync.Stateholder.Postgres.WebhookObservation do
   defp observe_webhook_production(episode, transition_key, transition) do
     Database.guard(
       fn ->
-        departure_prefix =
+        ended_episode =
           if String.ends_with?(transition_key, ":episode.ended"),
-            do: "episode_end:#{episode.episode_id}:participant:",
-            else: ""
+            do: Scope.uuid(episode.episode_id)
 
         case Postgrex.query(
                Database.alternate_connection(episode),
                WebhookSQL.production_summary(),
-               [Scope.uuid(episode.tenant_id), transition_key, departure_prefix],
+               [Scope.uuid(episode.tenant_id), transition_key, ended_episode],
                @one_try
              ) do
           {:ok, %{rows: rows}} ->
