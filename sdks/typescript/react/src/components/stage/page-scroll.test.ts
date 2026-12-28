@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { PresentingView } from "@q9labsai/chalk-client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { middleOf, PageScroll, scrollFor, type PageScrollInput } from "./page-scroll";
 
@@ -57,7 +58,8 @@ function place(input: PageScrollInput) {
 }
 
 it("follows the presenter without taking its own scrolling for the student's", () => {
-  const onMove = vi.fn();
+  let moves = 0;
+  const onMove = () => void (moves += 1);
   const follower = { page: 1, view: middleAt(500), follows: true, onMove };
   const { element, scroll } = place(follower);
   expect(element.scrollTop).toBeCloseTo(500, 0);
@@ -68,7 +70,7 @@ it("follows the presenter without taking its own scrolling for the student's", (
     element.dispatchEvent(new Event("scroll"));
   }
   expect(element.scrollTop).toBeCloseTo(1_200, 0);
-  expect(onMove).not.toHaveBeenCalled();
+  expect(moves).toBe(0);
 });
 
 it("arrives and rests in a browser that scrolls by whole pixels", () => {
@@ -83,11 +85,12 @@ it("arrives and rests in a browser that scrolls by whole pixels", () => {
 });
 
 it("stays where the student scrolls until they go back to the presenter", () => {
-  const onMove = vi.fn();
+  let moves = 0;
+  const onMove = () => void (moves += 1);
   const follower = { page: 1, view: middleAt(500), follows: true, onMove };
   const { element, scroll } = place(follower);
   scrollTo(element, 900);
-  expect(onMove).toHaveBeenCalledOnce();
+  expect(moves).toBe(1);
 
   scroll.update({ ...follower, follows: false });
   scroll.update({ ...follower, follows: false, view: middleAt(1_500) });
@@ -100,30 +103,32 @@ it("stays where the student scrolls until they go back to the presenter", () => 
 });
 
 it("tells where the presenter looks, at most once in 400 ms, and only what Sync does not know", () => {
-  const report = vi.fn();
+  const told: PresentingView[] = [];
+  const report = (view: PresentingView) => void told.push(view);
   const presenter = { page: 1, view: null, follows: false, report };
   const { element, scroll } = place(presenter);
   vi.advanceTimersByTime(1_000);
-  expect(report).not.toHaveBeenCalled();
+  expect(told).toEqual([]);
 
   for (const top of [100, 300, 700]) scrollTo(element, top);
   vi.advanceTimersByTime(400);
-  expect(report.mock.calls).toEqual([[middleAt(700)]]);
+  expect(told).toEqual([middleAt(700)]);
   scroll.update({ ...presenter, view: middleAt(700) });
   vi.advanceTimersByTime(1_000);
-  expect(report).toHaveBeenCalledOnce();
+  expect(told).toHaveLength(1);
 });
 
 it("starts the presenter's next page from its top, and corrects a view Sync took for the page before", () => {
-  const report = vi.fn();
+  const told: PresentingView[] = [];
+  const report = (view: PresentingView) => void told.push(view);
   const presenter = { page: 1, view: middleAt(700), follows: false, report };
   const { element, scroll } = place(presenter);
   scroll.update({ ...presenter, page: 2, view: { x: 0, y: 0 } });
   expect(element.scrollTop).toBe(0);
   vi.advanceTimersByTime(1_000);
-  expect(report).not.toHaveBeenCalled();
+  expect(told).toEqual([]);
 
   scroll.update({ ...presenter, page: 2, view: middleAt(700) });
   vi.advanceTimersByTime(400);
-  expect(report.mock.calls).toEqual([[{ x: 0, y: 0 }]]);
+  expect(told).toEqual([{ x: 0, y: 0 }]);
 });
