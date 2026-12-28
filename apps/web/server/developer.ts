@@ -5,7 +5,7 @@ import type { Engine } from "./engine";
 import { run } from "./engine";
 import { DashboardError } from "./http";
 import { keyDTO, webhookDTO } from "./dto";
-import type { ActionResult, RecordingRenderSettingsDTO, AllowedWebsitesDTO, DeliveryDTO, DeveloperAction, DeveloperDTO, SecretDTO } from "../src/lib/dashboard/contracts";
+import type { ActionResult, RecordingRenderSettingsDTO, RecordingChatSettingsDTO, AllowedWebsitesDTO, DeliveryDTO, DeveloperAction, DeveloperDTO, SecretDTO } from "../src/lib/dashboard/contracts";
 export async function developerPage(engine: Engine, cursors: { keyCursor?: string; webhookCursor?: string }): Promise<DeveloperDTO> {
   const params = { tenant_id: engine.tenantId };
   const [keys, webhooks, tenant] = await Promise.all([
@@ -17,6 +17,7 @@ export async function developerPage(engine: Engine, cursors: { keyCursor?: strin
     tenantId: engine.tenantId,
     allowedWebsites: tenant.cors_allowed_origins,
     recordingRenderMode: tenant.recording_render_mode,
+    recordingChat: tenant.recording_chat,
     transcriptLanguage: tenant.transcript_language,
     keys: keys.api_keys.map(keyDTO),
     webhooks: await Promise.all(
@@ -33,7 +34,7 @@ export async function developerPage(engine: Engine, cursors: { keyCursor?: strin
   };
 }
 
-type TenantAction = Extract<DeveloperAction, { action: "set-default-transcript-language" | "set-recording-render-mode" | "allowed-websites" | "set-allowed-websites" }>;
+type TenantAction = Extract<DeveloperAction, { action: "set-default-transcript-language" | "set-recording-render-mode" | "set-recording-chat" | "allowed-websites" | "set-allowed-websites" }>;
 
 async function tenantMutation(engine: Engine, action: TenantAction): Promise<ActionResult<TenantAction>> {
   const params = { tenant_id: engine.tenantId };
@@ -45,6 +46,10 @@ async function tenantMutation(engine: Engine, action: TenantAction): Promise<Act
     case "set-recording-render-mode": {
       const tenant = await run(engine.api.tenants.updateTenant({ params, payload: { recording_render_mode: action.mode } }));
       return { recordingRenderMode: tenant.recording_render_mode } satisfies RecordingRenderSettingsDTO;
+    }
+    case "set-recording-chat": {
+      const tenant = await run(engine.api.tenants.updateTenant({ params, payload: { recording_chat: action.chat } }));
+      return { recordingChat: tenant.recording_chat } satisfies RecordingChatSettingsDTO;
     }
     case "allowed-websites": {
       const tenant = await run(engine.api.tenants.getTenant({ params }));
@@ -138,6 +143,7 @@ export function developerMutation(engine: Engine, action: DeveloperAction): Prom
   switch (action.action) {
     case "set-default-transcript-language":
     case "set-recording-render-mode":
+    case "set-recording-chat":
     case "allowed-websites":
     case "set-allowed-websites":
       return tenantMutation(engine, action);

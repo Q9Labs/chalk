@@ -3,7 +3,10 @@ import { createCanvas, Image, Path2D, type Canvas, type SKRSContext2D } from "@n
 import { createRecordingWhiteboardCursor, loadRecordingWhiteboardFiles, recordingWhiteboardSceneAppState, type RecordingWhiteboardCursor } from "@q9labsai/chalk-react/headless";
 import { EXCALIDRAW_FONTS } from "./excalidraw-fonts.js";
 import type { FontRegistry } from "./fonts.js";
-import type { Rect } from "./scene.js";
+import type { DrawWhiteboard } from "./draw.js";
+import type { Rect, SceneSpan, SceneTile } from "./scene.js";
+import { appendSpan } from "./annotation-timeline.js";
+import { between, createWhiteboardCamera, overlaps, union } from "./whiteboard-camera.js";
 
 export interface WhiteboardAsset {
   readonly bytes: Buffer;
@@ -17,10 +20,35 @@ export interface WhiteboardRendererOptions {
   readonly loadAsset: (assetId: string) => Promise<WhiteboardAsset>;
 }
 
-export type WhiteboardRenderer = (stateAssetId: string, rect: Rect, revision?: number) => Promise<Canvas>;
+export interface WhiteboardRenderer {
+  /** Decides what part of each whiteboard to show, so big boards are followed to where people write. */
+  readonly follow: (spans: readonly SceneSpan[], fps: number, designScale: number) => Promise<readonly SceneSpan[]>;
+  readonly draw: DrawWhiteboard;
+}
 
 type Excalidraw = typeof import("@excalidraw/excalidraw");
 type ChalkWhiteboard = typeof import("@q9labsai/chalk-whiteboard");
+
+type WireElement = ReturnType<RecordingWhiteboardCursor["at"]>["elements"][number];
+
+interface BoardElement {
+  readonly wire: WireElement;
+  readonly drawable: ReturnType<ChalkWhiteboard["fromWireElement"]>;
+  readonly bounds: Rect;
+}
+
+/** Part of a board drawn at `scale` pixels per unit, with its top left corner at (x, y) on the board. */
+interface Sheet {
+  readonly canvas: Canvas;
+  readonly scale: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+const SHEET_PADDING = 16;
+/** One element can reach far past the view, such as a long arrow. */
+const LARGEST_SHEET = 4_096;
+const MOVE_MS = 500;
 
 /**
  * Draws recorded whiteboard states with Excalidraw's own exportToCanvas, so
@@ -30,7 +58,8 @@ type ChalkWhiteboard = typeof import("@q9labsai/chalk-whiteboard");
 export function createWhiteboardRenderer(options: WhiteboardRendererOptions): WhiteboardRenderer {
   let modules: Promise<{ readonly excalidraw: Excalidraw; readonly whiteboard: ChalkWhiteboard }> | undefined;
   let current: { readonly assetId: string; readonly cursor: Promise<RecordingWhiteboardCursor> } | undefined;
-  let rendered: { readonly key: string; readonly canvas: Promise<Canvas> } | undefined;
+  let sheet: { readonly key: string; readonly drawn: Promise<Sheet | undefined> } | undefined;
+  const known = new WeakMap<WireElement, BoardElement>();
 
   async function load(): Promise<{ readonly excalidraw: Excalidraw; readonly whiteboard: ChalkWhiteboard }> {
     await installDom(options.fonts);
@@ -39,35 +68,112 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
     return { excalidraw, whiteboard };
   }
 
-  async function render(stateAssetId: string, rect: Rect, revision: number): Promise<Canvas> {
+  async function boardAt(stateAssetId: string, revision: number) {
     modules ??= load();
     const { excalidraw, whiteboard } = await modules;
     if (current?.assetId !== stateAssetId) current = { assetId: stateAssetId, cursor: options.loadAsset(stateAssetId).then((asset) => createRecordingWhiteboardCursor(JSON.parse(asset.bytes.toString("utf8")))) };
     const state = (await current.cursor).at(revision);
+    const elements = state.elements.flatMap((wire): BoardElement[] => {
+      if (wire.is_deleted) return [];
+      let element = known.get(wire);
+      if (element === undefined) {
+        const drawable = whiteboard.fromWireElement(wire);
+        const [left, top, right, bottom] = excalidraw.getCommonBounds([drawable]);
+        element = { wire, drawable, bounds: { x: left, y: top, width: right - left, height: bottom - top } };
+        known.set(wire, element);
+      }
+      return [element];
+    });
+    return { excalidraw, state, elements };
+  }
+
+  /** Draws every element that reaches into `region` on one canvas. */
+  async function drawSheet(stateAssetId: string, revision: number, region: Rect, wantedScale: number): Promise<Sheet | undefined> {
+    const { excalidraw, state, elements } = await boardAt(stateAssetId, revision);
+    const inside = elements.filter(({ bounds }) => overlaps(bounds, region));
+    if (inside.length === 0) return undefined;
     const files = await loadRecordingWhiteboardFiles(state, async ({ assetId }) => {
       const asset = await options.loadAsset(assetId);
       return { mimeType: asset.contentType, dataURL: `data:${asset.contentType};base64,${asset.bytes.toString("base64")}`, createdAtMs: 0 };
     });
-    const elements = state.elements.map(whiteboard.fromWireElement).filter((element) => !element.isDeleted);
+    const [left, top] = excalidraw.getCommonBounds(inside.map(({ drawable }) => drawable));
+    let scale = wantedScale;
     const canvas = await excalidraw.exportToCanvas({
-      elements,
+      elements: inside.map(({ drawable }) => drawable),
       files,
       appState: { ...recordingWhiteboardSceneAppState(state, "#ffffff"), exportBackground: false, exportWithDarkMode: true },
-      exportPadding: 16,
+      exportPadding: SHEET_PADDING,
       getDimensions: (width: number, height: number) => {
-        const scale = Math.min(rect.width / Math.max(1, width), rect.height / Math.max(1, height));
+        scale = Math.min(wantedScale, LARGEST_SHEET / Math.max(1, width), LARGEST_SHEET / Math.max(1, height));
         return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
       },
     });
     if (!isSkiaCanvas(canvas)) throw new TypeError("whiteboard export did not produce a Skia canvas");
-    return canvas;
+    return { canvas, scale, x: left - SHEET_PADDING, y: top - SHEET_PADDING };
   }
 
-  return async (stateAssetId, rect, revision = 0) => {
-    const key = `${stateAssetId}:${revision}:${rect.width}x${rect.height}`;
-    if (rendered?.key !== key) rendered = { key, canvas: render(stateAssetId, rect, revision) };
-    return await rendered.canvas;
+  return {
+    async follow(spans, fps, designScale) {
+      const result: SceneSpan[] = [];
+      let board: { readonly look: ReturnType<typeof createWhiteboardCamera>; elements: ReadonlySet<WireElement>; view: Rect; from: Rect; movedAtFrame: number } | undefined;
+      for (const span of spans) {
+        const tile = whiteboardOf(span);
+        if (tile === undefined) {
+          board = undefined;
+          appendSpan(result, span);
+          continue;
+        }
+        const { elements } = await boardAt(tile.stateAssetId, tile.revision);
+        const before = board?.elements;
+        const changed = before === undefined ? [] : elements.filter(({ wire }) => !before.has(wire));
+        const look = board?.look ?? createWhiteboardCamera(tile.rect.width / designScale, tile.rect.height / designScale);
+        const view = look({ atMs: (span.startFrame * 1_000) / fps, ...boundsOf("all", elements), ...boundsOf("changed", changed) });
+        const moveFrames = Math.round((MOVE_MS * fps) / 1_000);
+        const shownAt = (frame: number): Rect => (board === undefined ? view : between(board.from, board.view, Math.min(1, (frame - board.movedAtFrame) / moveFrames)));
+        if (board === undefined || !sameRect(board.view, view)) {
+          board = { look, elements: new Set(), view, from: shownAt(span.startFrame), movedAtFrame: span.startFrame };
+        }
+        board.elements = new Set(elements.map(({ wire }) => wire));
+        const settledAt = sameRect(board.from, board.view) ? span.startFrame : Math.min(span.endFrame, board.movedAtFrame + moveFrames);
+        const region = union(board.from, board.view);
+        const closest = Math.min(board.from.width, board.view.width);
+        for (let frame = span.startFrame; frame < settledAt; frame += 1) appendSpan(result, withBoard({ ...span, startFrame: frame, endFrame: frame + 1 }, { view: shownAt(frame), region, closest }));
+        const rest = Math.max(span.startFrame, settledAt);
+        if (rest < span.endFrame) appendSpan(result, withBoard({ ...span, startFrame: rest }, { view: board.view, region: board.view, closest: board.view.width }));
+      }
+      return result;
+    },
+    async draw(context, { stateAssetId, revision, board }, rect) {
+      const { view, region, closest } = board;
+      const key = JSON.stringify([stateAssetId, revision, region, closest, rect.width]);
+      if (sheet?.key !== key) sheet = { key, drawn: drawSheet(stateAssetId, revision, region, rect.width / closest) };
+      const drawn = await sheet.drawn;
+      if (drawn === undefined) return;
+      const scale = rect.width / view.width;
+      const { canvas } = drawn;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(canvas, rect.x + (drawn.x - view.x) * scale, rect.y + (drawn.y - view.y) * scale, (canvas.width / drawn.scale) * scale, (canvas.height / drawn.scale) * scale);
+    },
   };
+}
+
+type WhiteboardTile = Extract<SceneTile, { readonly kind: "whiteboard" }>;
+
+function whiteboardOf(span: SceneSpan): WhiteboardTile | undefined {
+  return span.scene.tiles.find((tile): tile is WhiteboardTile => tile.kind === "whiteboard");
+}
+
+function withBoard(span: SceneSpan, board: NonNullable<WhiteboardTile["board"]>): SceneSpan {
+  const tiles = span.scene.tiles.map((tile) => (tile.kind === "whiteboard" ? { ...tile, board } : tile));
+  return { ...span, scene: { ...span.scene, tiles }, sceneKey: JSON.stringify([span.sceneKey, board]) };
+}
+
+function boundsOf<Key extends "all" | "changed">(key: Key, elements: readonly BoardElement[]): { readonly [Name in Key]?: Rect } {
+  return elements.length === 0 ? {} : ({ [key]: elements.map(({ bounds }) => bounds).reduce(union) } as { readonly [Name in Key]?: Rect });
+}
+
+function sameRect(left: Rect, right: Rect): boolean {
+  return left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
 }
 
 function isSkiaCanvas(value: unknown): value is Canvas {

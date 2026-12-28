@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
+	"github.com/q9labs/chalk/apps/api/internal/tenants"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -153,6 +154,9 @@ func mapRecordingPresentationCompletionSource(row sqlc.GetRecordingPresentationC
 		source.EpisodeControlTailEvents = append(source.EpisodeControlTailEvents, mapControlEventFact(value))
 	}
 	var err error
+	if tenants.RecordingChat(row.RecordingChat) == tenants.RecordingChatHidden {
+		initialChat, tailChat = nil, nil
+	}
 	source.InitialChatMessages, err = mapChatMessageFacts(initialChat)
 	if err != nil {
 		return recordingpresentation.CompletionSource{}, err

@@ -1,6 +1,7 @@
 import { ComputerScreenShareIcon, WavingHand01Icon } from "@hugeicons/core-free-icons";
 import { paintAnnotation } from "@q9labsai/chalk-screen-annotation";
-import { COLORS, drawContained, drawIcon, ellipsize, inset, roundedPath, strokeTile, TILE_RADIUS, type PaintKit } from "./draw.js";
+import { COLORS, drawIcon, ellipsize, roundedPath, strokeTile, TILE_RADIUS, type PaintKit } from "./draw.js";
+import { pageRect } from "./page-rect.js";
 import { paintFace } from "./paint-face.js";
 import type { Rect, SceneParticipant, SceneTile } from "./scene.js";
 
@@ -36,19 +37,27 @@ function fillTile(kit: PaintKit, rect: Rect, color: string): void {
 
 async function paintWhiteboardTile(kit: PaintKit, tile: Tile<"whiteboard">): Promise<void> {
   fillTile(kit, tile.rect, COLORS.raised);
-  drawContained(kit.context, await kit.renderWhiteboard(tile.stateAssetId, tile.rect, tile.revision), inset(tile.rect, kit.px(12)));
+  if (tile.board !== undefined) {
+    kit.context.save();
+    roundedPath(kit.context, tile.rect, kit.px(TILE_RADIUS));
+    kit.context.clip();
+    await kit.drawWhiteboard(kit.context, { ...tile, board: tile.board }, tile.rect);
+    kit.context.restore();
+  }
   strokeTile(kit, tile.rect, COLORS.lineStrong, kit.px(1));
 }
 
-/** The whole page, as large as it fits, so a tall page has the raised tile on both sides. */
-async function paintDocumentTile(kit: PaintKit, { rect, pageAssetId }: Tile<"document">): Promise<void> {
+/** The whole page, as large as it fits, or the part of it the presenter zoomed to. */
+async function paintDocumentTile(kit: PaintKit, { rect, pageAssetId, view, ink }: Tile<"document">): Promise<void> {
   fillTile(kit, rect, COLORS.raised);
   const page = await kit.loadAsset(pageAssetId);
   kit.context.save();
   roundedPath(kit.context, rect, kit.px(TILE_RADIUS));
   kit.context.clip();
   kit.context.imageSmoothingQuality = "high";
-  drawContained(kit.context, page, rect);
+  const pageAt = pageRect(page, rect, view);
+  kit.context.drawImage(page, pageAt.x, pageAt.y, pageAt.width, pageAt.height);
+  if (ink !== undefined) paintAnnotation(kit.context, { rect: pageAt, clip: rect, marks: ink.marks, nowMs: ink.atMs });
   kit.context.restore();
   strokeTile(kit, rect, COLORS.lineStrong, kit.px(1));
 }

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { EXCALIDRAW_FONTS } from "./src/compose/excalidraw-fonts.ts";
+import { CJK_FONT, SCRIPT_FONTS } from "./src/compose/script-fonts.ts";
 
 const source = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 const nativeExternals = ["@napi-rs/canvas", "happy-dom"];
@@ -37,6 +38,12 @@ export default defineConfig(({ mode }) => ({
                 if (file.endsWith(".woff2")) await cp(join(source("src/compose/font-assets"), file), join(fonts, "Figtree", file));
               }
               await cp(createRequire(import.meta.url).resolve("@q9labsai/chalk-screen-annotation/fonts/Figtree-SemiBold.ttf"), join(fonts, "Figtree-SemiBold.ttf"));
+              const require = createRequire(import.meta.url);
+              for (const [family, subset] of SCRIPT_FONTS) {
+                const file = `${family}-${subset}-wght-normal.woff2`;
+                await cp(require.resolve(`@fontsource-variable/${family}/files/${file}`), join(fonts, "scripts", file));
+              }
+              await cp(join(excalidrawRoot, "fonts", CJK_FONT), join(fonts, "cjk"), { recursive: true });
               for (const [folder] of EXCALIDRAW_FONTS) {
                 await cp(join(excalidrawRoot, "fonts", folder), join(fonts, "excalidraw", folder), { recursive: true });
               }

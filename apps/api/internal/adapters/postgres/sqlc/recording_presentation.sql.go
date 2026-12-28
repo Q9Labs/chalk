@@ -191,6 +191,7 @@ with authority as (
          > 33554432 as overflowing
 )
 select boundary.presentation_handle, boundary.tenant_id, boundary.space_id, boundary.episode_id, boundary.recording_id, boundary.capture_epoch, boundary.capture_ready_at, boundary.episode_control_start_revision, boundary.episode_control_events, boundary.episode_control_end_revision, boundary.participant_facts, boundary.chat_start_sequence, boundary.chat_retained_floor_sequence, boundary.initial_chat_messages, boundary.whiteboard_start_revision, boundary.whiteboard_events, boundary.whiteboard_end_revision, boundary.capture_plan_start_revision, boundary.created_at, boundary.schema_version, boundary.profile_version, boundary.profile, boundary.space_name, boundary.episode_folded_state, boundary.whiteboard_snapshot, boundary.baseline_at, boundary.duration_millis, boundary.ended_at,
+    (select tenants.recording_chat from tenants where tenants.id = boundary.tenant_id)::text as recording_chat,
     annotation_size.overflowing as screen_annotation_overflow,
     case when annotation_size.overflowing then '[]' else coalesce((
         select jsonb_agg(jsonb_build_object(
@@ -393,6 +394,7 @@ type GetRecordingPresentationCompletionSourceRow struct {
 	BaselineAt                   pgtype.Timestamptz `json:"baseline_at"`
 	DurationMillis               int64              `json:"duration_millis"`
 	EndedAt                      pgtype.Timestamptz `json:"ended_at"`
+	RecordingChat                string             `json:"recording_chat"`
 	ScreenAnnotationOverflow     pgtype.Bool        `json:"screen_annotation_overflow"`
 	ScreenAnnotationJson         string             `json:"screen_annotation_json"`
 	CapturePlansJson             string             `json:"capture_plans_json"`
@@ -443,6 +445,7 @@ func (q *Queries) GetRecordingPresentationCompletionSource(ctx context.Context, 
 		&i.BaselineAt,
 		&i.DurationMillis,
 		&i.EndedAt,
+		&i.RecordingChat,
 		&i.ScreenAnnotationOverflow,
 		&i.ScreenAnnotationJson,
 		&i.CapturePlansJson,

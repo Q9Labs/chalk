@@ -1,12 +1,15 @@
 import { createCanvas, Path2D, type Canvas, type Image, type SKRSContext2D } from "@napi-rs/canvas";
 import { DARK_CHALK_THEME_TOKENS } from "@q9labsai/chalk-react/headless";
-import type { Rect } from "./scene.js";
+import type { BoardView, Rect } from "./scene.js";
 
 /** The dark call's own colors: a Recording belongs to the room it was made in, whatever theme the viewer uses. */
 export const COLORS = DARK_CHALK_THEME_TOKENS;
 export const TILE_RADIUS = 12;
 
 export type IconNode = readonly (readonly [string, Readonly<Record<string, string | number>>])[];
+
+/** Draws the part of a whiteboard that `board` shows into `rect`. */
+export type DrawWhiteboard = (context: SKRSContext2D, tile: { readonly stateAssetId: string; readonly revision: number; readonly board: BoardView }, rect: Rect) => Promise<void>;
 
 export interface PaintKitOptions {
   readonly width: number;
@@ -16,7 +19,7 @@ export interface PaintKitOptions {
   /** CSS family list for the letter in a generated face. */
   readonly faceFontFamilies: string;
   readonly loadAsset: (assetId: string) => Promise<Image>;
-  readonly renderWhiteboard: (stateAssetId: string, rect: Rect, revision?: number) => Promise<Canvas>;
+  readonly drawWhiteboard: DrawWhiteboard;
 }
 
 /** Everything a paint function needs: the canvas context, the 1280-pixel design scale, and the asset loaders. */
@@ -26,7 +29,7 @@ export interface PaintKit {
   readonly width: number;
   readonly height: number;
   readonly loadAsset: PaintKitOptions["loadAsset"];
-  readonly renderWhiteboard: PaintKitOptions["renderWhiteboard"];
+  readonly drawWhiteboard: DrawWhiteboard;
   /** Design pixels to canvas pixels. */
   readonly px: (value: number) => number;
   readonly font: (weight: number, size: number) => string;
@@ -42,7 +45,7 @@ export function createPaintKit(options: PaintKitOptions): PaintKit {
     width: options.width,
     height: options.height,
     loadAsset: options.loadAsset,
-    renderWhiteboard: options.renderWhiteboard,
+    drawWhiteboard: options.drawWhiteboard,
     px: (value) => value * scale,
     font: (weight, size) => `${weight} ${Math.round(size * scale)}px ${options.fontFamilies}`,
     faceFontFamilies: options.faceFontFamilies,
@@ -86,6 +89,49 @@ export function ellipsize(context: SKRSContext2D, text: string, maxWidth: number
   const characters = [...text];
   while (characters.length > 1 && context.measureText(`${characters.join("")}…`).width > maxWidth) characters.pop();
   return `${characters.join("")}…`;
+}
+
+/** Breaks text into lines that fit, keeping its own line breaks. A last line that has more after it ends in an ellipsis. */
+export function wrapText(context: SKRSContext2D, text: string, maxWidth: number, maxLines: number, firstIndent = 0): readonly string[] {
+  const lines: string[] = [];
+  const room = (): number => maxWidth - (lines.length === 0 ? firstIndent : 0);
+  const fits = (line: string): boolean => context.measureText(line).width <= room();
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    for (const word of paragraph.split(/(?<=\s)/u)) {
+      if (fits((line + word).trimEnd())) {
+        line += word;
+        continue;
+      }
+      if (line !== "") lines.push(line.trimEnd());
+      line = word;
+      // One word longer than a line, such as a link.
+      while (lines.length <= maxLines && !fits(line.trimEnd())) {
+        const characters = [...line];
+        let count = characters.length - 1;
+        while (count > 1 && !fits(characters.slice(0, count).join(""))) count -= 1;
+        lines.push(characters.slice(0, count).join(""));
+        line = characters.slice(count).join("");
+      }
+      if (lines.length > maxLines) break;
+    }
+    lines.push(line.trimEnd());
+    if (lines.length > maxLines) break;
+  }
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  const indent = maxLines === 1 ? firstIndent : 0;
+  return [...kept.slice(0, -1), ellipsize(context, `${kept.at(-1)!}…`, maxWidth - indent)];
+}
+
+const RIGHT_TO_LEFT = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+
+/** Draws text the way it reads: right to left when its first letter does, from the same left edge. */
+export function fillReadingText(context: SKRSContext2D, text: string, x: number, y: number): void {
+  context.direction = RIGHT_TO_LEFT.test(text) ? "rtl" : "ltr";
+  context.textAlign = "left";
+  context.fillText(text, x, y);
+  context.direction = "ltr";
 }
 
 export function drawIcon(kit: PaintKit, icon: IconNode, x: number, y: number, size: number, color: string): void {

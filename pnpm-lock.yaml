@@ -331,7 +331,7 @@ importers:
         version: typescript@7.0.1-rc
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       wrangler:
         specifier: ^4.107.0
         version: 4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@24.12.0)
@@ -484,6 +484,24 @@ importers:
         specifier: 19.2.7
         version: 19.2.7(react@19.2.7)
     devDependencies:
+      '@fontsource-variable/noto-sans':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-sans-arabic':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-sans-bengali':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-sans-hebrew':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-sans-tamil':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/noto-sans-thai':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@types/node':
         specifier: ^26.2.0
         version: 26.2.0
@@ -2826,6 +2844,24 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/noto-sans-arabic@6.0.0':
+    resolution: {integrity: sha512-hcKBV9zNxmJ0yM8d9OO9QouFynbXTTl0iT/exv2dJfMDiv7Ar9qffK6kVdukeItOyduLOE/qclTNNltMFzfL5Q==}
+
+  '@fontsource-variable/noto-sans-bengali@6.0.0':
+    resolution: {integrity: sha512-0Dc+VXLFGonm0gCOmrjRKb+GkD+YajRMd3FqlDyaH65UrqTqMfWYWWGoSTTRnm6hiR1T4VHbPogScF4XT6Hvcg==}
+
+  '@fontsource-variable/noto-sans-hebrew@6.0.0':
+    resolution: {integrity: sha512-48phQRCmZ22BcuMZI3MK09rJvlKmv+/dWpwC4VH2mQ95RM9C58Kd1cDu3jkoD1L+7cHCC4OoDgrt5+K89wpL3A==}
+
+  '@fontsource-variable/noto-sans-tamil@6.0.0':
+    resolution: {integrity: sha512-Kh+BHEHlcTjwae6GJ9NB1v9J2VDk6igrnpxAlXVVOig/bUlsjrOawqT9+Z9nn8iwfPYt6XEjc+H5lsAniv6E6g==}
+
+  '@fontsource-variable/noto-sans-thai@6.0.0':
+    resolution: {integrity: sha512-vLLGlQiM5XrOwks2ZmIEFqKtJr+vkhJzzjw+DgDT0PHNR8+7a+0K09i+FXkXW76fZLAsXe1pAD00K0XVwcNwIw==}
+
+  '@fontsource-variable/noto-sans@6.0.0':
+    resolution: {integrity: sha512-fww9BuRXNVZvC0clVIkEo4wNAAuE0evMGOzm8/ZgETjBh0a1GUHLfImlFGvUlopL+6Fu6hGCr2i4dctNTB68DA==}
 
   '@hugeicons/core-free-icons@4.2.3':
     resolution: {integrity: sha512-fpiU0qFZkv4ABi23xJ2m4qNr0BBfuIaYjPboN8WDA6aj9D+OzXa7eykxKOpACZRuGbDz1U9S5DsNx1d5KNnsgA==}
@@ -12239,6 +12275,18 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
+  '@fontsource-variable/noto-sans-arabic@6.0.0': {}
+
+  '@fontsource-variable/noto-sans-bengali@6.0.0': {}
+
+  '@fontsource-variable/noto-sans-hebrew@6.0.0': {}
+
+  '@fontsource-variable/noto-sans-tamil@6.0.0': {}
+
+  '@fontsource-variable/noto-sans-thai@6.0.0': {}
+
+  '@fontsource-variable/noto-sans@6.0.0': {}
+
   '@hugeicons/core-free-icons@4.2.3': {}
 
   '@hugeicons/react@1.1.9(react@19.2.7)':
@@ -14658,7 +14706,7 @@ snapshots:
       obug: 2.1.4
       std-env: 4.2.0
       tinyrainbow: 3.1.1
-      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
     optional: true
 
   '@vitest/expect@4.1.12':
@@ -19815,7 +19863,7 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
+  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.7(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
@@ -19842,7 +19890,7 @@ snapshots:
       '@types/node': 24.12.0
       '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
       happy-dom: 21.0.4
-      jsdom: 30.0.1(@noble/hashes@2.3.0)
+      jsdom: 29.1.1(@noble/hashes@2.3.0)
     transitivePeerDependencies:
       - msw
 

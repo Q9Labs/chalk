@@ -39,7 +39,7 @@ insert into tenants (
 ON CONFLICT (created_by_service_id, external_id) DO UPDATE
     SET external_id = tenants.external_id
 returning id, name, created_by_service_id, external_id, default_media_plane, default_media_plane_approved, media_plane_provider_config, storage_provider_config,
-    cors_allowed_origins, logo_key, website, recording_render_mode, updated_at, created_at
+    cors_allowed_origins, logo_key, website, recording_render_mode, recording_chat, updated_at, created_at
 ), seeded as (
     insert into tenant_artifact_policies (tenant_id)
     select id
@@ -68,6 +68,7 @@ select
     inserted.logo_key,
     inserted.website,
     inserted.recording_render_mode,
+    inserted.recording_chat,
     seeded.transcription_ceiling,
     seeded.transcription_default_mode,
     seeded.transcript_language,
@@ -107,6 +108,7 @@ type CreateTenantRow struct {
 	LogoKey                    pgtype.Text        `json:"logo_key"`
 	Website                    pgtype.Text        `json:"website"`
 	RecordingRenderMode        string             `json:"recording_render_mode"`
+	RecordingChat              string             `json:"recording_chat"`
 	TranscriptionCeiling       string             `json:"transcription_ceiling"`
 	TranscriptionDefaultMode   string             `json:"transcription_default_mode"`
 	TranscriptLanguage         string             `json:"transcript_language"`
@@ -145,6 +147,7 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Cre
 		&i.LogoKey,
 		&i.Website,
 		&i.RecordingRenderMode,
+		&i.RecordingChat,
 		&i.TranscriptionCeiling,
 		&i.TranscriptionDefaultMode,
 		&i.TranscriptLanguage,
@@ -189,6 +192,7 @@ select
     tenants.logo_key,
     tenants.website,
     tenants.recording_render_mode,
+    tenants.recording_chat,
     tenant_artifact_policies.transcription_ceiling,
     tenant_artifact_policies.transcription_default_mode,
     tenant_artifact_policies.transcript_language,
@@ -216,6 +220,7 @@ type GetTenantRow struct {
 	LogoKey                    pgtype.Text        `json:"logo_key"`
 	Website                    pgtype.Text        `json:"website"`
 	RecordingRenderMode        string             `json:"recording_render_mode"`
+	RecordingChat              string             `json:"recording_chat"`
 	TranscriptionCeiling       string             `json:"transcription_ceiling"`
 	TranscriptionDefaultMode   string             `json:"transcription_default_mode"`
 	TranscriptLanguage         string             `json:"transcript_language"`
@@ -243,6 +248,7 @@ func (q *Queries) GetTenant(ctx context.Context, id pgtype.UUID) (GetTenantRow, 
 		&i.LogoKey,
 		&i.Website,
 		&i.RecordingRenderMode,
+		&i.RecordingChat,
 		&i.TranscriptionCeiling,
 		&i.TranscriptionDefaultMode,
 		&i.TranscriptLanguage,
@@ -283,6 +289,7 @@ select
     tenants.logo_key,
     tenants.website,
     tenants.recording_render_mode,
+    tenants.recording_chat,
     tenant_artifact_policies.transcription_ceiling,
     tenant_artifact_policies.transcription_default_mode,
     tenant_artifact_policies.transcript_language,
@@ -328,6 +335,7 @@ type ListTenantsRow struct {
 	LogoKey                    pgtype.Text        `json:"logo_key"`
 	Website                    pgtype.Text        `json:"website"`
 	RecordingRenderMode        string             `json:"recording_render_mode"`
+	RecordingChat              string             `json:"recording_chat"`
 	TranscriptionCeiling       string             `json:"transcription_ceiling"`
 	TranscriptionDefaultMode   string             `json:"transcription_default_mode"`
 	TranscriptLanguage         string             `json:"transcript_language"`
@@ -367,6 +375,7 @@ func (q *Queries) ListTenants(ctx context.Context, arg ListTenantsParams) ([]Lis
 			&i.LogoKey,
 			&i.Website,
 			&i.RecordingRenderMode,
+			&i.RecordingChat,
 			&i.TranscriptionCeiling,
 			&i.TranscriptionDefaultMode,
 			&i.TranscriptLanguage,
@@ -395,68 +404,72 @@ set
         when $1::boolean then $2::text
         else recording_render_mode
     end,
-    name = case
+    recording_chat = case
         when $3::boolean then $4::text
+        else recording_chat
+    end,
+    name = case
+        when $5::boolean then $6::text
         else name
     end,
     default_media_plane = case
-        when $5::boolean then $6::text
+        when $7::boolean then $8::text
         else default_media_plane
     end,
     default_media_plane_approved = case
-        when $5::boolean then $7::boolean
+        when $7::boolean then $9::boolean
         else default_media_plane_approved
     end,
     media_plane_provider_config = case
-        when $8::boolean then $9::jsonb
+        when $10::boolean then $11::jsonb
         else media_plane_provider_config
     end,
     storage_provider_config = case
-        when $10::boolean then $11::jsonb
+        when $12::boolean then $13::jsonb
         else storage_provider_config
     end,
     cors_allowed_origins = case
-        when $12::boolean then $13::text[]
+        when $14::boolean then $15::text[]
         else cors_allowed_origins
     end,
     logo_key = case
-        when $14::boolean then $15::text
+        when $16::boolean then $17::text
         else logo_key
     end,
     website = case
-        when $16::boolean then $17::text
+        when $18::boolean then $19::text
         else website
     end,
     updated_at = now()
-where id = $18
+where id = $20
 returning id, name, created_by_service_id, external_id, default_media_plane, default_media_plane_approved, media_plane_provider_config, storage_provider_config,
-    cors_allowed_origins, logo_key, website, recording_render_mode, updated_at, created_at
+    cors_allowed_origins, logo_key, website, recording_render_mode, recording_chat, updated_at, created_at
 ), updated_policy as (
 update tenant_artifact_policies
 set
-    transcript_language = case when $19::boolean then $20::text else transcript_language end,
+    transcript_language = case when $21::boolean then $22::text else transcript_language end,
     transcription_ceiling = case
-        when $21::boolean then $22::text
+        when $23::boolean then $24::text
         else transcription_ceiling
     end,
     transcription_default_mode = case
-        when $23::boolean then $24::text
+        when $25::boolean then $26::text
         else transcription_default_mode
     end,
     provider_policy_version = case
-        when $25::boolean then $26::text
+        when $27::boolean then $28::text
         else provider_policy_version
     end,
     recording_retention_seconds = case
-        when $27::boolean then $28::bigint
+        when $29::boolean then $30::bigint
         else recording_retention_seconds
     end,
     transcript_retention_seconds = case
-        when $29::boolean then $30::bigint
+        when $31::boolean then $32::bigint
         else transcript_retention_seconds
     end,
     source_window_seconds = case
-        when $31::boolean then $32::bigint
+        when $33::boolean then $34::bigint
         else source_window_seconds
     end,
     updated_at = now()
@@ -476,6 +489,7 @@ select
     updated_tenant.logo_key,
     updated_tenant.website,
     updated_tenant.recording_render_mode,
+    updated_tenant.recording_chat,
     updated_policy.transcription_ceiling,
     updated_policy.transcription_default_mode,
     updated_policy.transcript_language,
@@ -492,6 +506,8 @@ join updated_policy on updated_policy.tenant_id = updated_tenant.id
 type UpdateTenantParams struct {
 	RecordingRenderModeSet        bool        `json:"recording_render_mode_set"`
 	RecordingRenderMode           string      `json:"recording_render_mode"`
+	RecordingChatSet              bool        `json:"recording_chat_set"`
+	RecordingChat                 string      `json:"recording_chat"`
 	NameSet                       bool        `json:"name_set"`
 	Name                          string      `json:"name"`
 	DefaultMediaPlaneSet          bool        `json:"default_media_plane_set"`
@@ -537,6 +553,7 @@ type UpdateTenantRow struct {
 	LogoKey                    pgtype.Text        `json:"logo_key"`
 	Website                    pgtype.Text        `json:"website"`
 	RecordingRenderMode        string             `json:"recording_render_mode"`
+	RecordingChat              string             `json:"recording_chat"`
 	TranscriptionCeiling       string             `json:"transcription_ceiling"`
 	TranscriptionDefaultMode   string             `json:"transcription_default_mode"`
 	TranscriptLanguage         string             `json:"transcript_language"`
@@ -552,6 +569,8 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Upd
 	row := q.db.QueryRow(ctx, updateTenant,
 		arg.RecordingRenderModeSet,
 		arg.RecordingRenderMode,
+		arg.RecordingChatSet,
+		arg.RecordingChat,
 		arg.NameSet,
 		arg.Name,
 		arg.DefaultMediaPlaneSet,
@@ -597,6 +616,7 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Upd
 		&i.LogoKey,
 		&i.Website,
 		&i.RecordingRenderMode,
+		&i.RecordingChat,
 		&i.TranscriptionCeiling,
 		&i.TranscriptionDefaultMode,
 		&i.TranscriptLanguage,

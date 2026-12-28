@@ -36,6 +36,7 @@ const tenant = (name: string) => ({
   storage_provider_config: null,
   provider_policy_version: "v1",
   recording_render_mode: "on_demand",
+  recording_chat: "shown",
   recording_retention_seconds: 0,
   transcript_language: "auto",
   transcript_retention_seconds: 0,

@@ -142,6 +142,8 @@ func (s TenantRepository) UpdateTenant(ctx context.Context, id utilities.ID, inp
 			ID:                     pgtype.UUID{Bytes: id.Bytes(), Valid: true},
 			RecordingRenderModeSet: input.RecordingRenderMode.Set,
 			RecordingRenderMode:    requiredText(input.RecordingRenderMode),
+			RecordingChatSet:       input.RecordingChat.Set,
+			RecordingChat:          requiredText(input.RecordingChat),
 			NameSet:                input.Name.Set,
 			Name:                   requiredText(input.Name),
 
@@ -219,6 +221,7 @@ func mapTenant(tenant tenantRecord) tenants.Tenant {
 		LogoKey:                   nullableText(tenant.LogoKey),
 		Website:                   nullableText(tenant.Website),
 		RecordingRenderMode:       tenants.RecordingRenderMode(tenant.RecordingRenderMode),
+		RecordingChat:             tenants.RecordingChat(tenant.RecordingChat),
 		ArtifactPolicy:            policy,
 		UpdatedAt:                 timestamp(tenant.UpdatedAt),
 		CreatedAt:                 timestamp(tenant.CreatedAt),
@@ -238,6 +241,7 @@ type tenantRecord struct {
 	CorsAllowedOrigins         []string
 	LogoKey                    pgtype.Text
 	RecordingRenderMode        string
+	RecordingChat              string
 	Website                    pgtype.Text
 	UpdatedAt                  pgtype.Timestamptz
 	CreatedAt                  pgtype.Timestamptz
@@ -284,6 +288,7 @@ func createTenantRecord(row sqlc.CreateTenantRow) tenantRecord {
 		CorsAllowedOrigins:         row.CorsAllowedOrigins,
 		LogoKey:                    row.LogoKey,
 		RecordingRenderMode:        row.RecordingRenderMode,
+		RecordingChat:              row.RecordingChat,
 		Website:                    row.Website,
 		TranscriptionCeiling:       row.TranscriptionCeiling,
 		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
@@ -311,6 +316,7 @@ func getTenantRecord(row sqlc.GetTenantRow) tenantRecord {
 		CorsAllowedOrigins:         row.CorsAllowedOrigins,
 		LogoKey:                    row.LogoKey,
 		RecordingRenderMode:        row.RecordingRenderMode,
+		RecordingChat:              row.RecordingChat,
 		Website:                    row.Website,
 		TranscriptionCeiling:       row.TranscriptionCeiling,
 		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
@@ -338,6 +344,7 @@ func listTenantRecord(row sqlc.ListTenantsRow) tenantRecord {
 		CorsAllowedOrigins:         row.CorsAllowedOrigins,
 		LogoKey:                    row.LogoKey,
 		RecordingRenderMode:        row.RecordingRenderMode,
+		RecordingChat:              row.RecordingChat,
 		Website:                    row.Website,
 		TranscriptionCeiling:       row.TranscriptionCeiling,
 		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
@@ -365,6 +372,7 @@ func updateTenantRecord(row sqlc.UpdateTenantRow) tenantRecord {
 		CorsAllowedOrigins:         row.CorsAllowedOrigins,
 		LogoKey:                    row.LogoKey,
 		RecordingRenderMode:        row.RecordingRenderMode,
+		RecordingChat:              row.RecordingChat,
 		Website:                    row.Website,
 		TranscriptionCeiling:       row.TranscriptionCeiling,
 		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,

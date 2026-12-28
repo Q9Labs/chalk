@@ -4,7 +4,7 @@ import { exactKeys, field, objectValue, stringField } from "../validation.js";
 import { parseMark } from "./annotation-mark.js";
 import { LABEL, record, list, literal, integer, uuid, booleanField, invalid } from "./annotation-archive-fields.js";
 
-type AnnotationChange = { readonly kind: "upsert"; readonly mark: ScreenAnnotationMark } | { readonly kind: "remove"; readonly mark_id: string } | { readonly kind: "clear"; readonly participant_id: string | null } | { readonly kind: "control"; readonly paused: boolean };
+export type AnnotationChange = { readonly kind: "upsert"; readonly mark: ScreenAnnotationMark } | { readonly kind: "remove"; readonly mark_id: string } | { readonly kind: "clear"; readonly participant_id: string | null } | { readonly kind: "control"; readonly paused: boolean };
 
 interface Revision {
   readonly atMs: number;
@@ -202,7 +202,7 @@ const changeParsers = new Map<unknown, (change: object) => AnnotationChange>([
   ],
 ]);
 
-function parseChange(value: unknown): AnnotationChange {
+export function parseChange(value: unknown): AnnotationChange {
   const change = objectValue(value, LABEL);
   const parse = changeParsers.get(field(change, "kind"));
   if (!parse) throw invalid("has an invalid change kind");

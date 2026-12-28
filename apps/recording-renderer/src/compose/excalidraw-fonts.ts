@@ -1,7 +1,7 @@
 /**
  * Excalidraw font folder → the CSS family Excalidraw asks for. The Vite build
  * copies these folders and the whiteboard renderer registers them, so both read
- * this list. Xiaolai (CJK) is left out: it is large and Latin text never needs it.
+ * this list. Xiaolai (CJK) is loaded apart from these; see script-fonts.ts.
  */
 export const EXCALIDRAW_FONTS = [
   ["Excalifont", "Excalifont"],

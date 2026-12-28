@@ -228,6 +228,12 @@ values(gen_random_uuid(),'${freshRecordingId}','${firstTenant}',0,1,0,1000,0,100
   assert.deepEqual(unsupportedBodies.at(-1), { method: "PATCH", path: `/v1/tenants/${secondTenant}`, body: JSON.stringify({ recording_render_mode: "automatic" }) });
   assert.equal((await tenantFor("malik")).recording_render_mode, "automatic");
   assert.equal((await tenantFor("ada")).recording_render_mode, "on_demand", "Saving one account must not change another account");
+  assert.equal((await tenantFor("malik")).recording_chat, "shown");
+  const chatHidden = await post(malik, "/dashboard-api/developer", { action: "set-recording-chat", chat: "hidden" }, other.csrfToken);
+  assert.equal(chatHidden.status, 200, await chatHidden.clone().text());
+  assert.deepEqual(await chatHidden.json(), { recordingChat: "hidden" });
+  assert.equal((await tenantFor("malik")).recording_chat, "hidden");
+  assert.equal((await tenantFor("ada")).recording_chat, "shown", "Saving one account must not change another account");
   assert.equal((await tenantFor("malik")).transcript_language, "auto");
   const languageSetting = await post(malik, "/dashboard-api/developer", { action: "set-default-transcript-language", transcriptLanguage: "ur" }, other.csrfToken);
   assert.equal(languageSetting.status, 200, await languageSetting.clone().text());
@@ -238,10 +244,12 @@ values(gen_random_uuid(),'${freshRecordingId}','${firstTenant}',0,1,0,1000,0,100
   assert.equal(developerSettings.status, 200);
   const otherDeveloperDTO = await developerSettings.json();
   assert.equal(otherDeveloperDTO.recordingRenderMode, "automatic");
+  assert.equal(otherDeveloperDTO.recordingChat, "hidden");
   assert.equal(otherDeveloperDTO.transcriptLanguage, "ur");
   assert.equal(otherDeveloperDTO.tenantId, secondTenant);
   for (const action of [
     { action: "set-recording-render-mode", mode: "always" },
+    { action: "set-recording-chat", chat: "off" },
     { action: "set-recording-render-mode", mode: "automatic", tenantId: firstTenant },
   ]) {
     assert.equal((await post(malik, "/dashboard-api/developer", action, other.csrfToken)).status, 400);

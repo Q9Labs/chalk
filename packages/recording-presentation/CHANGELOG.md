@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Accept `screen_audio` media sources, the sound of a shared tab. Like a microphone, one is never visible.
+- Accept `live_moments` assets: writing on presented pages, pointers, and AI agents' cards.
+
 ## 0.1.4
 
 - Accept `presented_files` and `presented_page` assets in Recording timelines: which page of a presented file was up at each moment, and the page pictures.

@@ -17,6 +17,7 @@ func newTenantResponse(tenant tenants.Tenant) tenantResponse {
 	}
 	return tenantResponse{
 		RecordingRenderMode: tenant.RecordingRenderMode,
+		RecordingChat:       tenant.RecordingChat,
 		ID:                  tenant.ID.String(),
 		Name:                tenant.Name,
 		ExternalID:          tenant.ExternalID,

@@ -108,6 +108,12 @@ func dtxTestTone(t *testing.T) []byte {
 // dtxRequest is a recording of one microphone that sends packets over durationMS.
 func dtxRequest(t *testing.T, durationMS int64, packets []recordingbundle.RTPPacket) (Request, *segmentCountingRunner) {
 	t.Helper()
+	return soundRequest(t, recordingpresentation.MediaKindMicrophone, durationMS, packets)
+}
+
+// soundRequest is a recording of one sound source that sends packets over durationMS.
+func soundRequest(t *testing.T, kind recordingpresentation.MediaKind, durationMS int64, packets []recordingbundle.RTPPacket) (Request, *segmentCountingRunner) {
+	t.Helper()
 	const tenant = "00000000-0000-4000-8000-000000000009"
 	const job = "00000000-0000-4000-8000-000000000008"
 	const keyHandle = "00000000-0000-4000-8000-000000000007"
@@ -116,7 +122,7 @@ func dtxRequest(t *testing.T, durationMS int64, packets []recordingbundle.RTPPac
 	timeline.Events = []recordingpresentation.Event{}
 	track := recordingbundle.TrackIdentity{TrackID: "microphone", Epoch: 1, MID: "0", Codec: "opus", Layer: "auto"}
 	source := recordingpresentation.MediaSource{ParticipantID: timeline.Initial.Participants[0].ID,
-		ParticipantGeneration: 1, Kind: recordingpresentation.MediaKindMicrophone, TrackID: track.TrackID, Epoch: 1}
+		ParticipantGeneration: 1, Kind: kind, TrackID: track.TrackID, Epoch: 1}
 	id, err := recordingpresentation.SourceID(recordingpresentation.MediaSourceIdentity{RecordingID: timeline.RecordingID,
 		ParticipantID: source.ParticipantID, ParticipantGeneration: source.ParticipantGeneration, Kind: source.Kind, TrackID: source.TrackID, Epoch: 1})
 	if err != nil {

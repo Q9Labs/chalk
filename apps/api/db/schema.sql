@@ -1,6 +1,7 @@
 -- Schema snapshot through migration 20261128200000.
 create table tenants (
     recording_render_mode text not null default 'on_demand' check (recording_render_mode in ('on_demand', 'automatic')),
+    recording_chat text not null default 'shown' check (recording_chat in ('shown', 'hidden')),
     id uuid primary key,
     name text not null,
     default_region text,

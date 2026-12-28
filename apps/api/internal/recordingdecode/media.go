@@ -86,5 +86,5 @@ func validateMediaTimestamp(timestamp uint32, rate uint64, durationMS int64) err
 }
 
 func mediaKindIsVideo(kind recordingpresentation.MediaKind) bool {
-	return kind == recordingpresentation.MediaKindCamera || kind == recordingpresentation.MediaKindScreenShare
+	return kind.Visual()
 }

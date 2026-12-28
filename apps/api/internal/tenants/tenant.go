@@ -34,6 +34,14 @@ const (
 	RecordingRenderAutomatic RecordingRenderMode = "automatic"
 )
 
+// RecordingChat is whether a class video shows the messages people sent.
+type RecordingChat string
+
+const (
+	RecordingChatShown  RecordingChat = "shown"
+	RecordingChatHidden RecordingChat = "hidden"
+)
+
 type Tenant struct {
 	ID                 utilities.ID
 	Name               string
@@ -51,6 +59,7 @@ type Tenant struct {
 	LogoKey                   *string
 	Website                   *string
 	RecordingRenderMode       RecordingRenderMode
+	RecordingChat             RecordingChat
 	ArtifactPolicy            artifactpolicy.TenantPolicy
 	UpdatedAt                 time.Time
 	CreatedAt                 time.Time
@@ -93,6 +102,7 @@ type UpdateTenantInput struct {
 	LogoKey                   utilities.OptionalString
 	Website                   utilities.OptionalString
 	RecordingRenderMode       utilities.OptionalString
+	RecordingChat             utilities.OptionalString
 	ArtifactPolicy            ArtifactPolicyUpdate
 }
 

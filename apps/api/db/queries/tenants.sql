@@ -12,6 +12,7 @@ select
     tenants.logo_key,
     tenants.website,
     tenants.recording_render_mode,
+    tenants.recording_chat,
     tenant_artifact_policies.transcription_ceiling,
     tenant_artifact_policies.transcription_default_mode,
     tenant_artifact_policies.transcript_language,
@@ -39,6 +40,7 @@ select
     tenants.logo_key,
     tenants.website,
     tenants.recording_render_mode,
+    tenants.recording_chat,
     tenant_artifact_policies.transcription_ceiling,
     tenant_artifact_policies.transcription_default_mode,
     tenant_artifact_policies.transcript_language,
@@ -90,7 +92,7 @@ insert into tenants (
 ON CONFLICT (created_by_service_id, external_id) DO UPDATE
     SET external_id = tenants.external_id
 returning id, name, created_by_service_id, external_id, default_media_plane, default_media_plane_approved, media_plane_provider_config, storage_provider_config,
-    cors_allowed_origins, logo_key, website, recording_render_mode, updated_at, created_at
+    cors_allowed_origins, logo_key, website, recording_render_mode, recording_chat, updated_at, created_at
 ), seeded as (
     insert into tenant_artifact_policies (tenant_id)
     select id
@@ -119,6 +121,7 @@ select
     inserted.logo_key,
     inserted.website,
     inserted.recording_render_mode,
+    inserted.recording_chat,
     seeded.transcription_ceiling,
     seeded.transcription_default_mode,
     seeded.transcript_language,
@@ -138,6 +141,10 @@ set
     recording_render_mode = case
         when sqlc.arg(recording_render_mode_set)::boolean then sqlc.arg(recording_render_mode)::text
         else recording_render_mode
+    end,
+    recording_chat = case
+        when sqlc.arg(recording_chat_set)::boolean then sqlc.arg(recording_chat)::text
+        else recording_chat
     end,
     name = case
         when sqlc.arg(name_set)::boolean then sqlc.arg(name)::text
@@ -174,7 +181,7 @@ set
     updated_at = now()
 where id = sqlc.arg(id)
 returning id, name, created_by_service_id, external_id, default_media_plane, default_media_plane_approved, media_plane_provider_config, storage_provider_config,
-    cors_allowed_origins, logo_key, website, recording_render_mode, updated_at, created_at
+    cors_allowed_origins, logo_key, website, recording_render_mode, recording_chat, updated_at, created_at
 ), updated_policy as (
 update tenant_artifact_policies
 set
@@ -220,6 +227,7 @@ select
     updated_tenant.logo_key,
     updated_tenant.website,
     updated_tenant.recording_render_mode,
+    updated_tenant.recording_chat,
     updated_policy.transcription_ceiling,
     updated_policy.transcription_default_mode,
     updated_policy.transcript_language,

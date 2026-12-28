@@ -135,6 +135,7 @@ const allowedWebsites = z
 export const developerAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("set-default-transcript-language"), transcriptLanguage }),
   z.strictObject({ action: z.literal("set-recording-render-mode"), mode: z.enum(["on_demand", "automatic"]) }),
+  z.strictObject({ action: z.literal("set-recording-chat"), chat: z.enum(["shown", "hidden"]) }),
   z.strictObject({ action: z.literal("allowed-websites") }),
   z.strictObject({ action: z.literal("set-allowed-websites"), origins: allowedWebsites }),
   z.strictObject({ action: z.literal("create-key"), name, scopes: z.array(scope).min(1).max(10), expiresAt: z.iso.datetime(), idempotencyKey }),
@@ -228,7 +229,8 @@ export type SessionListDTO = {
 export type AllowedWebsitesDTO = { allowedWebsites: readonly string[] };
 export type TranscriptLanguageSettingsDTO = { transcriptLanguage: TranscriptLanguage };
 export type RecordingRenderSettingsDTO = { recordingRenderMode: Tenant["recording_render_mode"] };
-export type DeveloperDTO = AllowedWebsitesDTO & RecordingRenderSettingsDTO & Partial<TranscriptLanguageSettingsDTO> & { tenantId: Tenant["id"]; keys: KeyDTO[]; webhooks: WebhookDTO[]; nextKeyCursor: string | null; nextWebhookCursor: string | null };
+export type RecordingChatSettingsDTO = { recordingChat: Tenant["recording_chat"] };
+export type DeveloperDTO = AllowedWebsitesDTO & RecordingRenderSettingsDTO & RecordingChatSettingsDTO & Partial<TranscriptLanguageSettingsDTO> & { tenantId: Tenant["id"]; keys: KeyDTO[]; webhooks: WebhookDTO[]; nextKeyCursor: string | null; nextWebhookCursor: string | null };
 export type SecretDTO = { id: string; secret: string };
 export type ArtifactURLDTO = { url: string; expiresAt: string; method: string; headers: Readonly<Record<string, readonly string[]>> };
 export type DashboardErrorDTO = { error: { code: string; retryable?: true; retryAfterSeconds?: number } };
@@ -287,6 +289,7 @@ export type ActionResults = AccountActionResults & {
   "allowed-websites": AllowedWebsitesDTO;
   "set-allowed-websites": AllowedWebsitesDTO;
   "set-recording-render-mode": RecordingRenderSettingsDTO;
+  "set-recording-chat": RecordingChatSettingsDTO;
   "create-key": SecretDTO;
   "rotate-key": SecretDTO;
   "revoke-key": Ok;

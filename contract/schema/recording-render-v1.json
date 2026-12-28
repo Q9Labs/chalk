@@ -15,6 +15,7 @@
     "version": "decoded_media.v1",
     "audioSampleRateHz": 48000,
     "microphoneChannels": 1,
+    "screenAudioChannels": 2,
     "mixChannels": 2,
     "discontinuityReasons": ["packet_loss", "source_gap", "attempt_recovery", "decode_failure", "timestamp_regression"]
   },

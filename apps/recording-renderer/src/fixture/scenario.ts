@@ -7,10 +7,11 @@ import {
   type RecordingPresentationReactionV1,
   type RecordingPresentationTimelineV1,
 } from "@q9labsai/recording-presentation";
+import { LAST_WHITEBOARD_REVISION } from "./whiteboard-state.js";
 
 // A heavy Episode for the native compositor: three cameras, speaker changes,
-// a screen share with a gap, two whiteboard revisions, reactions, a raised
-// hand, a camera turning off, and a late joiner. Dev and benchmark use only.
+// a screen share with a gap, a whiteboard lesson, reactions, a raised
+// hand, chat, a camera turning off, and a late joiner. Dev and benchmark use only.
 
 export const RECORDING_ID = "00000000-0000-4000-8000-000000000201";
 export const EPISODE_ID = "00000000-0000-4000-8000-000000000202";
@@ -24,6 +25,14 @@ export const PEOPLE = [
 ] as const;
 const LATE_JOINER = { id: "00000000-0000-4000-8000-000000000214", name: "Jordan Park" };
 const REACTIONS: readonly RecordingPresentationReactionV1["value"][] = ["👍", "🎉", "❤️", "😂", "😮"];
+
+/** One after another they fill the most the picture holds, with a long message and other scripts. */
+const MESSAGES = [
+  { from: 0, text: "because the sun is closer in summer?" },
+  { from: 2, text: "no, it is because the Earth is tilted! So in June the north leans towards the sun, and in December it leans away from it, which is why the days get shorter" },
+  { from: 0, text: "شكرا، الآن فهمت الدرس" },
+  { from: 1, text: "ठीक है, 你好, Привет 🎉" },
+] as const;
 
 type EventDraft = RecordingPresentationEventV1 extends infer Event ? (Event extends { readonly sequence: number } ? Omit<Event, "sequence"> : never) : never;
 
@@ -74,6 +83,19 @@ function reactionEvents(durationMs: number): EventDraft[] {
   return events;
 }
 
+function chatEvents(durationMs: number): EventDraft[] {
+  const events: EventDraft[] = [];
+  for (let startMs = 20_000; startMs < durationMs - 10_000; startMs += 40_000) {
+    for (const [index, { from, text }] of MESSAGES.entries()) {
+      const { id, name } = PEOPLE[from];
+      const atMs = startMs + index * 1_500;
+      const sequence = events.length + 1;
+      events.push({ atMs, kind: "chat_message_added", message: { id: `message-${sequence}`, sequence, participantId: id, displayName: name, text, createdAtMs: atMs, displayTime: "10:47", attachments: [] } });
+    }
+  }
+  return events;
+}
+
 /** The screen share, both whiteboard revisions, the raised hand, the camera that turns off and the late joiner. */
 function sceneEvents(durationMs: number, sources: FixtureSources): EventDraft[] {
   const at = (fraction: number): number => momentAt(durationMs, fraction);
@@ -88,6 +110,7 @@ function sceneEvents(durationMs: number, sources: FixtureSources): EventDraft[] 
     { atMs: screenEndMs, kind: "participant_screen_share_changed", participantId: presenter, enabled: false },
     { atMs: screenEndMs, kind: "media_source_changed", source: { ...screen, visible: false } },
     { atMs: at(0.6), kind: "shared_content_changed", sharedContent: { kind: "whiteboard", sceneId: "scene-1", revision: 2, stateAssetId: revisionTwo } },
+    ...Array.from({ length: LAST_WHITEBOARD_REVISION - 2 }, (_, index): EventDraft => ({ atMs: at(0.61 + index * 0.017), kind: "shared_content_changed", sharedContent: { kind: "whiteboard", sceneId: "scene-1", revision: 3 + index, stateAssetId: revisionTwo } })),
     { atMs: at(0.75), kind: "shared_content_changed", sharedContent: { kind: "none" } },
     { atMs: at(0.75), kind: "participant_camera_changed", participantId: PEOPLE[2].id, enabled: false },
     { atMs: at(0.75), kind: "media_source_changed", source: { ...sources.cameras[2]!, visible: false } },
@@ -99,14 +122,15 @@ function sceneEvents(durationMs: number, sources: FixtureSources): EventDraft[] 
 
 export function fixtureTimeline(shape: FixtureShape, sources: FixtureSources, assets: readonly RecordingPresentationAssetV1[]): RecordingPresentationTimelineV1 {
   const { durationMs } = shape;
-  const drafts = [...reactionEvents(durationMs), ...sceneEvents(durationMs, sources)];
+  const chat = chatEvents(durationMs);
+  const drafts = [...reactionEvents(durationMs), ...chat, ...sceneEvents(durationMs, sources)];
   const events = drafts.sort((left, right) => left.atMs - right.atMs).map((event, index) => ({ ...event, sequence: index + 1 }));
   return parseRecordingPresentationTimelineV1({
     schemaVersion: "recording_presentation.v1",
     recordingId: RECORDING_ID,
     episodeId: EPISODE_ID,
     clock: { origin: "capture_ready", timebase: "recording_relative_ms", captureEpoch: 1, originAuthorityId: ORIGIN_AUTHORITY_ID, durationMs },
-    sourceCursors: { episodeControlStartRevision: 1, episodeControlEndRevision: 2, chatStartSequence: 0, chatEndSequence: 0, whiteboardStartRevision: 0, whiteboardEndRevision: 2, capturePlanStartRevision: 1, capturePlanEndRevision: 2 },
+    sourceCursors: { episodeControlStartRevision: 1, episodeControlEndRevision: 2, chatStartSequence: 0, chatEndSequence: chat.length, whiteboardStartRevision: 0, whiteboardEndRevision: LAST_WHITEBOARD_REVISION, capturePlanStartRevision: 1, capturePlanEndRevision: 2 },
     initial: {
       elapsedMs: 0,
       profile: {

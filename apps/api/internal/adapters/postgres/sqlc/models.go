@@ -1983,6 +1983,7 @@ type TelemetrySource struct {
 
 type Tenant struct {
 	RecordingRenderMode       string             `json:"recording_render_mode"`
+	RecordingChat             string             `json:"recording_chat"`
 	ID                        pgtype.UUID        `json:"id"`
 	Name                      string             `json:"name"`
 	DefaultRegion             pgtype.Text        `json:"default_region"`

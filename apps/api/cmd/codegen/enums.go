@@ -25,6 +25,8 @@ func fieldEnum(schemaName string, fieldName string) []string {
 		return artifactpolicy.TranscriptLanguageValues()
 	case "recording_render_mode":
 		return []string{"on_demand", "automatic"}
+	case "recording_chat":
+		return []string{"shown", "hidden"}
 	case "admission":
 		if schemaName == "AdmitEpisodeParticipantRequest" {
 			return []string{string(episodes.AdmissionPolicy), string(episodes.AdmissionDirect)}

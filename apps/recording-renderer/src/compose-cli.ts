@@ -6,8 +6,10 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { annotationGeometryArgs, audioArgs, muxArgs, overlayListFor, segmentArgs, segmentListFor, type ComposeOutput, type PlannedSource } from "./compose/plan.js";
 import { COMPOSE_RESULT_VERSION } from "./generated/render-contract.js";
-import { paintOverlays } from "./compose/overlay-files.js";
-import { createAnnotationTimeline, type AnnotationGeometry } from "./compose/annotation-timeline.js";
+import { createSceneArtist, type SceneArtist } from "./compose/overlay-files.js";
+import { drawPointers, pointedScreen } from "./compose/pointers.js";
+import { isVisualSource } from "./decoded-media.js";
+import { createAnnotationTimeline, writeOnPages, type AnnotationGeometry } from "./compose/annotation-timeline.js";
 import { buildSceneSpans, frameCountFor } from "./compose/scene.js";
 import { copySizeFor, denseKeyframeArgs, keyframeProbeArgs, needsDenseKeyframes, type FrameSize } from "./compose/seekable-copy.js";
 import { groupVideoSegments, splitVideoSegments, type VideoSegment } from "./compose/segments.js";
@@ -36,6 +38,8 @@ interface ComposeResultV1 {
 
 const running = new Set<ChildProcess>();
 
+/** Sizes in the picture are written for this width. */
+const DESIGN_WIDTH = 1_280;
 /** Long enough that starting FFmpeg is cheap, short enough that every core stays busy until the end. */
 const PIECE_SECONDS = 30;
 
@@ -60,7 +64,10 @@ async function main(): Promise<void> {
   await mkdir(workDirectory, { mode: 0o700 });
   try {
     const speech = detectSpeech(await readVoiceTracks(inputs.media, (sourceId) => inputs.mediaFiles.get(sourceId)!.path));
-    const spans = buildSceneSpans({ timeline: inputs.timeline, media: inputs.media, speech, presentedFiles: inputs.presentedFiles, startedAtMs: request.captureReadyAtMs }, output.fps, output);
+    const { live, timeline, media, presentedFiles } = inputs;
+    const artist = await createSceneArtist(inputs, output, FONTS_DIRECTORY);
+    const scenes = buildSceneSpans({ timeline, media, speech, presentedFiles, cards: live.cards, startedAtMs: request.captureReadyAtMs }, output.fps, output);
+    const spans = await artist.whiteboard.follow(writeOnPages(scenes, live.pageInk, output.fps), output.fps, output.width / DESIGN_WIDTH);
     const frameCount = frameCountFor(inputs.timeline.clock.durationMs, output.fps);
     const audioPath = join(workDirectory, "audio.m4a");
     const drawn = async (): Promise<readonly string[]> => {
@@ -69,7 +76,7 @@ async function main(): Promise<void> {
       const segments = splitVideoSegments(groupVideoSegments(spans), PIECE_SECONDS * output.fps, reshaped);
       const sources = await seekableSources(args.ffmpegPath, inputs, videos, segments, output, workDirectory);
       const composedSegments = await annotateSegments(args.ffmpegPath, inputs, segments, sources, output);
-      return await encodeSegments(args.ffmpegPath, composedSegments, sources, inputs, output, workDirectory);
+      return await encodeSegments(args.ffmpegPath, composedSegments, sources, inputs, artist, output, workDirectory);
     };
     const [segmentPaths] = await Promise.all([drawn(), runTool(args.ffmpegPath, audioArgs(inputs.mixPath, audioPath, frameCount, output), "ffmpeg audio")]);
 
@@ -94,19 +101,26 @@ async function main(): Promise<void> {
   }
 }
 
-async function annotateSegments(ffmpegPath: string, inputs: VerifiedRenderInputs, segments: readonly VideoSegment[], sources: ReadonlyMap<string, PlannedSource>, output: ComposeOutput): Promise<readonly { readonly segment: VideoSegment; readonly annotated: boolean }[]> {
+interface ComposedSegment {
+  readonly segment: VideoSegment;
+  readonly annotated: boolean;
+  /** Where the shared screen lies in the picture, once something is drawn over it. */
+  readonly geometry: readonly AnnotationGeometry[];
+}
+
+async function annotateSegments(ffmpegPath: string, inputs: VerifiedRenderInputs, segments: readonly VideoSegment[], sources: ReadonlyMap<string, PlannedSource>, output: ComposeOutput): Promise<readonly ComposedSegment[]> {
   const annotation = createAnnotationTimeline(inputs.annotation, output.fps);
-  const composedSegments = [];
+  const composedSegments: ComposedSegment[] = [];
   for (const segment of segments) {
-    const sourceId = annotation.sourceFor(segment);
-    const video = findAnnotationVideo(segment, sources, sourceId);
+    const inkedId = annotation.sourceFor(segment);
+    const video = findAnnotationVideo(segment, sources, inkedId ?? pointedScreen(segment, inputs.live.pointers, output.fps));
     if (!video) {
-      composedSegments.push({ segment, annotated: false });
+      composedSegments.push({ segment, annotated: false, geometry: [] });
       continue;
     }
     const { source, placement } = video;
     const geometry = await probeAnnotationGeometry(ffmpegPath, source, segment, placement, output);
-    composedSegments.push({ segment: annotation.apply(segment, video.sourceId, source.startMs, geometry), annotated: true });
+    composedSegments.push({ segment: inkedId === undefined ? segment : annotation.apply(segment, video.sourceId, source.startMs, geometry), annotated: inkedId !== undefined, geometry });
   }
   return composedSegments;
 }
@@ -118,23 +132,23 @@ function findAnnotationVideo(segment: VideoSegment, sources: ReadonlyMap<string,
   return source && placement ? { source, placement, sourceId } : undefined;
 }
 
-async function encodeSegments(ffmpegPath: string, composedSegments: readonly { readonly segment: VideoSegment; readonly annotated: boolean }[], sources: ReadonlyMap<string, PlannedSource>, inputs: VerifiedRenderInputs, output: ComposeOutput, workDirectory: string): Promise<readonly string[]> {
-  const overlays = await paintOverlays(
+async function encodeSegments(ffmpegPath: string, composedSegments: readonly ComposedSegment[], sources: ReadonlyMap<string, PlannedSource>, inputs: VerifiedRenderInputs, artist: SceneArtist, output: ComposeOutput, workDirectory: string): Promise<readonly string[]> {
+  const overlays = await artist.paint(
     composedSegments.flatMap(({ segment }) => segment.spans),
-    inputs,
-    output,
     workDirectory,
-    FONTS_DIRECTORY,
   );
-  return mapPerCore(composedSegments, output, async ({ segment, annotated }, index) => {
+  return mapPerCore(composedSegments, output, async ({ segment, annotated, geometry }, index) => {
     const listPath = join(workDirectory, `overlays-${index}.ffconcat`);
     const segmentPath = join(workDirectory, `segment-${index}.ts`);
+    // Every scene the page ink and the whiteboard camera cut must start on its own frame.
+    const frameAccurate = annotated || segment.spans.some(({ scene }) => scene.tiles.some((tile) => (tile.kind === "document" && tile.ink !== undefined) || tile.kind === "whiteboard"));
+    const pointers = await drawPointers(segment, geometry, { tracks: inputs.live.pointers, fps: output.fps, pageSize: artist.loadAsset }, join(workDirectory, `pointer-${index}`));
     await writeFile(
       listPath,
-      overlayListFor(segment, (sceneKey) => overlays.get(sceneKey)!, output.fps, annotated),
+      overlayListFor(segment, (sceneKey) => overlays.get(sceneKey)!, output.fps, frameAccurate),
       { mode: 0o600 },
     );
-    await runTool(ffmpegPath, segmentArgs(segment, sources, listPath, segmentPath, { ...output, threads: 1 }), `ffmpeg segment ${index}`);
+    await runTool(ffmpegPath, segmentArgs(segment, sources, listPath, segmentPath, { ...output, threads: 1 }, pointers), `ffmpeg segment ${index}`);
     return segmentPath;
   });
 }
@@ -152,7 +166,7 @@ interface RecordedVideo {
 async function recordedVideos(ffmpegPath: string, inputs: VerifiedRenderInputs, output: ComposeOutput): Promise<readonly RecordedVideo[]> {
   const videos = inputs.media.sources.flatMap((source) => {
     const file = inputs.mediaFiles.get(source.sourceId);
-    return source.kind === "microphone" || file === undefined ? [] : [{ source, path: file.path }];
+    return !isVisualSource(source) || file === undefined ? [] : [{ source, path: file.path }];
   });
   return await mapPerCore(videos, output, async ({ source, path }) => {
     const pictures = (await runTool(ffprobePathFor(ffmpegPath), keyframeProbeArgs(path), "ffprobe"))

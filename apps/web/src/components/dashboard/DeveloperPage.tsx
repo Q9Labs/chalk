@@ -90,7 +90,14 @@ export function DeveloperPage() {
         onEdit={(webhook) => setOpen({ kind: "edit-endpoint", webhook })}
         onMore={(page) => update((value) => ({ ...value, webhooks: [...value.webhooks, ...page.webhooks], nextWebhookCursor: page.nextWebhookCursor }))}
       />
-      <CallsPanel renderMode={data.recordingRenderMode} language={data.transcriptLanguage ?? "auto"} onRenderMode={(recordingRenderMode) => update((value) => ({ ...value, recordingRenderMode }))} onLanguage={(transcriptLanguage) => update((value) => ({ ...value, transcriptLanguage }))} />
+      <CallsPanel
+        renderMode={data.recordingRenderMode}
+        chat={data.recordingChat}
+        onChat={(recordingChat) => update((value) => ({ ...value, recordingChat }))}
+        language={data.transcriptLanguage ?? "auto"}
+        onRenderMode={(recordingRenderMode) => update((value) => ({ ...value, recordingRenderMode }))}
+        onLanguage={(transcriptLanguage) => update((value) => ({ ...value, transcriptLanguage }))}
+      />
       <AppsPanel />
       <DeveloperDialogs open={open} origins={origins} onOpen={setOpen} update={update} onExpandWebhook={setExpanded} showSecret={showSecret} />
     </Shell>

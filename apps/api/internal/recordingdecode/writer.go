@@ -242,7 +242,7 @@ func validateRequest(ctx context.Context, request Request) error {
 	}
 	included := make(map[recordingpresentation.MediaKind]struct{}, len(request.IncludedSourceKinds))
 	for _, kind := range request.IncludedSourceKinds {
-		if kind != recordingpresentation.MediaKindMicrophone && kind != recordingpresentation.MediaKindCamera && kind != recordingpresentation.MediaKindScreenShare {
+		if !kind.Audible() && !kind.Visual() {
 			return fmt.Errorf("%w: included source kind", ErrInvalidRequest)
 		}
 		if _, exists := included[kind]; exists {
@@ -420,10 +420,10 @@ func validateBundleAuthority(request Request, file BundleFile, bundle recordingb
 
 func validateTrackKind(kind recordingpresentation.MediaKind, codec string) error {
 	codec = strings.ToLower(strings.TrimSpace(codec))
-	if kind == recordingpresentation.MediaKindMicrophone && codec == "opus" {
+	if kind.Audible() && codec == "opus" {
 		return nil
 	}
-	if (kind == recordingpresentation.MediaKindCamera || kind == recordingpresentation.MediaKindScreenShare) && (codec == "vp8" || codec == "h264") {
+	if kind.Visual() && (codec == "vp8" || codec == "h264") {
 		return nil
 	}
 	return fmt.Errorf("%w: presentation kind cannot decode codec: kind %q codec %q", ErrInvalidBundle, kind, codec)

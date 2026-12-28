@@ -41,6 +41,9 @@ func prepareUpdateTenantInput(input *UpdateTenantInput) error {
 	if err := prepareRecordingRenderMode(input.RecordingRenderMode); err != nil {
 		return err
 	}
+	if err := prepareRecordingChat(input.RecordingChat); err != nil {
+		return err
+	}
 	if input.Name.Set {
 		if input.Name.Value == nil {
 			return ErrInvalidTenantName
@@ -62,6 +65,19 @@ func prepareUpdateTenantInput(input *UpdateTenantInput) error {
 		return err
 	}
 	return prepareArtifactPolicyUpdate(&input.ArtifactPolicy)
+}
+
+func prepareRecordingChat(field utilities.OptionalString) error {
+	if !field.Set {
+		return nil
+	}
+	if field.Value != nil {
+		switch RecordingChat(*field.Value) {
+		case RecordingChatShown, RecordingChatHidden:
+			return nil
+		}
+	}
+	return ErrInvalidTenantField
 }
 
 func prepareRecordingRenderMode(field utilities.OptionalString) error {

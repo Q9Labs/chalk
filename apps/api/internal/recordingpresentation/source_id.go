@@ -18,7 +18,19 @@ const (
 	MediaKindMicrophone  MediaKind = "microphone"
 	MediaKindCamera      MediaKind = "camera"
 	MediaKindScreenShare MediaKind = "screen_share"
+	// MediaKindScreenAudio is the sound of a shared tab. It belongs to nobody's voice, so no transcript reads it.
+	MediaKindScreenAudio MediaKind = "screen_audio"
 )
+
+// Audible reports whether the source is sound, which a video plays but never shows.
+func (kind MediaKind) Audible() bool {
+	return kind == MediaKindMicrophone || kind == MediaKindScreenAudio
+}
+
+// Visual reports whether the source is a picture.
+func (kind MediaKind) Visual() bool {
+	return kind == MediaKindCamera || kind == MediaKindScreenShare
+}
 
 type MediaSourceIdentity struct {
 	RecordingID           string
@@ -35,7 +47,7 @@ type MediaSourceIdentity struct {
 func SourceID(input MediaSourceIdentity) (string, error) {
 	if input.RecordingID == "" || input.ParticipantID == "" || input.TrackID == "" ||
 		input.ParticipantGeneration <= 0 || input.Epoch <= 0 ||
-		(input.Kind != MediaKindMicrophone && input.Kind != MediaKindCamera && input.Kind != MediaKindScreenShare) {
+		(!input.Kind.Audible() && !input.Kind.Visual()) {
 		return "", ErrInvalidSourceIdentity
 	}
 

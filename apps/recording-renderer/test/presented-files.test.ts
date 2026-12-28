@@ -27,7 +27,7 @@ const timeline = fixtureTimeline({ ...SIZE, durationMs: DURATION_MS }, { cameras
 ]);
 /** What the big area shows at `second`. */
 function sharedAt(second: number, presentedFiles: readonly PresentedMoment[]): string | undefined {
-  const spans = buildSceneSpans({ timeline, media: { sources: [], discontinuities: [] }, speech: { speaking: [], turns: [] }, presentedFiles, startedAtMs: 0 }, 1, SIZE);
+  const spans = buildSceneSpans({ timeline, media: { sources: [], discontinuities: [] }, speech: { speaking: [], turns: [] }, presentedFiles, cards: [], startedAtMs: 0 }, 1, SIZE);
   const tile = spans.find(({ startFrame, endFrame }) => startFrame <= second && second < endFrame)?.scene.tiles[0];
   return tile?.kind === "document" ? tile.pageAssetId : tile?.kind;
 }

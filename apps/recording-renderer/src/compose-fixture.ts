@@ -4,6 +4,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { deriveRecordingMediaSourceId, type RecordingMediaSourceV1, type RecordingPresentationAssetV1 } from "@q9labsai/recording-presentation";
 import { parseDecodedMediaIndexV1 } from "./decoded-media.js";
+import { FIXTURE_STARTED_AT_MS, liveMoments } from "./fixture/live-moments.js";
 import { EPISODE_ID, fixtureTimeline, momentAt, ORIGIN_AUTHORITY_ID, PEOPLE, RECORDING_ID, type FixtureSources } from "./fixture/scenario.js";
 import { presentedPage, presentedFiles } from "./fixture/presented-files.js";
 import { whiteboardState } from "./fixture/whiteboard-state.js";
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
     height: args.height,
     fps: args.fps,
     duration_ms: duration,
-    capture_ready_at_ms: Date.UTC(2026, 11, 27, 10, 47),
+    capture_ready_at_ms: FIXTURE_STARTED_AT_MS,
   });
   process.stdout.write(`${JSON.stringify({ requestPath, resultPath: join(args.outputDirectory, "compose-result.json"), outputPath: join(args.outputDirectory, "export.mp4") })}\n`);
 }
@@ -89,10 +90,12 @@ async function writePresentedAssets(assetsDirectory: string, duration: number): 
   const [tall, wide] = pages.map(({ id }) => id);
   const files = presentedFiles([
     { atMs: momentAt(duration, 0.76), page: { assetId: tall!, startedAtMs: momentAt(duration, 0.76) } },
+    { atMs: momentAt(duration, 0.8), page: { assetId: tall!, startedAtMs: momentAt(duration, 0.76), view: { zoom: 150, center: { x: 32_768, y: 14_000 } } } },
     { atMs: momentAt(duration, 0.88), page: { assetId: wide!, startedAtMs: momentAt(duration, 0.76) } },
     { atMs: momentAt(duration, 0.96), page: null },
   ]);
-  return [...pages, await writeAsset(assetsDirectory, { id: "presented_files", kind: "presented_files", contentType: "application/json" }, files)];
+  const sidecar = (kind: "presented_files" | "live_moments", bytes: Buffer) => writeAsset(assetsDirectory, { id: kind, kind, contentType: "application/json" }, bytes);
+  return [...pages, await sidecar("presented_files", files), await sidecar("live_moments", liveMoments(duration, tall!))];
 }
 
 async function writeAsset(assetsDirectory: string, asset: Pick<RecordingPresentationAssetV1, "id" | "kind" | "contentType">, bytes: Uint8Array): Promise<RecordingPresentationAssetV1> {
