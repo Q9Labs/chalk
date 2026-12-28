@@ -8,6 +8,7 @@ import (
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
+	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
 )
 
 // A capture may keep a track's media only while the plan records that track: a mute, a removal or a stop ends it, and
@@ -136,6 +137,10 @@ func (r *captureReview) finish(ctx context.Context) {
 
 // mediaFailed ends the media after a reader failed, once the media before the failure is settled.
 func (r *captureReview) mediaFailed(ctx context.Context, failure error) error {
+	failure = r.closed(ctx, failure)
+	if errors.Is(failure, capturesignaling.ErrMediaStopped) || errors.Is(failure, context.Canceled) {
+		return failure // the class or the recorder stopped, and the media with it
+	}
 	r.finish(ctx)
 	return errors.Join(failure, r.writer.endMedia(r.attempt.config.Now()))
 }

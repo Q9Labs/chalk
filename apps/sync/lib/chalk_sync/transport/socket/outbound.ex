@@ -56,8 +56,8 @@ defmodule ChalkSync.Transport.Socket.Outbound do
       :empty ->
         {:ok, state}
 
-      {:error, _reason} ->
-        Lifecycle.stop(state, 1012, "delivery recovery required", :delivery_failure)
+      {:error, reason} ->
+        Lifecycle.delivery_failed(state, reason)
     end
   end
 end

@@ -57,7 +57,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationClaims do
            Database.alternate_connection(episode),
            SQL.read_operation(),
            Scope.episode(episode) ++ [id],
-           timeout: 1_000
+           timeout: 2_000
          ) do
       {:ok, %{rows: [row]}} -> {:ok, ExternalOperationRecord.from_row(row)}
       {:ok, %{rows: []}} -> :not_found

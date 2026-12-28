@@ -42,12 +42,12 @@ test("an API error that is JSON keeps its code", async () => {
 
 test("a webhook catcher that answers HTML or an error is named as the webhook transport", async () => {
   const html = await serve(200, "text/html", "<!DOCTYPE html>");
-  const limited = await serve(429, "application/json", "{}");
+  const refused = await serve(403, "application/json", "{}");
   try {
     assert.deepEqual(await publicLine("setup-or-capture", () => catcherRequest(html.url, "/token", "POST", {})), ["PROOF setup-or-capture: failed (webhook-transport)"]);
-    assert.deepEqual(await publicLine("setup-or-capture", () => catcherRequest(limited.url, "/token", "POST", {})), ["PROOF setup-or-capture: failed (webhook-transport)"]);
+    assert.deepEqual(await publicLine("setup-or-capture", () => catcherRequest(refused.url, "/token", "POST", {})), ["PROOF setup-or-capture: failed (webhook-transport)"]);
   } finally {
     html.close();
-    limited.close();
+    refused.close();
   }
 });

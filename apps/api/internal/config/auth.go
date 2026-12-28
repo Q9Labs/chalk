@@ -10,6 +10,7 @@ import (
 
 const (
 	APIAddress            = "CHALK_API_ADDR"
+	APIStandIn            = "CHALK_API_STAND_IN"
 	APICORSAllowedOrigins = "CHALK_API_CORS_ALLOWED_ORIGINS"
 	APIRateLimits         = "CHALK_API_RATE_LIMITS"
 	APITrustedProxyCIDRs  = "CHALK_API_TRUSTED_PROXY_CIDRS"
@@ -35,6 +36,8 @@ type APIConfig struct {
 	OAuth                          OAuthConfig
 
 	TrustedProxyCIDRs []string
+	// StandIn is set for the copy that serves while a deploy restarts the API. It runs no background jobs.
+	StandIn bool
 }
 
 // OAuthConfig turns on OAuth for the hosted MCP server. A zero Issuer keeps it off.

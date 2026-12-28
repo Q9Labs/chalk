@@ -1,5 +1,7 @@
 // @ts-check
 // The verdict commands that open one thing: an item, a resolved entry, a day, or a check run on demand.
+import { runRelease } from "./live/release.mjs";
+import { runSweep } from "./live/sweep-text.mjs";
 import { BACKSTOPS } from "./proof/verdict.mjs";
 import { check, standing } from "./proof/check.mjs";
 import { localDate, localMidnight, ref } from "./output/format.mjs";
@@ -18,6 +20,12 @@ import { UTC_TENANT, candidates, itemsIn, statusFor, tenantOf, rangeOf, rangeArg
 /** @typedef {import("./diagnose.mjs").Session} Session */
 /** @typedef {import("./diagnose.mjs").Command} Command */
 /** @typedef {{ scope: import("./proof/check.mjs").Scope, shown: Record<string, unknown>, tz: string } | { view: View }} CheckTarget */
+
+/** The commands that judge every Episode of a window of the live stores, so they open no world. */
+export const WINDOW_COMMANDS = new Map([
+  ["sweep", runSweep],
+  ["release", runRelease],
+]);
 
 /** A symptom is a check's code or a backstop; a misspelt one would read as a clean scope, so it is a usage error. */
 export function symptomCode(/** @type {Session} */ session, /** @type {string} */ code) {

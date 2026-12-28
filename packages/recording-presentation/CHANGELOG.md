@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Accept `presented_files` and `presented_page` assets in Recording timelines: which page of a presented file was up at each moment, and the page pictures.
+
 ## 0.1.3
 
 - The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).

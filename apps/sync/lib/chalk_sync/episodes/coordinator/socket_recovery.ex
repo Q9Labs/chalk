@@ -9,6 +9,9 @@ defmodule ChalkSync.Episodes.Coordinator.SocketRecovery do
   alias ChalkSync.Stateholder.Recovery
   alias ChalkSync.Transport.OutboundQueue
 
+  @missed_page_limit_ms 10_000
+  @missed_page_wait_ms 250
+
   def activate_socket_recovery(state, socket, subscriber, recovery) do
     if Subscribers.compatible_head?(state.head, recovery.head) do
       recovery_id = ProtocolV1.recovery_id()
@@ -60,7 +63,8 @@ defmodule ChalkSync.Episodes.Coordinator.SocketRecovery do
           id: recovery_id,
           cursor: recovery.replay_cursor,
           queued_kind: if(recovery.mode == :terminal, do: :terminal_welcome, else: :welcome),
-          expected_ack: nil
+          expected_ack: nil,
+          missed_since: nil
         },
         optional_recovery_ack: optional_ack
     }
@@ -83,17 +87,18 @@ defmodule ChalkSync.Episodes.Coordinator.SocketRecovery do
         %{recovery: %{mode: :replay} = recovery} = subscriber
       )
       when recovery.cursor < recovery.head.revision do
-    case Stateholder.recovery_page(
-           subscriber.identity.episode,
-           recovery.cursor,
-           recovery.head.revision
-         ) do
+    case missed_page(socket, subscriber.identity.episode, recovery) do
       {:ok, [_ | _] = events} ->
         case ProtocolV1.recovery_page(events, recovery.id) do
           {:ok, encoded, last_revision} ->
             next = %{
               subscriber
-              | recovery: %{recovery | cursor: last_revision, queued_kind: :page}
+              | recovery: %{
+                  recovery
+                  | cursor: last_revision,
+                    queued_kind: :page,
+                    missed_since: nil
+                }
             }
 
             last = List.last(events)
@@ -120,7 +125,7 @@ defmodule ChalkSync.Episodes.Coordinator.SocketRecovery do
         {:error, reason}
 
       {:retryable, _reason} ->
-        {:error, :dependency_unavailable}
+        ask_again(socket, subscriber)
     end
   end
 
@@ -135,6 +140,26 @@ defmodule ChalkSync.Episodes.Coordinator.SocketRecovery do
 
     next = %{subscriber | recovery: %{recovery | queued_kind: :complete}}
     reserve_recovery_frame(socket, next, encoded, false, nil)
+  end
+
+  # The socket may have closed while its question waited here. Nobody needs the page then.
+  defp missed_page(socket, episode, recovery) do
+    if Process.alive?(socket),
+      do: Stateholder.recovery_page(episode, recovery.cursor, recovery.head.revision),
+      else: {:error, :socket_closed}
+  end
+
+  # A database too busy for one page is no reason to send the person back to the hello.
+  defp ask_again(socket, %{recovery: recovery} = subscriber) do
+    now = System.monotonic_time(:millisecond)
+    since = recovery.missed_since || now
+
+    if now - since < @missed_page_limit_ms do
+      Process.send_after(socket, {:sync_recovery_advance, self()}, @missed_page_wait_ms)
+      {:ok, %{subscriber | recovery: %{recovery | missed_since: since}}}
+    else
+      {:error, :dependency_unavailable}
+    end
   end
 
   defp reserve_recovery_frame(socket, subscriber, encoded, replay_page?, acknowledgement) do

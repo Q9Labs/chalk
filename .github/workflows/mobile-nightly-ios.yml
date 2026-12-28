@@ -75,8 +75,6 @@ jobs:
         run: bash apps/mobile/scripts/release/publish-nightly-ios.sh decide
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         if: steps.decide.outputs.build == 'true'
-        with:
-          version: 12.8.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: steps.decide.outputs.build == 'true'
         with:

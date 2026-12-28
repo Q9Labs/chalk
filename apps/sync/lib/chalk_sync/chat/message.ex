@@ -46,12 +46,22 @@ defmodule ChalkSync.Chat.Repository.Message do
     }
   end
 
-  def encoded_bytes(message) do
-    message
-    |> wire()
-    |> JSON.encode!()
-    |> byte_size()
+  @doc "The message as the database wrote it for the clients."
+  def from_wire(frame) do
+    %{
+      message_id: frame["message_id"],
+      client_message_id: frame["client_message_id"],
+      sequence: frame["sequence"],
+      participant_id: frame["participant_id"],
+      display_name: frame["display_name"],
+      text: frame["text"],
+      attachments: attachments(frame["attachments"]),
+      created_at: frame["created_at"]
+    }
   end
+
+  @doc "A `chat_message` frame for a client that knows no reactions on it."
+  def without_reactions(frame), do: Map.drop(frame, ["reactions", "reaction_revision"])
 
   def wire(message, version \\ 2) do
     frame = %{
@@ -67,7 +77,7 @@ defmodule ChalkSync.Chat.Repository.Message do
       "reaction_revision" => Map.get(message, :reaction_revision, "0")
     }
 
-    frame = if version == 2, do: frame, else: Map.drop(frame, ["reactions", "reaction_revision"])
+    frame = if version == 2, do: frame, else: without_reactions(frame)
 
     Map.put(
       frame,
@@ -96,11 +106,6 @@ defmodule ChalkSync.Chat.Repository.Message do
       "mime_type" => attachment.mime_type,
       "byte_length" => attachment.byte_length
     }
-  end
-
-  def iso_datetime(value) do
-    {:ok, datetime, 0} = DateTime.from_iso8601(value)
-    datetime
   end
 
   defp timestamp_to_iso8601(%DateTime{} = value) do

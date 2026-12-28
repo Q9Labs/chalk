@@ -13,8 +13,8 @@ defmodule ChalkSync.AgentCards.Repository do
   @snapshot_bytes 960_000
 
   # The person's socket waits for these reads and reads again by itself after a failure. DBConnection would run a
-  # timed-out read up to 3 more times first, and the socket would answer nothing for 4 s.
-  @one_try [timeout: 1_000, checkout_retries: 0]
+  # timed-out read up to 3 more times first, and the socket would answer nothing for 8 s.
+  @one_try [timeout: 2_000, checkout_retries: 0]
 
   @doc """
   The frames that rebuild one participant's agents state: an `agents_snapshot`, then any answers that did not fit in
@@ -53,7 +53,7 @@ defmodule ChalkSync.AgentCards.Repository do
       fn ->
         params = [UUID.dump!(episode.tenant_id), UUID.dump!(episode.episode_id), card_id]
 
-        case Postgrex.query(Database.connection(episode, 1), card_sql(), params, timeout: 1_000) do
+        case Postgrex.query(Database.connection(episode, 1), card_sql(), params, timeout: 2_000) do
           {:ok, %{rows: [[payload, sender]]}} ->
             {:ok, Map.put(payload, "sender_participant_id", UUID.load!(sender))}
 
@@ -80,7 +80,7 @@ defmodule ChalkSync.AgentCards.Repository do
         ]
 
         case Postgrex.query(Database.connection(episode, 1), response_sql(), params,
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: [[payload, sender]]}} ->
             {:ok, %{response: payload, sender_participant_id: UUID.load!(sender)}}
@@ -104,7 +104,7 @@ defmodule ChalkSync.AgentCards.Repository do
                Database.connection(episode, 1),
                "select id from participants where tenant_id = $1 and episode_id = $2 and status in ('joining', 'active')",
                [UUID.dump!(episode.tenant_id), UUID.dump!(episode.episode_id)],
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: rows}} -> {:ok, MapSet.new(rows, fn [id] -> UUID.load!(id) end)}
           _ -> {:retryable, :dependency_unavailable}
@@ -136,7 +136,7 @@ defmodule ChalkSync.AgentCards.Repository do
         ]
 
         case Postgrex.query(Database.connection(episode, 1), private_message_sql(), params,
-               timeout: 1_000
+               timeout: 2_000
              ) do
           {:ok, %{rows: [row]}} -> {:ok, private_message_row(row)}
           {:ok, %{rows: []}} -> {:error, :not_found}

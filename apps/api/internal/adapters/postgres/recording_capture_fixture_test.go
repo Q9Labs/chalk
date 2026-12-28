@@ -53,6 +53,13 @@ func newCaptureRetryFixture(t *testing.T) (pgx.Tx, postgres.RecordingPipelineRep
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	repository, identity := newCaptureRetryRecording(t, tx)
+	return tx, repository, identity
+}
+
+// newCaptureRetryRecording adds a class with its Recording, in a tenant of its own.
+func newCaptureRetryRecording(t *testing.T, tx pgx.Tx) (postgres.RecordingPipelineRepository, captureplane.CaptureIdentity) {
+	t.Helper()
 	identity := captureplane.CaptureIdentity{TenantID: newCaptureRetryID(t), SpaceID: newCaptureRetryID(t), EpisodeID: newCaptureRetryID(t), RecordingID: newCaptureRetryID(t)}
 	execCleanupFixture(t, tx, `insert into tenants(id,name) values($1,'capture retry fixture')`, identity.TenantID.Bytes())
 	execCleanupFixture(t, tx, `insert into spaces(id,name,tenant_id,slug,media_plane) values($1,'capture retry fixture',$2,'capture-retry','chalk_sfu')`, identity.SpaceID.Bytes(), identity.TenantID.Bytes())
@@ -76,5 +83,5 @@ func newCaptureRetryFixture(t *testing.T) (pgx.Tx, postgres.RecordingPipelineRep
 	}
 	// A capture is claimable once someone in the call publishes media (#1910).
 	publishInRecordingEpisode(t, tx, identity.RecordingID)
-	return tx, repository, identity
+	return repository, identity
 }
