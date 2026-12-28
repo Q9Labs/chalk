@@ -328,10 +328,15 @@ async function resizeAndReconnect(a: Page, b: Page, follower: BrowserContext) {
   for (const page of [a, b]) await expect.poll(() => page.evaluate(zoomLabel)).toBe("100%");
   await b.locator(".chalk-board-chip").filter({ hasText: "Following BoardA" }).waitFor();
   await follower.setOffline(true);
+  // The follower is away for this stroke, so only the reconnect can bring it.
+  await drawStroke(a, { x: 0.6, y: 0.6 }, { x: 0.62, y: 0.61 });
+  await expect.poll(() => a.locator(".chalk-board").getAttribute("data-elements")).toBe("4");
+  expect(await b.locator(".chalk-board").getAttribute("data-elements")).toBe("3");
   await follower.setOffline(false);
+  await expect.poll(() => b.locator(".chalk-board").getAttribute("data-elements"), { timeout: 20000 }).toBe("4");
   await b.locator(".chalk-board-chip").filter({ hasText: "Following BoardA" }).waitFor();
   await drawStroke(a, { x: 0.3, y: 0.35 }, { x: 0.32, y: 0.36 });
-  await expect.poll(() => b.locator(".chalk-board").getAttribute("data-elements"), { timeout: 20000 }).toBe("4");
+  await expect.poll(() => b.locator(".chalk-board").getAttribute("data-elements"), { timeout: 20000 }).toBe("5");
   expect(await b.locator(".chalk-board").getAttribute("data-proof-zooms")).toBe("100%");
 }
 
@@ -351,7 +356,7 @@ async function checkManualZoom(a: Page, b: Page) {
   await chooseTileOption(b, "BoardA", "Follow");
   await b.locator(".chalk-board-chip").filter({ hasText: "Following BoardA" }).waitFor();
   await drawStroke(a, { x: 0.7, y: 0.3 }, { x: 0.72, y: 0.32 });
-  await expect.poll(() => b.locator(".chalk-board").getAttribute("data-elements")).toBe("5");
+  await expect.poll(() => b.locator(".chalk-board").getAttribute("data-elements")).toBe("6");
   await expect.poll(() => b.evaluate(zoomLabel)).toBe("125%");
   await b.getByRole("button", { name: "Fit to content", exact: true }).click();
   await expect.poll(() => b.evaluate(zoomLabel)).not.toBe("125%");
