@@ -1058,6 +1058,9 @@ type RecordingPresentedFile struct {
 	DocumentID  pgtype.UUID `json:"document_id"`
 	Page        pgtype.Int4 `json:"page"`
 	StartedAtMs pgtype.Int8 `json:"started_at_ms"`
+	Zoom        pgtype.Int4 `json:"zoom"`
+	ViewX       pgtype.Int4 `json:"view_x"`
+	ViewY       pgtype.Int4 `json:"view_y"`
 }
 
 type RecordingRenderCommit struct {
@@ -1776,6 +1779,8 @@ type SyncPresentingDocument struct {
 	Page                int32       `json:"page"`
 	Zoom                int32       `json:"zoom"`
 	StartedAtMs         int64       `json:"started_at_ms"`
+	ViewX               pgtype.Int4 `json:"view_x"`
+	ViewY               pgtype.Int4 `json:"view_y"`
 }
 
 type SyncPresentingReceipt struct {

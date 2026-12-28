@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On a zoomed file, students follow where the presenter scrolls. A student who scrolls stays where they are until they press "Back to" the presenter, as when they turn a page. The next page of a zoomed file starts from its top for everyone.
+
 ## 6.6.9
 
 - A tile and the people list say "reconnecting" only when Sync lost the person and no packets arrive from them, so a person whose voice still comes through is not shown as reconnecting (#2107).

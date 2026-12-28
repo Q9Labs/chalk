@@ -93,6 +93,12 @@ func mapPresentedFiles(rows []sqlc.ListRecordingPresentedFilesRow) []recordingpr
 		if row.DocumentID.Valid {
 			fact.DocumentID = utilities.IDFromBytes(row.DocumentID.Bytes).String()
 		}
+		if row.Zoom.Valid && row.Zoom.Int32 != recordingpresentation.WholePageZoom {
+			fact.View = &recordingpresentation.PageView{Zoom: row.Zoom.Int32}
+			if row.ViewX.Valid && row.ViewY.Valid {
+				fact.View.Center = &recordingpresentation.PagePoint{X: row.ViewX.Int32, Y: row.ViewY.Int32}
+			}
+		}
 		facts = append(facts, fact)
 	}
 	return facts

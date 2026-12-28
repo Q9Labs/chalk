@@ -39,7 +39,13 @@ function isState(value: unknown): value is Wire["State"] {
 
 function isDocument(value: unknown): value is Wire["Document"] {
   const document = record(value);
-  return document !== null && typeof document.document_id === "string" && typeof document.presenter_id === "string" && Number.isSafeInteger(document.page) && Number.isSafeInteger(document.zoom) && Number.isSafeInteger(document.started_at_ms);
+  return document !== null && typeof document.document_id === "string" && typeof document.presenter_id === "string" && Number.isSafeInteger(document.page) && Number.isSafeInteger(document.zoom) && isView(document.view) && Number.isSafeInteger(document.started_at_ms);
+}
+
+function isView(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  const view = record(value);
+  return view !== null && Number.isSafeInteger(view.x) && Number.isSafeInteger(view.y);
 }
 
 function isResult(value: unknown): value is Wire["CommandResult"] {

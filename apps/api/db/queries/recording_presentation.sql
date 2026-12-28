@@ -243,7 +243,7 @@ where saved.recording_id = sqlc.arg(recording_id)
 order by saved.at_ms, saved.ordinal;
 
 -- name: ListRecordingPresentedFiles :many
-select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, page.image_key
+select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, moment.zoom, moment.view_x, moment.view_y, page.image_key
 from recording_presented_files moment
 join recordings recording on recording.id = moment.recording_id and recording.tenant_id = sqlc.arg(tenant_id)
 left join presenting_document_pages page

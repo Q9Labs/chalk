@@ -13,6 +13,10 @@ function isWithin(candidate, parent) {
   return candidate === parent || candidate.startsWith(`${parent}/`);
 }
 
+function isSentence(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
 function validRelativePath(candidate) {
   return typeof candidate === "string" && candidate.length > 0 && !candidate.includes("\\") && !path.posix.isAbsolute(candidate) && !path.win32.isAbsolute(candidate) && path.posix.normalize(candidate) === candidate && candidate !== "." && candidate !== ".." && !candidate.startsWith("../");
 }
@@ -110,7 +114,8 @@ export function validateFeatureMap(featureMap, options = {}) {
       continue;
     }
     featuresByName.set(feature.name, feature);
-    if (typeof feature.summary !== "string" || !feature.summary.trim()) errors.push(`Feature ${feature.name} needs a summary`);
+    if (!isSentence(feature.summary)) errors.push(`Feature ${feature.name} needs a summary`);
+    if (!isSentence(feature.classVideo)) errors.push(`Feature ${feature.name} needs classVideo: say what of it a class video shows or plays, or "Not in the video." and why.`);
     if (!Array.isArray(feature.paths) || feature.paths.some((entry) => typeof entry !== "string")) {
       errors.push(`Feature ${feature.name} must have a paths array of strings`);
       continue;

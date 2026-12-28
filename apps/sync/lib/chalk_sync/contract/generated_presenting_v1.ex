@@ -17,6 +17,17 @@ defmodule ChalkSync.Contract.GeneratedPresentingV1 do
     }
   }
   @definitions %{
+    "View" => %{
+      "description" =>
+        "The page point in the middle of the presenter's view, in 65,535ths of the page. 0 and 65535 also mean that the view reaches that edge.",
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["x", "y"],
+      "properties" => %{
+        "x" => %{"type" => "integer", "minimum" => 0, "maximum" => 65_535},
+        "y" => %{"type" => "integer", "minimum" => 0, "maximum" => 65_535}
+      }
+    },
     "Document" => %{
       "type" => "object",
       "additionalProperties" => false,
@@ -26,6 +37,11 @@ defmodule ChalkSync.Contract.GeneratedPresentingV1 do
         "presenter_id" => %{"type" => "string", "format" => "uuid"},
         "page" => %{"type" => "integer", "minimum" => 1, "maximum" => 10_000},
         "zoom" => %{"type" => "integer", "minimum" => 25, "maximum" => 400},
+        "view" => %{
+          "description" =>
+            "The part of a zoomed page the presenter looks at, or null while it is the start of the page. A Sync that sends this key also takes it in SetState.",
+          "oneOf" => [%{"$ref" => "#/$defs/View"}, %{"type" => "null"}]
+        },
         "started_at_ms" => %{
           "type" => "integer",
           "minimum" => 0,
@@ -64,7 +80,8 @@ defmodule ChalkSync.Contract.GeneratedPresentingV1 do
         "kind" => %{"const" => "set_state"},
         "document_id" => %{"type" => "string", "format" => "uuid"},
         "page" => %{"type" => "integer", "minimum" => 1, "maximum" => 10_000},
-        "zoom" => %{"type" => "integer", "minimum" => 25, "maximum" => 400}
+        "zoom" => %{"type" => "integer", "minimum" => 25, "maximum" => 400},
+        "view" => %{"$ref" => "#/$defs/View"}
       }
     },
     "Stop" => %{

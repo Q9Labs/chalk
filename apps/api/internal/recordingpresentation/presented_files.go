@@ -34,6 +34,24 @@ type PresentedFileFact struct {
 	StartedAtMS int64
 	// ImageKey is empty when the page's picture was never made.
 	ImageKey string
+	// View is nil while the whole page is on screen.
+	View *PageView
+}
+
+// WholePageZoom fits the whole page in its area. Any other zoom sets the page's width as a percentage of that area's.
+const WholePageZoom = 100
+
+// PageView is the part of a zoomed page the presenter looked at.
+type PageView struct {
+	Zoom int32 `json:"zoom"`
+	// Center is the middle of what they saw. It is nil while they are at the start of the page.
+	Center *PagePoint `json:"center"`
+}
+
+// PagePoint is in 65,535ths of the page.
+type PagePoint struct {
+	X int32 `json:"x"`
+	Y int32 `json:"y"`
 }
 
 func (fact PresentedFileFact) assetID() string {
@@ -47,6 +65,8 @@ func presentedPageAssetID(documentID string, page int32) string {
 type presentedPageReference struct {
 	AssetID     string `json:"assetId"`
 	StartedAtMS int64  `json:"startedAtMs"`
+	// View is left out for a whole page.
+	View *PageView `json:"view,omitempty"`
 }
 
 type presentedMoment struct {
@@ -158,7 +178,7 @@ func presentedMoments(facts []PresentedFileFact, stored map[string]struct{}) []p
 	for _, fact := range facts {
 		moment := presentedMoment{AtMS: fact.AtMS}
 		if _, exists := stored[fact.assetID()]; exists {
-			moment.Page = &presentedPageReference{AssetID: fact.assetID(), StartedAtMS: fact.StartedAtMS}
+			moment.Page = &presentedPageReference{AssetID: fact.assetID(), StartedAtMS: fact.StartedAtMS, View: fact.View}
 		}
 		moments = append(moments, moment)
 	}

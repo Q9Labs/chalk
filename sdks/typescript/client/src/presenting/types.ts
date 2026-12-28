@@ -2,11 +2,15 @@ import type { components } from "../generated/presenting-v1";
 import type { PresentingFormatId } from "./files.gen";
 
 export type PresentingWire = components["schemas"];
+/** The page point in the middle of the presenter's view, in 65,535ths of the page. 0 and 65535 also mean that the view reaches that edge. */
+export type PresentingView = { readonly x: number; readonly y: number };
 export type PresentingDocument = {
   readonly documentId: string;
   readonly presenterId: string;
   readonly page: number;
   readonly zoom: number;
+  /** The part of a zoomed page the presenter looks at. Null is the start of the page; a Sync that does not send it leaves it out. */
+  readonly view?: PresentingView | null;
   readonly startedAtMs: number;
 };
 export type PresentingReplicaSnapshot = { readonly status: "connecting" | "unavailable" } | { readonly status: "ready"; readonly revision: number; readonly documents: readonly PresentingDocument[] };
