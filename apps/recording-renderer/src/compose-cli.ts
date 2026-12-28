@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -111,18 +110,16 @@ interface ComposedSegment {
 
 async function annotateSegments(ffmpegPath: string, inputs: VerifiedRenderInputs, segments: readonly VideoSegment[], sources: ReadonlyMap<string, PlannedSource>, output: ComposeOutput): Promise<readonly ComposedSegment[]> {
   const annotation = createAnnotationTimeline(inputs.annotation, output.fps);
-  const composedSegments: ComposedSegment[] = [];
-  for (const segment of segments) {
+  const annotate = async (segment: VideoSegment): Promise<ComposedSegment> => {
     const inkedId = annotation.sourceFor(segment);
     const video = findAnnotationVideo(segment, sources, inkedId ?? pointedScreen(segment, inputs.live.pointers, output.fps));
-    if (!video) {
-      composedSegments.push({ segment, annotated: false, geometry: [] });
-      continue;
-    }
-    const { source, placement } = video;
-    const geometry = await probeAnnotationGeometry(ffmpegPath, source, segment, placement, output);
-    composedSegments.push({ segment: inkedId === undefined ? segment : annotation.apply(segment, video.sourceId, source.startMs, geometry), annotated: inkedId !== undefined, geometry });
-  }
+    if (!video) return { segment, annotated: false, geometry: [] };
+    const geometry = await probeAnnotationGeometry(ffmpegPath, video.source, segment, video.placement, output);
+    if (inkedId === undefined) return { segment, annotated: false, geometry };
+    return { segment: annotation.apply(segment, video.sourceId, video.source.startMs, geometry), annotated: true, geometry };
+  };
+  const composedSegments: ComposedSegment[] = [];
+  for (const segment of segments) composedSegments.push(await annotate(segment));
   return composedSegments;
 }
 
@@ -187,19 +184,20 @@ async function seekableSources(ffmpegPath: string, inputs: VerifiedRenderInputs,
   return new Map(prepared);
 }
 
-async function prepareSeekableSource(ffmpegPath: string, media: VerifiedRenderInputs["media"], { source, path, keyframes, copySize }: RecordedVideo, segments: readonly VideoSegment[], output: ComposeOutput, densePath: string): Promise<PlannedSource> {
+async function prepareSeekableSource(ffmpegPath: string, media: VerifiedRenderInputs["media"], video: RecordedVideo, segments: readonly VideoSegment[], output: ComposeOutput, densePath: string): Promise<PlannedSource> {
+  const { source, path, keyframes, copySize } = video;
   const { startMs } = source;
+  const recorded = { path, startMs, changingSize: false };
   const uses = segments.flatMap((segment) => segment.placements.filter((placement) => placement.sourceId === source.sourceId).map((placement) => ({ placement, start: Math.max(0, segment.startFrame / output.fps - startMs / 1_000) })));
-  if (uses.length === 0) return { path, startMs, changingSize: false };
   const starts = uses.map((use) => use.start);
-  const frozenSeek = hasFrozenSeek(media, source, starts);
   const duration = (source.endMs - startMs) / 1_000;
+  const frozen = hasFrozenSeek(media, source, starts) ? { decodeFromStartSeconds: duration } : undefined;
+  if (uses.length === 0 || (copySize !== undefined && !frozen && !needsDenseKeyframes(keyframes, starts, duration))) return recorded;
   // One fixed size cannot hold a picture whose shape changes, so those frames are composed directly.
-  if (copySize === undefined) return { path, startMs, changingSize: true, ...(frozenSeek ? { decodeFromStartSeconds: duration } : {}) };
-  if (!frozenSeek && !needsDenseKeyframes(keyframes, starts, duration)) return { path, startMs, changingSize: false };
+  if (copySize === undefined) return { ...recorded, changingSize: true, ...frozen };
   const shown = uses.map((use) => use.placement);
-  await runTool(ffmpegPath, denseKeyframeArgs(path, densePath, { ...output, threads: 1 }, copySize, shown, frozenSeek ? duration : undefined), `ffmpeg dense keyframes ${source.sourceId}`);
-  return { path: densePath, startMs, changingSize: false };
+  await runTool(ffmpegPath, denseKeyframeArgs(path, densePath, { ...output, threads: 1 }, copySize, shown, frozen?.decodeFromStartSeconds), `ffmpeg dense keyframes ${source.sourceId}`);
+  return { ...recorded, path: densePath };
 }
 
 function hasFrozenSeek(media: VerifiedRenderInputs["media"], source: VerifiedRenderInputs["media"]["sources"][number], starts: readonly number[]): boolean {

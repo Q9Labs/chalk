@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GlobalFonts, loadImage, type Image } from "@napi-rs/canvas";
@@ -20,10 +19,8 @@ export interface SceneArtist {
 }
 
 export async function createSceneArtist(inputs: VerifiedRenderInputs, output: ComposeOutput, fontsDirectory: string): Promise<SceneArtist> {
-  const { annotation, live } = inputs;
-  if ((annotation.length > 0 || live.pageInk.size > 0 || live.pointers.length > 0) && GlobalFonts.registerFromPath(join(fontsDirectory, "Figtree-SemiBold.ttf"), ANNOTATION_FONT_FAMILY) === null) {
-    throw new Error("recording annotation font could not be registered");
-  }
+  const { live } = inputs;
+  registerAnnotationFont(inputs, fontsDirectory);
   const readsCjk = CJK_TEXT.test(JSON.stringify([inputs.timeline, live.cards]));
   const fonts = await createFontRegistry([join(fontsDirectory, "excalidraw", "Liberation"), join(fontsDirectory, "scripts"), ...(readsCjk ? [join(fontsDirectory, "cjk")] : [])]);
   const fontFamilies = await fonts.registerSubsetFamily("Figtree", join(fontsDirectory, "Figtree"));
@@ -49,6 +46,11 @@ export async function createSceneArtist(inputs: VerifiedRenderInputs, output: Co
   });
   const painters = Array.from({ length: PAINTERS }, () => createPainter({ width: output.width, height: output.height, fontFamilies, faceFontFamilies, loadAsset, drawWhiteboard: whiteboard.draw }));
   return { loadAsset, whiteboard, paint: (spans, workDirectory) => writeOverlayFiles(spans, workDirectory, painters) };
+}
+
+function registerAnnotationFont({ annotation, live }: VerifiedRenderInputs, fontsDirectory: string): void {
+  if (annotation.length + live.pageInk.size + live.pointers.length === 0) return;
+  if (GlobalFonts.registerFromPath(join(fontsDirectory, "Figtree-SemiBold.ttf"), ANNOTATION_FONT_FAMILY) === null) throw new Error("recording annotation font could not be registered");
 }
 
 /** Node packs four pictures at a time, so a fifth canvas is being painted while four are packed. */

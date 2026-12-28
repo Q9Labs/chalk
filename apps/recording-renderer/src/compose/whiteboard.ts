@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { join } from "node:path";
 import { createCanvas, Image, Path2D, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import { createRecordingWhiteboardCursor, loadRecordingWhiteboardFiles, recordingWhiteboardSceneAppState, type RecordingWhiteboardCursor } from "@q9labsai/chalk-react/headless";
@@ -65,6 +64,18 @@ interface FollowedBoard extends BoardMove {
 
 function viewAt({ from, view, movedAtFrame }: BoardMove, frame: number, moveFrames: number): Rect {
   return between(from, view, Math.min(1, (frame - movedAtFrame) / moveFrames));
+}
+
+function wiresOf(elements: readonly BoardElement[]): ReadonlySet<WireElement> {
+  return new Set(elements.map(({ wire }) => wire));
+}
+
+/** Looks at what changed since. A view that moves starts from where it is on its way. */
+function lookAgain(board: FollowedBoard, elements: readonly BoardElement[], atMs: number, frame: number, moveFrames: number): FollowedBoard {
+  const changed = elements.filter(({ wire }) => !board.elements.has(wire));
+  const view = board.look({ atMs, ...boundsOf("all", elements), ...boundsOf("changed", changed) });
+  const next = { ...board, elements: wiresOf(elements) };
+  return sameRect(board.view, view) ? next : { ...next, view, from: viewAt(board, frame, moveFrames), movedAtFrame: frame };
 }
 
 /** Gives every frame of a moving view its own span, and the rest of the span the view it comes to. */
@@ -151,12 +162,12 @@ export function createWhiteboardRenderer(options: WhiteboardRendererOptions): Wh
           continue;
         }
         const { elements } = await boardAt(tile.stateAssetId, tile.revision);
-        const before = board?.elements;
-        const changed = before === undefined ? [] : elements.filter(({ wire }) => !before.has(wire));
-        const look = board?.look ?? createWhiteboardCamera(tile.rect.width / designScale, tile.rect.height / designScale);
-        const view = look({ atMs: (span.startFrame * 1_000) / fps, ...boundsOf("all", elements), ...boundsOf("changed", changed) });
-        const move = board !== undefined && sameRect(board.view, view) ? board : { view, from: board === undefined ? view : viewAt(board, span.startFrame, moveFrames), movedAtFrame: span.startFrame };
-        board = { look, elements: new Set(elements.map(({ wire }) => wire)), view: move.view, from: move.from, movedAtFrame: move.movedAtFrame };
+        const atMs = (span.startFrame * 1_000) / fps;
+        if (board === undefined) {
+          const look = createWhiteboardCamera(tile.rect.width / designScale, tile.rect.height / designScale);
+          const view = look({ atMs, ...boundsOf("all", elements) });
+          board = { look, view, from: view, movedAtFrame: span.startFrame, elements: wiresOf(elements) };
+        } else board = lookAgain(board, elements, atMs, span.startFrame, moveFrames);
         appendMoves(result, span, board, moveFrames);
       }
       return result;
@@ -269,16 +280,18 @@ function skiaCanvasElement(fonts: FontRegistry): Canvas {
     removeEventListener() {},
     getContext: (kind: "2d") => {
       if (context !== undefined) return context;
-      const created = getContext(kind);
-      const prototype = Object.getPrototypeOf(created) as object;
-      const descriptor = Object.getOwnPropertyDescriptor(prototype, "font");
-      if (descriptor?.set !== undefined && descriptor.get !== undefined) {
-        const { get, set } = descriptor;
-        Object.defineProperty(created, "font", { configurable: true, get: () => get.call(created), set: (value: string) => set.call(created, fonts.expandFontFamilies(value)) });
-      }
-      context = created;
-      return created;
+      context = getContext(kind);
+      expandFonts(context, fonts);
+      return context;
     },
   });
   return canvas;
+}
+
+/** Gives every font the canvas is set to its fallback families, so that no letter goes missing. */
+function expandFonts(context: SKRSContext2D, fonts: FontRegistry): void {
+  const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(context) as object, "font");
+  if (descriptor?.set === undefined || descriptor.get === undefined) return;
+  const { get, set } = descriptor;
+  Object.defineProperty(context, "font", { configurable: true, get: () => get.call(context), set: (value: string) => set.call(context, fonts.expandFontFamilies(value)) });
 }

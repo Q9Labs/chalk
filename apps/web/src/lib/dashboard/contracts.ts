@@ -1,4 +1,4 @@
-import { whisperLanguageCodes } from "@chalk/transcript-language";
+import { whisperLanguageCodes, type TranscriptLanguage } from "@chalk/transcript-language";
 import { z } from "zod";
 import type { AccessGrant, Recording, Tenant } from "@q9labsai/chalk-client/effect";
 import { SITE_ORIGIN } from "../site-origin";

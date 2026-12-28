@@ -47,3 +47,8 @@ test("a pointer outside the visible part of a zoomed page is not drawn", async (
   assert.equal((await draw(laser(samples), { ...page, view: { zoom: 200 } })).length, 0);
   assert.equal((await draw(laser(samples), { ...page, view: { zoom: 200, center: { x: 32_768, y: 65_535 } } })).length, 1);
 });
+
+test("a pointer waits while only the class's name is on screen", async () => {
+  const opening = { ...segment, spans: [{ startFrame: 20, endFrame: 50, sceneKey: "title", scene: { tiles: [], reactions: [], messages: [], title: { name: "Algebra", faces: [] } } }] };
+  assert.deepEqual(await drawPointers(opening, [], { tracks: [laser([{ atMs: 3_000, x: 0, y: 0 }])], fps: FPS, pageSize: async () => ({ width: 1, height: 1 }) }, "/nowhere/pointer"), []);
+});

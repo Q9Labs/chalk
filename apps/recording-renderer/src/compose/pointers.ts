@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { createCanvas } from "@napi-rs/canvas";
@@ -7,7 +6,7 @@ import type { AnnotationGeometry } from "./annotation-timeline.js";
 import type { Rect } from "./layout.js";
 import type { PointerSample, PointerTrack } from "./live-moments.js";
 import { pageRect } from "./page-rect.js";
-import type { SceneSpan, SceneTile } from "./scene.js";
+import type { SceneTile } from "./scene.js";
 import type { VideoSegment } from "./segments.js";
 import { overlaps } from "./whiteboard-camera.js";
 
@@ -84,10 +83,10 @@ async function pointerFrames(segment: VideoSegment, geometry: readonly Annotatio
   const samplesAt = createTail(track.samples);
   let origin: PointerFrame["origin"] | undefined;
   let moves = 0;
-  for (const { span, frame } of framesOf(segment)) {
+  for (const { tile, frame } of framesOf(segment)) {
     const atMs = Math.floor((frame * 1_000) / fps);
     const samples = samplesAt(atMs);
-    const surface = samples.length === 0 ? undefined : await surfaceAt(span, frame, geometry, track, pageSize);
+    const surface = samples.length === 0 ? undefined : await surfaceAt(tile, frame, geometry, track, pageSize);
     const shown = surface === undefined ? undefined : pointerOn(surface, samples, atMs);
     if (surface === undefined || shown === undefined) continue;
     if (origin === undefined || !holds(origin, shown.at)) {
@@ -101,9 +100,11 @@ async function pointerFrames(segment: VideoSegment, geometry: readonly Annotatio
   return frames;
 }
 
-function* framesOf(segment: VideoSegment): Generator<{ readonly span: SceneSpan; readonly frame: number }> {
+/** The big tile of every frame. The class's name on its own has none, so nobody points there. */
+function* framesOf(segment: VideoSegment): Generator<{ readonly tile: SceneTile; readonly frame: number }> {
   for (const span of segment.spans) {
-    for (let frame = span.startFrame; frame < span.endFrame; frame += 1) yield { span, frame };
+    const [tile] = span.scene.tiles;
+    for (let frame = span.startFrame; tile !== undefined && frame < span.endFrame; frame += 1) yield { tile, frame };
   }
 }
 
@@ -134,13 +135,19 @@ function holds(origin: PointerFrame["origin"], at: { readonly x: number; readonl
   return x >= PATCH_EDGE.left && x <= PATCH.width - PATCH_EDGE.right && y >= PATCH_EDGE.top && y <= PATCH.height - PATCH_EDGE.bottom;
 }
 
-async function surfaceAt(span: SceneSpan, frame: number, geometry: readonly AnnotationGeometry[], { surface }: PointerTrack, pageSize: PointerInputs["pageSize"]): Promise<Surface | undefined> {
-  const [tile] = span.scene.tiles;
-  if (surface.kind === "page") return tile?.kind === "document" && tile.pageAssetId === surface.pageAssetId ? { rect: pageRect(await pageSize(tile.pageAssetId), tile.rect, tile.view), clip: tile.rect, laser: true, place: samePlace } : undefined;
-  if (surface.kind === "whiteboard") return tile?.kind === "whiteboard" ? boardSurface(tile) : undefined;
-  if (tile?.kind !== "screen_share" || tile.video === undefined || tile.participant.id !== surface.sharerId) return undefined;
-  const content = geometry.findLast((item) => item.frame <= frame)?.content;
-  return content && { rect: content, clip: content, laser: true, place: samePlace };
+async function surfaceAt(tile: SceneTile, frame: number, geometry: readonly AnnotationGeometry[], { surface }: PointerTrack, pageSize: PointerInputs["pageSize"]): Promise<Surface | undefined> {
+  if (surface.kind === "page" && tile.kind === "document") return surface.pageAssetId === tile.pageAssetId ? pageSurface(tile, await pageSize(tile.pageAssetId)) : undefined;
+  if (surface.kind === "whiteboard" && tile.kind === "whiteboard") return boardSurface(tile);
+  return surface.kind === "screen" && tile.kind === "screen_share" ? screenSurface(tile, surface.sharerId, geometry.findLast((item) => item.frame <= frame)?.content) : undefined;
+}
+
+function pageSurface({ rect, view }: Extract<SceneTile, { readonly kind: "document" }>, size: Awaited<ReturnType<PointerInputs["pageSize"]>>): Surface {
+  return { rect: pageRect(size, rect, view), clip: rect, laser: true, place: samePlace };
+}
+
+function screenSurface({ participant, video }: Extract<SceneTile, { readonly kind: "screen_share" }>, sharerId: string, content: Rect | undefined): Surface | undefined {
+  if (video === undefined || participant.id !== sharerId || content === undefined) return undefined;
+  return { rect: content, clip: content, laser: true, place: samePlace };
 }
 
 function samePlace({ x, y }: PointerSample): { readonly x: number; readonly y: number } {

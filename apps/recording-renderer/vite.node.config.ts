@@ -1,5 +1,4 @@
-// fallow-ignore-file complexity -- drawing code is checked by rendering the fixture lesson (`pnpm run fixture`) and looking at its pictures, which the CRAP estimate cannot see.
-import { cp, mkdir, readdir } from "node:fs/promises";
+import { cp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +9,17 @@ import { CJK_FONT, SCRIPT_FONTS } from "./src/compose/script-fonts.ts";
 const source = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 const nativeExternals = ["@napi-rs/canvas", "happy-dom"];
 const excalidrawRoot = dirname(createRequire(source("../../packages/whiteboard/package.json")).resolve("@excalidraw/excalidraw"));
+
+async function copyTextFonts(fonts: string): Promise<void> {
+  const figtree = source("src/compose/font-assets");
+  await cp(figtree, join(fonts, "Figtree"), { recursive: true, filter: (path) => path === figtree || path.endsWith(".woff2") });
+  const require = createRequire(import.meta.url);
+  await cp(require.resolve("@q9labsai/chalk-screen-annotation/fonts/Figtree-SemiBold.ttf"), join(fonts, "Figtree-SemiBold.ttf"));
+  for (const [family, subset] of SCRIPT_FONTS) {
+    const file = `${family}-${subset}-wght-normal.woff2`;
+    await cp(require.resolve(`@fontsource-variable/${family}/files/${file}`), join(fonts, "scripts", file));
+  }
+}
 
 // `--mode fixture` builds only the dev and benchmark fixture generator, so the shipped bundle never carries it.
 export default defineConfig(({ mode }) => ({
@@ -34,16 +44,7 @@ export default defineConfig(({ mode }) => ({
             name: "compose-fonts",
             async closeBundle() {
               const fonts = source("dist/node/fonts");
-              await mkdir(join(fonts, "Figtree"), { recursive: true });
-              for (const file of await readdir(source("src/compose/font-assets"))) {
-                if (file.endsWith(".woff2")) await cp(join(source("src/compose/font-assets"), file), join(fonts, "Figtree", file));
-              }
-              await cp(createRequire(import.meta.url).resolve("@q9labsai/chalk-screen-annotation/fonts/Figtree-SemiBold.ttf"), join(fonts, "Figtree-SemiBold.ttf"));
-              const require = createRequire(import.meta.url);
-              for (const [family, subset] of SCRIPT_FONTS) {
-                const file = `${family}-${subset}-wght-normal.woff2`;
-                await cp(require.resolve(`@fontsource-variable/${family}/files/${file}`), join(fonts, "scripts", file));
-              }
+              await copyTextFonts(fonts);
               await cp(join(excalidrawRoot, "fonts", CJK_FONT), join(fonts, "cjk"), { recursive: true });
               for (const [folder] of EXCALIDRAW_FONTS) {
                 await cp(join(excalidrawRoot, "fonts", folder), join(fonts, "excalidraw", folder), { recursive: true });
