@@ -38,6 +38,6 @@ export function silentPathsOf(people) {
     .sort((a, b) => share(b) - share(a))
     .slice(0, TOP_COUNTRIES);
   const [worst, other] = families;
-  const suspect = worst && other && beyondChance(worst.silent, worst.people, other.silent, other.people) ? worst.ip : null;
+  const suspect = worst && other && share(worst) > share(other) && beyondChance(worst.silent, worst.people, other.silent, other.people) ? worst.ip : null;
   return { silent, people: people.length, suspect, families, countries };
 }

@@ -16,5 +16,6 @@ test("an address family that goes silent far more often than the rest is named, 
 
 test("a few silent people spread evenly name no path, and none at all says nothing", () => {
   assert.equal(silentPathsOf([...people(50, 1, "ipv6", "AE"), ...people(50, 1, "ipv4", "AE")])?.suspect, null);
+  assert.equal(silentPathsOf([...people(6, 6, "ipv6", "AE"), ...people(6, 6, "ipv4", "AE")])?.suspect, null);
   assert.equal(silentPathsOf(people(50, 0, "ipv6", "AE")), null);
 });

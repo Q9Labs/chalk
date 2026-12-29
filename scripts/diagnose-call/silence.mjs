@@ -8,7 +8,7 @@
  *
  * Two client events tell of a silence, `sync_heartbeat_gap` and a `sync_socket_close` with a long `heartbeat_gap_ms`. An older client
  * sends the first only after 40 s and never says how the silence ended; Sync's own closing span then says when the client gave up.
- * The client's `elapsed_ms` orders its events on one page load, because a row's time is when its upload arrived.
+ * A client row's time is when its upload arrived, which can be minutes late, so `clientClock` puts each event back where it happened.
  */
 import { clock } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
@@ -23,14 +23,29 @@ const WINDOW_MS = 10_000;
 
 /** @typedef {{ from: number, to: number, source: string, end: number, replaced: boolean, row: any }} Silence `end` is the client's own clock */
 
-/** The silences one client event tells of. @param {any} row @returns {Silence[]} */
-function silenceOf(row) {
+/**
+ * When a client event happened. `elapsed_ms` counts from the start of the page load, and the page load's quickest upload shows when
+ * that was, give or take that upload's own delay.
+ * @param {any[]} rows @returns {(row: any) => number}
+ */
+function clientClock(rows) {
+  const started = /** @type {Map<string, number>} */ (new Map());
+  const page = (/** @type {any} */ row) => String(attr(row, "source_id") ?? "");
+  for (const row of rows) {
+    const elapsed = number(row, "elapsed_ms");
+    if (elapsed !== undefined) started.set(page(row), Math.min(started.get(page(row)) ?? Infinity, row.time - elapsed));
+  }
+  return (row) => (started.get(page(row)) ?? Number.NaN) + (number(row, "elapsed_ms") ?? Number.NaN) || row.time;
+}
+
+/** The silences one client event tells of. @param {any} row @param {number} at when it happened @returns {Silence[]} */
+function silenceOf(row, at) {
   const type = attr(row, "type");
   if (type !== "sync_heartbeat_gap" && type !== "sync_socket_close") return [];
   const outcome = attr(row, "outcome");
-  const ms = type === "sync_heartbeat_gap" && outcome ? number(row, "duration_ms") : (number(row, "heartbeat_gap_ms") ?? 0);
+  const ms = type === "sync_heartbeat_gap" && outcome ? number(row, "duration_ms") : (number(row, "heartbeat_gap_ms") ?? (type === "sync_heartbeat_gap" ? number(row, "duration_ms") : undefined));
   if (ms === undefined || ms < SILENT_MS) return [];
-  return [{ from: row.time - ms, to: row.time, source: String(attr(row, "source_id") ?? ""), end: number(row, "elapsed_ms") ?? Number.NaN, replaced: outcome === "failed" || type === "sync_socket_close", row }];
+  return [{ from: at - ms, to: at, source: String(attr(row, "source_id") ?? ""), end: number(row, "elapsed_ms") ?? Number.NaN, replaced: outcome === "failed" || type === "sync_socket_close", row }];
 }
 
 /** Events of one silence overlap: an older client reports it at 40 s and at 60 s. @param {Silence[]} all */
@@ -48,7 +63,7 @@ const bitrate = (/** @type {any} */ row) => (attr(row, "gap") ? 0 : (number(row,
 
 /**
  * Whether sound and video kept flowing through a silence: true when every call-stats window it touches carried at least half the
- * seat's usual bitrate, false when none did, else null. A shorter silence than a window hides inside one, so it says nothing.
+ * seat's usual bitrate, false when one carried next to nothing, else null. A shorter silence than a window hides inside one, so it says nothing.
  * @param {any[]} rows @param {Silence} one
  */
 function mediaFlowed(rows, one) {
@@ -60,8 +75,9 @@ function mediaFlowed(rows, one) {
     return String(attr(row, "source_id") ?? "") === one.source && end > one.end - (one.to - one.from) && end - (number(row, "window_ms") ?? 0) < one.end;
   });
   if (inside.length === 0 || usual === 0) return null;
-  const flowing = inside.filter((row) => bitrate(row) >= usual / 2).length;
-  return flowing === inside.length ? true : flowing === 0 ? false : null;
+  if (inside.every((row) => bitrate(row) >= usual / 2)) return true;
+  // The windows at the edges reach outside the silence, so stopped media shows in the emptiest one. Less than usual proves nothing.
+  return inside.some((row) => bitrate(row) <= usual / 20) ? false : null;
 }
 
 /** The address family a socket came in on. An older Sync logs the address alone, so the family is read from it. @param {any} span */
@@ -83,11 +99,13 @@ const overlap = (/** @type {Silence} */ a, /** @type {Silence} */ b) => a.from <
 export function seatSilences(rows) {
   const spans = rows.filter((row) => String(row.event).startsWith("sync.websocket.") && attr(row, "protocol") !== "whiteboard-v1").sort((a, b) => a.time - b.time);
   const closes = spans.filter((row) => row.event === "sync.websocket.closed");
-  return merged(rows.flatMap(silenceOf)).map((one) => {
+  const at = clientClock(rows);
+  return merged(rows.flatMap((row) => silenceOf(row, at(row)))).map((one) => {
     const close = closes.find((row) => row.time > one.from && row.time < one.to + CLOSE_MS);
     const to = close && attr(one.row, "outcome") === undefined ? Math.max(one.to, close.time) : one.to;
     const gap = close && number(close, "heartbeat_gap_ms");
-    const socket = close ?? spans.findLast((row) => row.time <= one.from) ?? spans[0];
+    // An authenticated span does not say if it was the call socket or the whiteboard's, so the call socket's own close comes first.
+    const socket = close ?? closes.find((row) => row.time > one.from && row.time - (number(row, "socket_age_ms") ?? 0) <= one.from) ?? spans.findLast((row) => row.time <= one.from) ?? spans[0];
     return {
       ...one,
       to,
