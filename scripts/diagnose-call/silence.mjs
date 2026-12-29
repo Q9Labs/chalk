@@ -13,6 +13,7 @@
 import { clock } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { attr, number } from "./rows.mjs";
+import { peopleOf } from "./seats.mjs";
 
 /** The client shows "Reconnecting" from here (SYNC_HEALTH_BUDGET.recoveringAfterMs). */
 const SILENT_MS = 4_000;
@@ -143,11 +144,16 @@ function endedText(replaced, all) {
 
 const named = (/** @type {(string | null | undefined)[]} */ values) => [...new Set(values.filter((value) => typeof value === "string"))].join(" and ");
 
-/** Every seat whose Sync connection went silent. @param {{ rows: readonly any[] }} call */
-export function silenceFindings(call) {
+/**
+ * Every seat whose Sync connection went silent. One person's other seats, on a second device or in a second tab, are not someone else.
+ * @param {{ rows: readonly any[] }} call @param {import("./seats.mjs").Seat[]} everySeat
+ */
+export function silenceFindings(call, everySeat) {
+  const personOf = new Map(peopleOf(everySeat).flatMap((person) => person.map((seat) => [seat.hash, person[0].hash])));
+  const who = (/** @type {string} */ hash) => personOf.get(hash) ?? hash;
   const seats = [...Map.groupBy(call.rows, (row) => row.participant)].flatMap(([participant, rows]) => (participant ? [{ participant, silences: seatSilences(rows) }] : [])).filter((seat) => seat.silences.length > 0);
   return seats.map(({ participant, silences }) => {
-    const shared = seats.filter((other) => other.participant !== participant && other.silences.some((theirs) => silences.some((ours) => overlap(ours, theirs)))).length;
+    const shared = new Set(seats.filter((other) => who(other.participant) !== who(participant) && other.silences.some((theirs) => silences.some((ours) => overlap(ours, theirs)))).map((other) => who(other.participant))).size;
     const lasted = silences.map((one) => one.to - one.from);
     const longest = silences[lasted.indexOf(Math.max(...lasted))];
     const flowed = agreed(silences.map((one) => one.flowed));

@@ -62,7 +62,7 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
   const found = withEndings(call, seats, [
     ...findingsOf(call, thresholds),
     ...audioFindings(call, thresholds),
-    ...silenceFindings(call),
+    ...silenceFindings(call, seats),
     ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }),
     ...quietFindings(call, seats, seatTelemetry(joined), { covers, end: episode.ended_at ? Date.parse(String(episode.ended_at)) : now }),
     ...recordingFindings(call, now, covers(call.episode?.time ?? Number.NaN)),
