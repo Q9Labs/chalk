@@ -13,6 +13,7 @@ import (
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4/pkg/media/oggwriter"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
+	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
 )
 
 const opusClockRate uint64 = 48_000
@@ -24,9 +25,10 @@ type audioSegment struct {
 }
 
 func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, workspace, mediaDirectory string, state *sourceState, durationMS int64) (result Source, resultDiscontinuities []Discontinuity, resultErr error) {
-	if state.presentation.Kind != "microphone" {
-		return Source{}, nil, fmt.Errorf("%w: Opus source is not a microphone", ErrDecode)
+	if !state.presentation.Kind.Audible() {
+		return Source{}, nil, fmt.Errorf("%w: Opus source is not audio", ErrDecode)
 	}
+	channels := audioChannels(state.presentation.Kind)
 	segmentDirectory := filepath.Join(workspace, ".audio-"+state.presentation.SourceID)
 	if err := os.Mkdir(segmentDirectory, 0o700); err != nil {
 		return Source{}, nil, fmt.Errorf("create Opus segment directory: %w", err)
@@ -64,7 +66,7 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 			startTicks: uint64(packet.Timestamp), endTicks: endTicks,
 		}
 		var err error
-		writer, err = oggwriter.New(current.oggPath, uint32(opusClockRate), 1)
+		writer, err = oggwriter.New(current.oggPath, uint32(opusClockRate), uint16(channels))
 		if err != nil {
 			return fmt.Errorf("create Opus segment: %w", err)
 		}
@@ -157,17 +159,17 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		endMS = durationMS
 	}
 	if endMS <= startMS {
-		return Source{}, nil, fmt.Errorf("%w: microphone interval is empty", ErrDecode)
+		return Source{}, nil, fmt.Errorf("%w: audio interval is empty", ErrDecode)
 	}
 	relativePath := filepath.Join("media", state.presentation.SourceID+".wav")
 	outputPath := filepath.Join(mediaDirectory, state.presentation.SourceID+".wav")
 	samplesPerChannel := (endMS - startMS) * int64(opusClockRate) / 1_000
-	if err := createSilentWAV(outputPath, int(opusClockRate), 1, samplesPerChannel); err != nil {
+	if err := createSilentWAV(outputPath, int(opusClockRate), channels, samplesPerChannel); err != nil {
 		return Source{}, nil, err
 	}
 	output, err := os.OpenFile(outputPath, os.O_RDWR, 0)
 	if err != nil {
-		return Source{}, nil, fmt.Errorf("open microphone WAV: %w", err)
+		return Source{}, nil, fmt.Errorf("open source WAV: %w", err)
 	}
 	closeOutput := func() error {
 		if output == nil {
@@ -175,28 +177,37 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		}
 		closing := output
 		output = nil
-		return closeFileWithContext(closing, "close microphone WAV")
+		return closeFileWithContext(closing, "close source WAV")
 	}
 	defer func() {
 		resultErr = errors.Join(resultErr, closeOutput())
 	}()
-	if err := placeOpusSegments(ctx, runner, ffmpegPath, segmentDirectory, output, segments, startMS, endMS, samplesPerChannel); err != nil {
+	if err := placeOpusSegments(ctx, runner, ffmpegPath, segmentDirectory, output, segments, channels, startMS, endMS, samplesPerChannel); err != nil {
 		return Source{}, nil, err
 	}
 	if err := output.Sync(); err != nil {
-		return Source{}, nil, fmt.Errorf("sync microphone WAV: %w", err)
+		return Source{}, nil, fmt.Errorf("sync source WAV: %w", err)
 	}
 	if err := closeOutput(); err != nil {
 		return Source{}, nil, err
 	}
 	byteSize, checksum, err := fileFacts(outputPath)
 	if err != nil {
-		return Source{}, nil, fmt.Errorf("hash microphone WAV: %w", err)
+		return Source{}, nil, fmt.Errorf("hash source WAV: %w", err)
 	}
 	source := sourceValue(state, "pcm_s16le", "wav", "audio/wav", relativePath, startMS, endMS, byteSize, checksum)
-	sampleRate, channels := int(opusClockRate), 1
+	sampleRate := int(opusClockRate)
 	source.SampleRateHz, source.Channels = &sampleRate, &channels
 	return source, resultDiscontinuities, nil
+}
+
+// audioChannels is how many channels a source decodes to. A voice has one, while a shared
+// tab plays music and films, so it keeps both sides.
+func audioChannels(kind recordingpresentation.MediaKind) int {
+	if kind == recordingpresentation.MediaKindScreenAudio {
+		return 2
+	}
+	return 1
 }
 
 func copyPCM(output *os.File, inputPath string, outputOffset, maximumBytes int64) (resultErr error) {

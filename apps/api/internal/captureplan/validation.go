@@ -140,7 +140,7 @@ func validateTrack(track TrackSnapshot) error {
 	if !validCaptureSource(track.Source) || !validCaptureKind(track.Kind) {
 		return fmt.Errorf("%w: source or kind", ErrInvalidTrack)
 	}
-	if (track.Source == captureplane.TrackSourceMicrophone) != (track.Kind == captureplane.TrackKindAudio) {
+	if kind, _ := track.Source.Kind(); kind != track.Kind {
 		return fmt.Errorf("%w: source and kind do not agree", ErrInvalidTrack)
 	}
 	if !validCaptureReference(track.OwnerReference) || !validCaptureReference(track.TrackReference) || !validCaptureReference(track.OwnerMID) {
@@ -180,12 +180,8 @@ func validCaptureReference(value captureplane.ProviderReference) bool {
 }
 
 func validCaptureSource(source captureplane.TrackSource) bool {
-	switch source {
-	case captureplane.TrackSourceMicrophone, captureplane.TrackSourceCamera, captureplane.TrackSourceScreen:
-		return true
-	default:
-		return false
-	}
+	_, known := source.Kind()
+	return known
 }
 
 func validCaptureKind(kind captureplane.TrackKind) bool {

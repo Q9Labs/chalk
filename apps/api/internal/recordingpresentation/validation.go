@@ -272,8 +272,8 @@ func (source MediaSource) validate(recordingID string) error {
 	if err != nil || source.SourceID != want {
 		return invalid("recording media source identity mismatch")
 	}
-	if source.Kind == MediaKindMicrophone && source.Visible {
-		return invalid("microphone media sources cannot be visible")
+	if source.Kind.Audible() && source.Visible {
+		return invalid("audio media sources cannot be visible")
 	}
 	return nil
 }

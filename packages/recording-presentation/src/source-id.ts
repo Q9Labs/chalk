@@ -2,14 +2,14 @@ export interface RecordingMediaSourceIdentityInput {
   readonly recordingId: string;
   readonly participantId: string;
   readonly participantGeneration: number;
-  readonly kind: "microphone" | "camera" | "screen_share";
+  readonly kind: "microphone" | "camera" | "screen_share" | "screen_audio";
   readonly trackId: string;
   readonly epoch: number;
 }
 
 const SOURCE_ID_DOMAIN = "recording_presentation_source.v1";
 const SOURCE_ID_PREFIX = "rps_";
-const SOURCE_KINDS = new Set(["microphone", "camera", "screen_share"]);
+const SOURCE_KINDS = new Set(["microphone", "camera", "screen_share", "screen_audio"]);
 const encoder = new TextEncoder();
 
 const encodePart = (value: string): Uint8Array => {

@@ -391,7 +391,7 @@ func (t CaptureTrack) Validate() error {
 	if !validTrackSource(t.Source) || !validTrackKind(t.Kind) || !validTrackLayer(t.RequestedLayer) {
 		return fmt.Errorf("%w: source, kind, or layer", ErrInvalidTrack)
 	}
-	if (t.Source == TrackSourceMicrophone) != (t.Kind == TrackKindAudio) {
+	if kind, _ := t.Source.Kind(); kind != t.Kind {
 		return fmt.Errorf("%w: source and kind do not agree", ErrInvalidTrack)
 	}
 	if t.Kind == TrackKindAudio && t.RequestedLayer != TrackLayerAuto {
@@ -629,12 +629,8 @@ func validOperationKind(kind OperationKind) bool {
 }
 
 func validTrackSource(source TrackSource) bool {
-	switch source {
-	case TrackSourceMicrophone, TrackSourceCamera, TrackSourceScreen:
-		return true
-	default:
-		return false
-	}
+	_, known := source.Kind()
+	return known
 }
 
 func validTrackKind(kind TrackKind) bool {

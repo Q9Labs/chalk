@@ -1,4 +1,6 @@
 import { COLORS, createPaintKit, drawContained, ellipsize, roundedPath, type PaintKit, type PaintKitOptions } from "./draw.js";
+import { paintCard } from "./paint-card.js";
+import { paintMessages } from "./paint-messages.js";
 import { clearVideo, paintTile } from "./paint-tiles.js";
 import { paintFace } from "./paint-face.js";
 import type { Scene, SceneTile, SceneTitle } from "./scene.js";
@@ -8,8 +10,8 @@ const MAX_REACTIONS = 4;
 export type PainterOptions = PaintKitOptions;
 
 export interface Painter {
-  /** A transparent-where-video PNG of the scene's UI layer. */
-  readonly paint: (scene: Scene) => Promise<Buffer>;
+  /** Paints the scene's UI layer. The result packs it as a PNG, transparent where video goes, and must finish before the next paint. */
+  readonly paint: (scene: Scene) => Promise<() => Promise<Buffer>>;
 }
 
 export function createPainter(options: PainterOptions): Painter {
@@ -23,9 +25,8 @@ export function createPainter(options: PainterOptions): Painter {
       context.fillRect(0, 0, width, height);
       if (scene.title !== undefined) await paintTitle(kit, scene.title);
       for (const tile of scene.tiles) await paintTile(kit, tile);
-      const [main] = scene.tiles;
-      if (main !== undefined) paintReactions(kit, scene, main);
-      return await kit.canvas.encode("png");
+      paintOverTiles(kit, scene);
+      return () => kit.canvas.encode("png");
     },
   };
 }
@@ -59,11 +60,16 @@ async function paintTitleFaces(kit: PaintKit, { faces }: SceneTitle): Promise<vo
   }
 }
 
-function paintReactions(kit: PaintKit, scene: Scene, main: SceneTile): void {
+function paintOverTiles(kit: PaintKit, scene: Scene): void {
+  const [main] = scene.tiles;
+  if (scene.card !== undefined) paintCard(kit, scene.card);
+  if (main !== undefined) paintReactions(kit, scene, main, paintMessages(kit, scene.messages, main));
+}
+
+/** Reactions stack upwards from `bottom`. */
+function paintReactions(kit: PaintKit, scene: Scene, main: SceneTile, bottom: number): void {
   const { context, px, font } = kit;
-  // Reactions stack upwards from the big area's corner, clear of the name in it.
-  const nameTag = main.kind === "participant" ? px(56) : 0;
-  let y = main.rect.y + main.rect.height - px(16) - nameTag;
+  let y = bottom;
   context.textBaseline = "middle";
   context.textAlign = "left";
   for (const reaction of scene.reactions.slice(-MAX_REACTIONS).toReversed()) {

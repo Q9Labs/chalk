@@ -1,14 +1,26 @@
 import type { ScreenAnnotationMark } from "@q9labsai/chalk-client";
-import { ACTIVE_MARKS_V1, type BoundAnnotationLayer } from "./annotation-sidecar.js";
+import { ACTIVE_MARKS_V1, type AnnotationChange, type BoundAnnotationLayer } from "./annotation-sidecar.js";
 import type { Rect, SceneSpan, SceneTile } from "./scene.js";
 import type { VideoSegment } from "./segments.js";
 
 const FADE_OUT_MS_V1 = 600;
 
-export interface AnnotationOverlay {
-  readonly content: Rect;
+/** One stretch of ink on one surface: what was there at the start, then every change. */
+export interface InkLayer {
+  /** Whose surface it is. Only their ink shows while drawing is paused. */
+  readonly sharerId: string;
+  readonly initial: { readonly atMs: number; readonly paused: boolean; readonly marks: readonly ScreenAnnotationMark[] };
+  readonly changes: readonly { readonly atMs: number; readonly change: AnnotationChange }[];
+  readonly closedAtMs: number;
+}
+
+export interface Ink {
   readonly marks: readonly ScreenAnnotationMark[];
   readonly atMs: number;
+}
+
+export interface AnnotationOverlay extends Ink {
+  readonly content: Rect;
 }
 
 export interface AnnotationGeometry {
@@ -16,8 +28,8 @@ export interface AnnotationGeometry {
   readonly content: Rect;
 }
 
-interface LayerCursor {
-  readonly layer: BoundAnnotationLayer;
+interface LayerCursor<Layer extends InkLayer = InkLayer> {
+  readonly layer: Layer;
   readonly at: (atMs: number) => { readonly marks: readonly ScreenAnnotationMark[]; readonly appearance: string };
 }
 
@@ -49,10 +61,51 @@ export function createAnnotationTimeline(layers: readonly BoundAnnotationLayer[]
   };
 }
 
-function indexAnnotationLayers(layers: readonly BoundAnnotationLayer[]): Map<string, LayerCursor[]> {
-  const bySource = new Map<string, LayerCursor[]>();
+type ScreenLayer = BoundAnnotationLayer & InkLayer;
+
+/** Puts the writing on presented pages into the spans that show them, one span per change in the ink. */
+export function writeOnPages(spans: readonly SceneSpan[], pageInk: ReadonlyMap<string, readonly InkLayer[]>, fps: number): readonly SceneSpan[] {
+  if (pageInk.size === 0) return spans;
+  const firstFrame = (atMs: number): number => Math.ceil((atMs * fps) / 1_000);
+  const cursors = new Map([...pageInk].map(([pageAssetId, layers]) => [pageAssetId, layers.map(createLayerCursor)]));
+  const result: SceneSpan[] = [];
+  for (let from = 0; from < spans.length; ) {
+    const pageAssetId = pageOf(spans[from]!);
+    let to = from + 1;
+    while (to < spans.length && pageOf(spans[to]!) === pageAssetId) to += 1;
+    const stretch = spans.slice(from, to);
+    const layers = pageAssetId === undefined ? undefined : cursors.get(pageAssetId);
+    for (const span of layers === undefined ? stretch : inkedSpans(stretch, layers, fps, firstFrame)) appendSpan(result, span);
+    from = to;
+  }
+  return result;
+}
+
+function pageOf(span: SceneSpan): string | undefined {
+  return span.scene.tiles.find((tile) => tile.kind === "document")?.pageAssetId;
+}
+
+function inkedSpans(spans: readonly SceneSpan[], layers: readonly LayerCursor[], fps: number, firstFrame: (atMs: number) => number): readonly SceneSpan[] {
+  const startFrame = spans[0]!.startFrame;
+  const frames = annotationFrames(layers, [], startFrame, spans.at(-1)!.endFrame, firstFrame);
+  const nextBoundary = advanceOver(frames, (frame) => frame);
+  const nextLayer = advanceOver(layers, ({ layer }) => layer.closedAtMs);
+  return subdivideSpans(spans, (span, frame) => {
+    const endFrame = Math.min(span.endFrame, frames[nextBoundary(frame)] ?? span.endFrame);
+    const atMs = Math.floor((frame * 1_000) / fps);
+    const index = nextLayer(atMs);
+    const slice = { ...span, startFrame: frame, endFrame };
+    const visible = layers[index]?.at(atMs);
+    if (!visible?.marks.length) return slice;
+    const tiles = span.scene.tiles.map((tile) => (tile.kind === "document" ? { ...tile, ink: { marks: visible.marks, atMs } } : tile));
+    return { ...slice, scene: { ...span.scene, tiles }, sceneKey: JSON.stringify([span.sceneKey, index, visible.appearance]) };
+  });
+}
+
+function indexAnnotationLayers(layers: readonly BoundAnnotationLayer[]): Map<string, LayerCursor<ScreenLayer>[]> {
+  const bySource = new Map<string, LayerCursor<ScreenLayer>[]>();
   for (const layer of layers.filter(hasRecordedMarks)) {
-    const cursor = createLayerCursor(layer);
+    const cursor = createLayerCursor({ ...layer, sharerId: layer.layer.sharer_id });
     for (const sourceId of layer.sourceIds) {
       const entries = bySource.get(sourceId) ?? [];
       entries.push(cursor);
@@ -108,7 +161,7 @@ function withAnnotation(span: SceneSpan, sourceId: string, atMs: number, rect: R
   return { ...span, scene: { ...span.scene, tiles }, sceneKey: JSON.stringify([span.sceneKey, layerId, visible.appearance, rect]) };
 }
 
-function collectBoundaries(boundaries: Set<number>, layer: BoundAnnotationLayer, start: number, end: number, frameFor: (atMs: number) => number): void {
+function collectBoundaries(boundaries: Set<number>, layer: InkLayer, start: number, end: number, frameFor: (atMs: number) => number): void {
   const close = frameFor(layer.closedAtMs);
   const open = frameFor(layer.initial.atMs);
   if (open >= end || close <= start) return;
@@ -124,14 +177,14 @@ function collectBoundaries(boundaries: Set<number>, layer: BoundAnnotationLayer,
   collectChangeBoundaries(boundaries, layer.changes, frameFor, fade);
 }
 
-function collectChangeBoundaries(boundaries: Set<number>, changes: BoundAnnotationLayer["changes"], frameFor: (atMs: number) => number, fade: (mark: ScreenAnnotationMark) => void): void {
+function collectChangeBoundaries(boundaries: Set<number>, changes: InkLayer["changes"], frameFor: (atMs: number) => number, fade: (mark: ScreenAnnotationMark) => void): void {
   for (const item of changes) {
     boundaries.add(frameFor(item.atMs));
     if (item.change.kind === "upsert") fade(item.change.mark);
   }
 }
 
-function createLayerCursor(layer: BoundAnnotationLayer): LayerCursor {
+function createLayerCursor<Layer extends InkLayer>(layer: Layer): LayerCursor<Layer> {
   const marks = new Map(layer.initial.marks.map((mark) => [mark.draft.mark_id, mark]));
   let presentationVersion = 0;
   const dropExpired = (atMs: number) => {
@@ -165,14 +218,14 @@ function createLayerCursor(layer: BoundAnnotationLayer): LayerCursor {
       advanceMarks(atMs);
       if (cachedVersion !== presentationVersion) {
         cachedVersion = presentationVersion;
-        visible = [...marks.values()].filter((mark) => !paused || mark.author.participant_id === layer.layer.sharer_id);
+        visible = [...marks.values()].filter((mark) => !paused || mark.author.participant_id === layer.sharerId);
       }
       return { marks: visible, appearance: appearanceAt(visible, atMs, presentationVersion) };
     },
   };
 }
 
-function applyMarkChange(marks: Map<string, ScreenAnnotationMark>, change: Exclude<BoundAnnotationLayer["changes"][number]["change"], { kind: "control" }>): void {
+function applyMarkChange(marks: Map<string, ScreenAnnotationMark>, change: Exclude<AnnotationChange, { kind: "control" }>): void {
   switch (change.kind) {
     case "upsert":
       setActiveMark(marks, change.mark);
@@ -205,7 +258,7 @@ function appearanceAt(marks: readonly ScreenAnnotationMark[], atMs: number, vers
   return fading ? `${version}:${atMs}` : String(version);
 }
 
-function appendSpan(spans: SceneSpan[], span: SceneSpan): void {
+export function appendSpan(spans: SceneSpan[], span: SceneSpan): void {
   const previous = spans.at(-1);
   if (previous?.sceneKey === span.sceneKey) spans[spans.length - 1] = { ...previous, endFrame: span.endFrame };
   else spans.push(span);

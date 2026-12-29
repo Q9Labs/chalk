@@ -21,6 +21,7 @@ export type VideoEncoder = (typeof VIDEO_ENCODERS)[number];
 export const DECODED_MEDIA_SCHEMA_VERSION = ${JSON.stringify(decodedMedia.version)};
 export const DECODED_AUDIO_SAMPLE_RATE_HZ = ${decodedMedia.audioSampleRateHz};
 export const DECODED_MICROPHONE_CHANNELS = ${decodedMedia.microphoneChannels};
+export const DECODED_SCREEN_AUDIO_CHANNELS = ${decodedMedia.screenAudioChannels};
 export const DECODED_MIX_CHANNELS = ${decodedMedia.mixChannels};
 export const DECODED_DISCONTINUITY_REASONS = ${tuple(decodedMedia.discontinuityReasons)} as const;
 export type DecodedDiscontinuityReason = (typeof DECODED_DISCONTINUITY_REASONS)[number];

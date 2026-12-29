@@ -1,4 +1,4 @@
-import { DECODED_AUDIO_SAMPLE_RATE_HZ, DECODED_DISCONTINUITY_REASONS, DECODED_MEDIA_SCHEMA_VERSION, DECODED_MICROPHONE_CHANNELS, DECODED_MIX_CHANNELS, type DecodedDiscontinuityReason } from "./generated/render-contract.js";
+import { DECODED_AUDIO_SAMPLE_RATE_HZ, DECODED_DISCONTINUITY_REASONS, DECODED_MEDIA_SCHEMA_VERSION, DECODED_MICROPHONE_CHANNELS, DECODED_MIX_CHANNELS, DECODED_SCREEN_AUDIO_CHANNELS, type DecodedDiscontinuityReason } from "./generated/render-contract.js";
 import { exactKeys, field, integerField as validatedIntegerField, literalField, objectValue, patternedStringField as validatedPatternedStringField, stringField as validatedStringField } from "./validation.js";
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
@@ -39,7 +39,19 @@ export interface DecodedMicrophoneSourceV1 extends DecodedMediaSourceBaseV1 {
   readonly channels: typeof DECODED_MICROPHONE_CHANNELS;
 }
 
-export type DecodedMediaSourceV1 = DecodedVisualSourceV1 | DecodedMicrophoneSourceV1;
+/** The sound of a shared tab, already in the mix. It is nobody speaking. */
+export interface DecodedScreenAudioSourceV1 extends DecodedMediaSourceBaseV1 {
+  readonly kind: "screen_audio";
+  readonly sampleRateHz: typeof DECODED_AUDIO_SAMPLE_RATE_HZ;
+  readonly channels: typeof DECODED_SCREEN_AUDIO_CHANNELS;
+}
+
+export type DecodedMediaSourceV1 = DecodedVisualSourceV1 | DecodedMicrophoneSourceV1 | DecodedScreenAudioSourceV1;
+
+/** Whether the source is a picture the video can show. */
+export function isVisualSource(source: DecodedMediaSourceV1): source is DecodedVisualSourceV1 {
+  return source.kind === "camera" || source.kind === "screen_share";
+}
 
 export interface DecodedAudioMixV1 {
   readonly path: string;
@@ -154,7 +166,7 @@ function decodeSource(value: unknown, durationMs: number): DecodedMediaSourceV1 
 
 function sourceKeys(kind: string): readonly string[] {
   const commonKeys = ["source_id", "participant_id", "participant_generation", "track_id", "track_epoch", "kind", "codec", "container", "content_type", "path", "byte_size", "sha256", "start_ms", "end_ms"];
-  return kind === "microphone" ? [...commonKeys, "sample_rate_hz", "channels"] : commonKeys;
+  return kind === "microphone" || kind === "screen_audio" ? [...commonKeys, "sample_rate_hz", "channels"] : commonKeys;
 }
 
 function decodeSourceKind(source: object, kind: string, base: DecodedMediaSourceBaseV1): DecodedMediaSourceV1 {
@@ -163,7 +175,9 @@ function decodeSourceKind(source: object, kind: string, base: DecodedMediaSource
     case "screen_share":
       return decodeVisualSource(kind, base);
     case "microphone":
-      return decodeMicrophoneSource(source, base);
+      return { ...decodePcmSource(source, base, DECODED_MICROPHONE_CHANNELS), kind };
+    case "screen_audio":
+      return { ...decodePcmSource(source, base, DECODED_SCREEN_AUDIO_CHANNELS), kind };
     default:
       throw new TypeError(`unsupported decoded media source kind ${kind}`);
   }
@@ -174,13 +188,13 @@ function decodeVisualSource(kind: "camera" | "screen_share", base: DecodedMediaS
   return { ...base, kind };
 }
 
-function decodeMicrophoneSource(source: object, base: DecodedMediaSourceBaseV1): DecodedMicrophoneSourceV1 {
+function decodePcmSource<Channels extends number>(source: object, base: DecodedMediaSourceBaseV1, channels: Channels) {
   decodedLiteralField(source, "codec", "pcm_s16le");
   decodedLiteralField(source, "container", "wav");
   decodedLiteralField(source, "content_type", "audio/wav");
   literalNumberField(source, "sample_rate_hz", DECODED_AUDIO_SAMPLE_RATE_HZ);
-  literalNumberField(source, "channels", DECODED_MICROPHONE_CHANNELS);
-  return { ...base, kind: "microphone", codec: "pcm_s16le", container: "wav", contentType: "audio/wav", sampleRateHz: DECODED_AUDIO_SAMPLE_RATE_HZ, channels: DECODED_MICROPHONE_CHANNELS };
+  literalNumberField(source, "channels", channels);
+  return { ...base, codec: "pcm_s16le", container: "wav", contentType: "audio/wav", sampleRateHz: DECODED_AUDIO_SAMPLE_RATE_HZ, channels } as const;
 }
 
 function decodeMix(value: unknown, durationMs: number): DecodedAudioMixV1 {

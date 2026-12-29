@@ -3,7 +3,7 @@ import { EPISODE_ID, ORIGIN_AUTHORITY_ID, RECORDING_ID } from "./scenario.js";
 
 export interface PresentedMomentWire {
   readonly atMs: number;
-  readonly page: { readonly assetId: string; readonly startedAtMs: number } | null;
+  readonly page: { readonly assetId: string; readonly startedAtMs: number; readonly view?: { readonly zoom: number; readonly center: { readonly x: number; readonly y: number } | null } } | null;
 }
 
 export function presentedFiles(moments: readonly PresentedMomentWire[]): Buffer {

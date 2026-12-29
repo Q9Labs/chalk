@@ -66,23 +66,6 @@ const (
 	OperationCloseCaptureConnection       OperationKind = "close_capture_connection"
 )
 
-// TrackSource identifies the publication source in Chalk vocabulary.
-type TrackSource string
-
-const (
-	TrackSourceMicrophone TrackSource = "microphone"
-	TrackSourceCamera     TrackSource = "camera"
-	TrackSourceScreen     TrackSource = "screen"
-)
-
-// TrackKind identifies the media kind carried by a publication.
-type TrackKind string
-
-const (
-	TrackKindAudio TrackKind = "audio"
-	TrackKindVideo TrackKind = "video"
-)
-
 // TrackLayer is the provider-neutral simulcast selection. Auto lets an adapter
 // choose the highest layer within the CapturePlan bitrate budget.
 type TrackLayer string
@@ -260,10 +243,6 @@ type Resolver interface {
 func (k OperationKind) String() string { return string(k) }
 
 func (s CaptureConnectionState) String() string { return string(s) }
-
-func (s TrackSource) String() string { return string(s) }
-
-func (k TrackKind) String() string { return string(k) }
 
 func (l TrackLayer) String() string { return string(l) }
 

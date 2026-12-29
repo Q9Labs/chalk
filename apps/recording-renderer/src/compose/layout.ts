@@ -16,11 +16,16 @@ export interface RecordingLayout {
   readonly column: readonly { readonly id: string; readonly rect: Rect }[];
   /** People the column has no room for, and the tile that counts them. */
   readonly more?: { readonly count: number; readonly rect: Rect };
+  /** Room for an AI agent's card, under the people. */
+  readonly card?: Rect;
 }
 
 const MARGIN = 8;
 const GAP = 8;
 const COLUMN_WIDTH = 208;
+/** Wide enough to read a card in, with two people side by side above it. */
+const CARD_COLUMN_WIDTH = 312;
+const CARD_PEOPLE_HEIGHT = 190;
 const MORE_HEIGHT = 40;
 /** A camera gets about twice the room of a face on a plain tile. */
 const CAMERA = { weight: 2, shortest: 118, tallest: 312 } as const;
@@ -30,7 +35,8 @@ const FACE = { weight: 1, shortest: 88, tallest: 208 } as const;
  * `column` is in the order people should be seated. Shared content keeps 16:9
  * and leaves a strip beneath it, where the player shows captions.
  */
-export function recordingLayout(width: number, height: number, column: readonly SeatedPerson[], sharesContent: boolean): RecordingLayout {
+export function recordingLayout(width: number, height: number, column: readonly SeatedPerson[], sharesContent: boolean, showsCard = false): RecordingLayout {
+  if (showsCard) return cardLayout(width, height, column, sharesContent);
   const mainWidth = width - MARGIN * 2 - (column.length === 0 ? 0 : COLUMN_WIDTH + GAP);
   const full: Rect = { x: MARGIN, y: MARGIN, width: mainWidth, height: height - MARGIN * 2 };
   const main = sharesContent ? contentRect(full) : full;
@@ -48,6 +54,31 @@ export function recordingLayout(width: number, height: number, column: readonly 
     return { id, rect };
   });
   return { main, column: tiles, ...(hidden === 0 ? {} : { more: { count: hidden, rect: { x, y, width: COLUMN_WIDTH, height: MORE_HEIGHT } } }) };
+}
+
+/** The first person gets the tall place, and the next two, or a count of everyone else, sit beside them. */
+function cardLayout(width: number, height: number, people: readonly SeatedPerson[], sharesContent: boolean): RecordingLayout {
+  const full: Rect = { x: MARGIN, y: MARGIN, width: width - MARGIN * 2 - CARD_COLUMN_WIDTH - GAP, height: height - MARGIN * 2 };
+  const main = sharesContent ? contentRect(full) : full;
+  const x = main.x + main.width + GAP;
+  if (people.length === 0) return { main, column: [], card: { x, y: main.y, width: CARD_COLUMN_WIDTH, height: main.height } };
+  const half = (CARD_COLUMN_WIDTH - GAP) / 2;
+  const short = (CARD_PEOPLE_HEIGHT - GAP) / 2;
+  const places: readonly Rect[] =
+    people.length === 1
+      ? [{ x, y: main.y, width: CARD_COLUMN_WIDTH, height: CARD_PEOPLE_HEIGHT }]
+      : people.length === 2
+        ? [0, 1].map((index) => ({ x: x + index * (half + GAP), y: main.y, width: half, height: CARD_PEOPLE_HEIGHT }))
+        : [{ x, y: main.y, width: half, height: CARD_PEOPLE_HEIGHT }, ...[0, 1].map((index) => ({ x: x + half + GAP, y: main.y + index * (short + GAP), width: half, height: short }))];
+  const seated = people.slice(0, people.length > places.length ? places.length - 1 : places.length);
+  const hidden = people.length - seated.length;
+  const top = main.y + CARD_PEOPLE_HEIGHT + GAP;
+  return {
+    main,
+    column: seated.map(({ id }, index) => ({ id, rect: places[index]! })),
+    ...(hidden === 0 ? {} : { more: { count: hidden, rect: places.at(-1)! } }),
+    card: { x, y: top, width: CARD_COLUMN_WIDTH, height: main.y + main.height - top },
+  };
 }
 
 function contentRect(full: Rect): Rect {

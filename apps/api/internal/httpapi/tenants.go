@@ -42,6 +42,7 @@ type TenantService interface {
 type tenantResponse struct {
 	TranscriptLanguage  string                      `json:"transcript_language"`
 	RecordingRenderMode tenants.RecordingRenderMode `json:"recording_render_mode"`
+	RecordingChat       tenants.RecordingChat       `json:"recording_chat"`
 	ID                  string                      `json:"id"`
 	Name                string                      `json:"name"`
 	ExternalID          *string                     `json:"external_id"`
@@ -82,6 +83,7 @@ type createTenantRequest struct {
 type updateTenantRequest struct {
 	TranscriptLanguage  artifactpolicy.OptionalTranscriptLanguage `json:"transcript_language"`
 	RecordingRenderMode utilities.OptionalString                  `json:"recording_render_mode"`
+	RecordingChat       utilities.OptionalString                  `json:"recording_chat"`
 	Name                utilities.OptionalString                  `json:"name"`
 
 	DefaultMediaPlane                utilities.OptionalString    `json:"default_media_plane"`
@@ -303,6 +305,7 @@ func decodeUpdateTenantBody(r *http.Request) (updateTenantRequest, error) {
 		"name":                  &body.Name,
 		"cors_allowed_origins":  &body.CORSAllowedOrigins,
 		"recording_render_mode": &body.RecordingRenderMode,
+		"recording_chat":        &body.RecordingChat,
 		"transcript_language":   &body.TranscriptLanguage,
 	}
 	for field := range fields {
@@ -370,6 +373,7 @@ func (r createTenantRequest) input() tenants.CreateTenantInput {
 func (r updateTenantRequest) input() tenants.UpdateTenantInput {
 	return tenants.UpdateTenantInput{
 		RecordingRenderMode: r.RecordingRenderMode,
+		RecordingChat:       r.RecordingChat,
 		Name:                r.Name,
 
 		DefaultMediaPlane:        r.DefaultMediaPlane,

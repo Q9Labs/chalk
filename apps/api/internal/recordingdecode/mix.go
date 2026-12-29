@@ -8,18 +8,20 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
 )
 
 func writeMix(ctx context.Context, runner CommandRunner, ffmpegPath, workspace string, sources []Source, durationMS int64) (result Mix, resultErr error) {
 	outputPath := filepath.Join(workspace, "mix.wav")
 	samplesPerChannel := durationMS * 48
-	microphones := make([]Source, 0)
+	sounds := make([]Source, 0)
 	for _, source := range sources {
-		if source.Kind == "microphone" {
-			microphones = append(microphones, source)
+		if recordingpresentation.MediaKind(source.Kind).Audible() {
+			sounds = append(sounds, source)
 		}
 	}
-	if len(microphones) == 0 || samplesPerChannel == 0 {
+	if len(sounds) == 0 || samplesPerChannel == 0 {
 		if err := createSilentWAV(outputPath, 48_000, 2, samplesPerChannel); err != nil {
 			return Mix{}, err
 		}
@@ -30,23 +32,27 @@ func writeMix(ctx context.Context, runner CommandRunner, ffmpegPath, workspace s
 		}()
 		args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error"}
 		var filter strings.Builder
-		for index, source := range microphones {
+		for index, source := range sounds {
 			args = append(args, "-i", filepath.Join(workspace, filepath.FromSlash(source.Path)))
 			filter.WriteString("[")
 			filter.WriteString(strconv.Itoa(index))
-			filter.WriteString(":a]pan=stereo|c0=c0|c1=c0,adelay=")
+			filter.WriteString(":a]")
+			if audioChannels(recordingpresentation.MediaKind(source.Kind)) == 1 {
+				filter.WriteString("pan=stereo|c0=c0|c1=c0,")
+			}
+			filter.WriteString("adelay=")
 			filter.WriteString(strconv.FormatInt(source.StartMS*48, 10))
 			filter.WriteString("S:all=1[a")
 			filter.WriteString(strconv.Itoa(index))
 			filter.WriteString("];")
 		}
-		for index := range microphones {
+		for index := range sounds {
 			filter.WriteString("[a")
 			filter.WriteString(strconv.Itoa(index))
 			filter.WriteString("]")
 		}
 		filter.WriteString("amix=inputs=")
-		filter.WriteString(strconv.Itoa(len(microphones)))
+		filter.WriteString(strconv.Itoa(len(sounds)))
 		filter.WriteString(":duration=longest:normalize=0,apad,atrim=end_sample=")
 		filter.WriteString(strconv.FormatInt(samplesPerChannel, 10))
 		filter.WriteString(",aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo[out]")

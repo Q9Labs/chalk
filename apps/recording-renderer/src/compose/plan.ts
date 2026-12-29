@@ -1,4 +1,5 @@
 import type { VideoEncoder } from "../generated/render-contract.js";
+import type { PointerOverlay } from "./pointers.js";
 import type { VideoPlacement, VideoSegment } from "./segments.js";
 
 export interface ComposeOutput {
@@ -77,7 +78,7 @@ function escapeConcatPath(path: string): string {
   return path.replaceAll("'", "'\\''");
 }
 
-export function segmentArgs(segment: VideoSegment, sources: ReadonlyMap<string, PlannedSource>, overlayListPath: string, outputPath: string, output: ComposeOutput): readonly string[] {
+export function segmentArgs(segment: VideoSegment, sources: ReadonlyMap<string, PlannedSource>, overlayListPath: string, outputPath: string, output: ComposeOutput, pointers: readonly PointerOverlay[] = []): readonly string[] {
   const frames = segment.endFrame - segment.startFrame;
   const startSeconds = segment.startFrame / output.fps;
   const args: string[] = [...COMMON_ARGS];
@@ -87,6 +88,7 @@ export function segmentArgs(segment: VideoSegment, sources: ReadonlyMap<string, 
     args.push(...segmentInputArgs(source, segment, output));
   }
   args.push("-f", "concat", "-safe", "0", "-i", overlayListPath);
+  for (const { path } of pointers) args.push(...inputThreadArgs(output), "-f", "image2pipe", "-framerate", String(output.fps), "-c:v", "png", "-i", path);
   const firstFrameHolds = new Map(segment.placements.map((placement) => [placement.sourceId, Math.max(0, sources.get(placement.sourceId)!.startMs / 1_000 - startSeconds)]));
   args.push(
     ...outputThreadArgs(output),
@@ -102,6 +104,7 @@ export function segmentArgs(segment: VideoSegment, sources: ReadonlyMap<string, 
         }),
       ),
       new Set(segment.placements.filter((placement) => sources.get(placement.sourceId)?.changingSize).map((placement) => placement.sourceId)),
+      pointers,
     ),
     "-map",
     "[out]",
@@ -157,6 +160,7 @@ function segmentFilter(
   firstFrameHolds: ReadonlyMap<string, number> = new Map(),
   holdsBeforeTrim: ReadonlyMap<string, { readonly duration: number; readonly trim: number }> = new Map(),
   changingSizes: ReadonlySet<string> = new Set(),
+  pointers: readonly PointerOverlay[] = [],
 ): string {
   const { width, height, fps } = output;
   const chains = [`color=c=black:s=${width}x${height}:r=${fps},format=yuv420p[base0]`];
@@ -180,8 +184,26 @@ function segmentFilter(
   // it until the next one arrives while overlay queues every base frame (>1 GB).
   // Overlay already repeats the latest UI image for each base frame.
   chains.push(`[${overlayInput}:v]format=yuva420p[ui]`);
-  chains.push(`[base${placements.length}][ui]overlay=0:0:format=yuv420:eof_action=repeat[out]`);
+  chains.push(`[base${placements.length}][ui]overlay=0:0:format=yuv420:eof_action=repeat[${pointers.length === 0 ? "out" : "pointed0"}]`);
+  for (const [index, { moves }] of pointers.entries()) {
+    const [x, y] = [pointerPosition(moves, "x", fps), pointerPosition(moves, "y", fps)];
+    chains.push(`[${overlayInput + 1 + index}:v]format=yuva420p[pointer${index}]`);
+    chains.push(`[pointed${index}][pointer${index}]overlay=x='${x}':y='${y}':format=yuv420:eof_action=pass[${index === pointers.length - 1 ? "out" : `pointed${index + 1}`}]`);
+  }
   return chains.join(";");
+}
+
+/**
+ * The overlay's position at each frame, as a search over its moves by time.
+ * FFmpeg can also be sent a command per move, but a command may reach the
+ * overlay before the frames already waiting there are drawn.
+ */
+export function pointerPosition(moves: PointerOverlay["moves"], axis: "x" | "y", fps: number): string {
+  if (moves.length === 1) return String(moves[0]![axis]);
+  const middle = Math.ceil(moves.length / 2);
+  // Half a frame early, so rounding cannot make a move late.
+  const before = (moves[middle]!.frame - 0.5) / fps;
+  return `if(lt(t,${before.toFixed(3)}),${pointerPosition(moves.slice(0, middle), axis, fps)},${pointerPosition(moves.slice(middle), axis, fps)})`;
 }
 
 /** Encodes the mixed audio on its own, so it can run beside the drawing. */

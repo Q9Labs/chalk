@@ -16,7 +16,7 @@ import {
 } from "./types.js";
 import { ASSET_KINDS, REACTIONS, THEME_PALETTES, THEME_SKINS, THEME_TEXTURES } from "./schema-enums.gen.js";
 
-const MEDIA_SOURCE_KINDS = new Set(["microphone", "camera", "screen_share"]);
+const MEDIA_SOURCE_KINDS = new Set(["microphone", "camera", "screen_share", "screen_audio"]);
 const REACTION_SET = new Set<string>(REACTIONS);
 const ASSET_KIND_SET = new Set<string>(ASSET_KINDS);
 const THEME_SKIN_SET = new Set<string>(THEME_SKINS);
@@ -202,7 +202,7 @@ const REACTION_SCHEMA: ObjectSchema = {
 
 const isReaction = (value: unknown): value is RecordingPresentationReactionV1 => isExactObject(value, REACTION_SCHEMA);
 
-const mediaSourceVisibilityIsValid: ObjectCheck = (value) => property(value, "kind") !== "microphone" || property(value, "visible") === false;
+const mediaSourceVisibilityIsValid: ObjectCheck = (value) => !["microphone", "screen_audio"].includes(String(property(value, "kind"))) || property(value, "visible") === false;
 const MEDIA_SOURCE_SCHEMA: ObjectSchema = {
   keys: ["sourceId", "participantId", "participantGeneration", "kind", "trackId", "epoch", "visible"],
   checks: [

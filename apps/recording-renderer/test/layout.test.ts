@@ -49,3 +49,13 @@ test("a segment splits into pieces that cover the same frames, unless its camera
   ]);
   assert.deepEqual(frames(splitVideoSegments(segments, 40, new Set(["camera"]))), frames(segments));
 });
+
+for (const count of [0, 1, 2, 3, 12]) {
+  test(`a card leaves room for ${count} people, seated or counted, and nothing overlaps`, () => {
+    const { main, column, more, card } = recordingLayout(1_280, 720, people(count, true), true, true);
+    assert.equal(column.length + (more?.count ?? 0), count);
+    assert.ok(card !== undefined && card.height > 300 && card.x === main.x + main.width + 8 && card.y + card.height === main.y + main.height);
+    const rects = [...column.map(({ rect }) => rect), ...(more === undefined ? [] : [more.rect]), card];
+    for (const [index, left] of rects.entries()) for (const right of rects.slice(index + 1)) assert.ok(left.x + left.width < right.x || left.y + left.height < right.y || right.x + right.width < left.x, "tiles do not overlap");
+  });
+}

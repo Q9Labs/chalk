@@ -346,7 +346,7 @@ func capturePlanParticipants(folded []foldedCapturePlanParticipant, persisted []
 func capturePlanTracks(publications []persistedCapturePlanPublication, participantGenerations map[utilities.ID]int64) ([]captureplan.TrackSnapshot, error) {
 	tracks := make([]captureplan.TrackSnapshot, 0, len(publications))
 	for _, publication := range publications {
-		// Shared tab audio is not part of the recording format yet.
+		// The recorder can take shared tab sound since this release. Plans ask for it in the next one, when every running recorder can.
 		if publication.Source == mediaplane.SourceScreenAudio {
 			continue
 		}
@@ -373,30 +373,20 @@ func capturePlanTracks(publications []persistedCapturePlanPublication, participa
 		ownerReference, ownerErr := captureplane.NewProviderReference(reference.ConnectionID)
 		trackReference, trackErr := captureplane.NewProviderReference(reference.TrackName)
 		ownerMID, midErr := captureplane.NewProviderReference(reference.MID)
-		kind, kindErr := capturePlanTrackKind(string(publication.Source))
-		if ownerErr != nil || trackErr != nil || midErr != nil || kindErr != nil {
+		source := captureplane.TrackSource(publication.Source)
+		kind, kindKnown := source.Kind()
+		if ownerErr != nil || trackErr != nil || midErr != nil || !kindKnown {
 			return nil, fmt.Errorf("invalid capture provider track: %w", captureplan.ErrInvalidTrack)
 		}
 		tracks = append(tracks, captureplan.TrackSnapshot{
 			ParticipantID: participantID, ParticipantGeneration: generation,
-			Source: captureplane.TrackSource(publication.Source), Kind: kind,
+			Source: source, Kind: kind,
 			OwnerReference: ownerReference, TrackReference: trackReference, OwnerMID: ownerMID,
 			PublicationReference: captureplan.PublicationReference(*publication.PublicationID),
 			RequestedLayer:       captureplane.TrackLayerAuto,
 		})
 	}
 	return tracks, nil
-}
-
-func capturePlanTrackKind(source string) (captureplane.TrackKind, error) {
-	switch captureplane.TrackSource(source) {
-	case captureplane.TrackSourceMicrophone:
-		return captureplane.TrackKindAudio, nil
-	case captureplane.TrackSourceCamera, captureplane.TrackSourceScreen:
-		return captureplane.TrackKindVideo, nil
-	default:
-		return "", captureplan.ErrInvalidTrack
-	}
 }
 
 func validateStoredCapturePlan(plan sqlc.RecordingCapturePlan, input captureplan.WaitInput) error {

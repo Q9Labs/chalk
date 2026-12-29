@@ -26,6 +26,12 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@fontsource-variable/noto-sans": "^6.0.0",
+    "@fontsource-variable/noto-sans-arabic": "^6.0.0",
+    "@fontsource-variable/noto-sans-bengali": "^6.0.0",
+    "@fontsource-variable/noto-sans-hebrew": "^6.0.0",
+    "@fontsource-variable/noto-sans-tamil": "^6.0.0",
+    "@fontsource-variable/noto-sans-thai": "^6.0.0",
     "@types/node": "^26.2.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",

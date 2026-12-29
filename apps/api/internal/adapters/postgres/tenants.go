@@ -142,6 +142,8 @@ func (s TenantRepository) UpdateTenant(ctx context.Context, id utilities.ID, inp
 			ID:                     pgtype.UUID{Bytes: id.Bytes(), Valid: true},
 			RecordingRenderModeSet: input.RecordingRenderMode.Set,
 			RecordingRenderMode:    requiredText(input.RecordingRenderMode),
+			RecordingChatSet:       input.RecordingChat.Set,
+			RecordingChat:          requiredText(input.RecordingChat),
 			NameSet:                input.Name.Set,
 			Name:                   requiredText(input.Name),
 
@@ -219,35 +221,11 @@ func mapTenant(tenant tenantRecord) tenants.Tenant {
 		LogoKey:                   nullableText(tenant.LogoKey),
 		Website:                   nullableText(tenant.Website),
 		RecordingRenderMode:       tenants.RecordingRenderMode(tenant.RecordingRenderMode),
+		RecordingChat:             tenants.RecordingChat(tenant.RecordingChat),
 		ArtifactPolicy:            policy,
 		UpdatedAt:                 timestamp(tenant.UpdatedAt),
 		CreatedAt:                 timestamp(tenant.CreatedAt),
 	}
-}
-
-type tenantRecord struct {
-	ID                 pgtype.UUID
-	Name               string
-	CreatedByServiceID pgtype.Text
-	ExternalID         pgtype.Text
-
-	DefaultMediaPlane          pgtype.Text
-	DefaultMediaPlaneApproved  bool
-	MediaPlaneProviderConfig   []byte
-	StorageProviderConfig      []byte
-	CorsAllowedOrigins         []string
-	LogoKey                    pgtype.Text
-	RecordingRenderMode        string
-	Website                    pgtype.Text
-	UpdatedAt                  pgtype.Timestamptz
-	CreatedAt                  pgtype.Timestamptz
-	TranscriptionCeiling       string
-	TranscriptionDefaultMode   string
-	TranscriptLanguage         string
-	ProviderPolicyVersion      string
-	RecordingRetentionSeconds  int64
-	TranscriptRetentionSeconds int64
-	SourceWindowSeconds        int64
 }
 
 func tenantArtifactPolicy(tenant tenantRecord) artifactpolicy.TenantPolicy {
@@ -267,114 +245,6 @@ func tenantArtifactPolicy(tenant tenantRecord) artifactpolicy.TenantPolicy {
 		RecordingRetention:        time.Duration(tenant.RecordingRetentionSeconds) * time.Second,
 		TranscriptRetention:       time.Duration(tenant.TranscriptRetentionSeconds) * time.Second,
 		TranscriptionSourceWindow: time.Duration(tenant.SourceWindowSeconds) * time.Second,
-	}
-}
-
-func createTenantRecord(row sqlc.CreateTenantRow) tenantRecord {
-	return tenantRecord{
-		ID:                 row.ID,
-		Name:               row.Name,
-		CreatedByServiceID: row.CreatedByServiceID,
-		ExternalID:         row.ExternalID,
-
-		DefaultMediaPlane:          row.DefaultMediaPlane,
-		DefaultMediaPlaneApproved:  row.DefaultMediaPlaneApproved,
-		MediaPlaneProviderConfig:   row.MediaPlaneProviderConfig,
-		StorageProviderConfig:      row.StorageProviderConfig,
-		CorsAllowedOrigins:         row.CorsAllowedOrigins,
-		LogoKey:                    row.LogoKey,
-		RecordingRenderMode:        row.RecordingRenderMode,
-		Website:                    row.Website,
-		TranscriptionCeiling:       row.TranscriptionCeiling,
-		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
-		TranscriptLanguage:         row.TranscriptLanguage,
-		ProviderPolicyVersion:      row.ProviderPolicyVersion,
-		RecordingRetentionSeconds:  row.RecordingRetentionSeconds,
-		TranscriptRetentionSeconds: row.TranscriptRetentionSeconds,
-		SourceWindowSeconds:        row.SourceWindowSeconds,
-		UpdatedAt:                  row.UpdatedAt,
-		CreatedAt:                  row.CreatedAt,
-	}
-}
-
-func getTenantRecord(row sqlc.GetTenantRow) tenantRecord {
-	return tenantRecord{
-		ID:                 row.ID,
-		Name:               row.Name,
-		CreatedByServiceID: row.CreatedByServiceID,
-		ExternalID:         row.ExternalID,
-
-		DefaultMediaPlane:          row.DefaultMediaPlane,
-		DefaultMediaPlaneApproved:  row.DefaultMediaPlaneApproved,
-		MediaPlaneProviderConfig:   row.MediaPlaneProviderConfig,
-		StorageProviderConfig:      row.StorageProviderConfig,
-		CorsAllowedOrigins:         row.CorsAllowedOrigins,
-		LogoKey:                    row.LogoKey,
-		RecordingRenderMode:        row.RecordingRenderMode,
-		Website:                    row.Website,
-		TranscriptionCeiling:       row.TranscriptionCeiling,
-		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
-		TranscriptLanguage:         row.TranscriptLanguage,
-		ProviderPolicyVersion:      row.ProviderPolicyVersion,
-		RecordingRetentionSeconds:  row.RecordingRetentionSeconds,
-		TranscriptRetentionSeconds: row.TranscriptRetentionSeconds,
-		SourceWindowSeconds:        row.SourceWindowSeconds,
-		UpdatedAt:                  row.UpdatedAt,
-		CreatedAt:                  row.CreatedAt,
-	}
-}
-
-func listTenantRecord(row sqlc.ListTenantsRow) tenantRecord {
-	return tenantRecord{
-		ID:                 row.ID,
-		Name:               row.Name,
-		CreatedByServiceID: row.CreatedByServiceID,
-		ExternalID:         row.ExternalID,
-
-		DefaultMediaPlane:          row.DefaultMediaPlane,
-		DefaultMediaPlaneApproved:  row.DefaultMediaPlaneApproved,
-		MediaPlaneProviderConfig:   row.MediaPlaneProviderConfig,
-		StorageProviderConfig:      row.StorageProviderConfig,
-		CorsAllowedOrigins:         row.CorsAllowedOrigins,
-		LogoKey:                    row.LogoKey,
-		RecordingRenderMode:        row.RecordingRenderMode,
-		Website:                    row.Website,
-		TranscriptionCeiling:       row.TranscriptionCeiling,
-		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
-		TranscriptLanguage:         row.TranscriptLanguage,
-		ProviderPolicyVersion:      row.ProviderPolicyVersion,
-		RecordingRetentionSeconds:  row.RecordingRetentionSeconds,
-		TranscriptRetentionSeconds: row.TranscriptRetentionSeconds,
-		SourceWindowSeconds:        row.SourceWindowSeconds,
-		UpdatedAt:                  row.UpdatedAt,
-		CreatedAt:                  row.CreatedAt,
-	}
-}
-
-func updateTenantRecord(row sqlc.UpdateTenantRow) tenantRecord {
-	return tenantRecord{
-		ID:                 row.ID,
-		Name:               row.Name,
-		CreatedByServiceID: row.CreatedByServiceID,
-		ExternalID:         row.ExternalID,
-
-		DefaultMediaPlane:          row.DefaultMediaPlane,
-		DefaultMediaPlaneApproved:  row.DefaultMediaPlaneApproved,
-		MediaPlaneProviderConfig:   row.MediaPlaneProviderConfig,
-		StorageProviderConfig:      row.StorageProviderConfig,
-		CorsAllowedOrigins:         row.CorsAllowedOrigins,
-		LogoKey:                    row.LogoKey,
-		RecordingRenderMode:        row.RecordingRenderMode,
-		Website:                    row.Website,
-		TranscriptionCeiling:       row.TranscriptionCeiling,
-		TranscriptionDefaultMode:   row.TranscriptionDefaultMode,
-		TranscriptLanguage:         row.TranscriptLanguage,
-		ProviderPolicyVersion:      row.ProviderPolicyVersion,
-		RecordingRetentionSeconds:  row.RecordingRetentionSeconds,
-		TranscriptRetentionSeconds: row.TranscriptRetentionSeconds,
-		SourceWindowSeconds:        row.SourceWindowSeconds,
-		UpdatedAt:                  row.UpdatedAt,
-		CreatedAt:                  row.CreatedAt,
 	}
 }
 

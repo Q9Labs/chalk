@@ -72,7 +72,7 @@ func spaceSettings(create bool) *Schema {
 	return object(p)
 }
 func tenantSettings() *Schema {
-	p := fields("name", "recording_render_mode", "default_media_plane", "logo_key", "website", "transcription_ceiling", "transcription_default_mode", "provider_policy_version")
+	p := fields("name", "recording_render_mode", "recording_chat", "default_media_plane", "logo_key", "website", "transcription_ceiling", "transcription_default_mode", "provider_policy_version")
 	for _, k := range []string{"media_plane_provider_config", "storage_provider_config"} {
 		p[k] = &Schema{}
 	}

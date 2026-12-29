@@ -21697,6 +21697,10 @@
           "provider_policy_version": {
             "type": "string"
           },
+          "recording_chat": {
+            "enum": ["shown", "hidden"],
+            "type": "string"
+          },
           "recording_render_mode": {
             "enum": ["on_demand", "automatic"],
             "type": "string"
@@ -21856,6 +21860,7 @@
           "media_plane_provider_config",
           "name",
           "provider_policy_version",
+          "recording_chat",
           "recording_render_mode",
           "recording_retention_seconds",
           "storage_provider_config",
@@ -22558,6 +22563,10 @@
           },
           "provider_policy_version": {
             "minLength": 1,
+            "type": "string"
+          },
+          "recording_chat": {
+            "enum": ["shown", "hidden"],
             "type": "string"
           },
           "recording_render_mode": {

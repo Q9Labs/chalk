@@ -111,7 +111,8 @@ export interface RecordingMediaSourceV1 {
   readonly sourceId: string;
   readonly participantId: string;
   readonly participantGeneration: number;
-  readonly kind: "microphone" | "camera" | "screen_share";
+  /** `screen_audio` is the sound of a shared tab. Like a microphone, it is never visible. */
+  readonly kind: "microphone" | "camera" | "screen_share" | "screen_audio";
   readonly trackId: string;
   readonly epoch: number;
   readonly visible: boolean;

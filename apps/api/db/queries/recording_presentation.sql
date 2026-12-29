@@ -392,6 +392,7 @@ with authority as (
          > 33554432 as overflowing
 )
 select boundary.*,
+    (select tenants.recording_chat from tenants where tenants.id = boundary.tenant_id)::text as recording_chat,
     annotation_size.overflowing as screen_annotation_overflow,
     case when annotation_size.overflowing then '[]' else coalesce((
         select jsonb_agg(jsonb_build_object(

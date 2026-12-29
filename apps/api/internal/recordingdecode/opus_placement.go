@@ -40,12 +40,13 @@ func concealOpusGap(writer *oggwriter.OggWriter, next recordingbundle.RTPPacket,
 
 // placeOpusSegments decodes each segment and writes its PCM into output at the segment's
 // own timestamp, so the silence between segments stays where it was.
-func placeOpusSegments(ctx context.Context, runner CommandRunner, ffmpegPath, segmentDirectory string, output *os.File, segments []audioSegment, startMS, endMS, samplesPerChannel int64) error {
+func placeOpusSegments(ctx context.Context, runner CommandRunner, ffmpegPath, segmentDirectory string, output *os.File, segments []audioSegment, channels int, startMS, endMS, samplesPerChannel int64) error {
+	frameBytes := int64(channels) * 2
 	for index, segment := range segments {
 		pcmPath := filepath.Join(segmentDirectory, "segment-"+strconv.Itoa(index)+".pcm")
 		if err := runFFmpeg(ctx, runner, ffmpegPath,
 			"-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-			"-i", segment.oggPath, "-map", "0:a:0", "-ac", "1", "-ar", "48000",
+			"-i", segment.oggPath, "-map", "0:a:0", "-ac", strconv.Itoa(channels), "-ar", "48000",
 			"-c:a", "pcm_s16le", "-f", "s16le", pcmPath,
 		); err != nil {
 			return err
@@ -59,7 +60,7 @@ func placeOpusSegments(ctx context.Context, runner CommandRunner, ffmpegPath, se
 		if maximum := samplesPerChannel - offsetSamples; maximumSamples > maximum {
 			maximumSamples = maximum
 		}
-		if err := copyPCM(output, pcmPath, wavHeaderBytes+offsetSamples*2, maximumSamples*2); err != nil {
+		if err := copyPCM(output, pcmPath, wavHeaderBytes+offsetSamples*frameBytes, maximumSamples*frameBytes); err != nil {
 			return err
 		}
 	}

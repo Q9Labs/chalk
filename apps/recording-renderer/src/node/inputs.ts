@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { deriveRecordingMediaSourceId, parseRecordingPresentationTimelineV1, type RecordingPresentationTimelineV1 } from "@q9labsai/recording-presentation";
 import { parseDecodedMediaIndexV1, type DecodedMediaIndexV1 } from "../decoded-media.js";
 import { parseRecordingAnnotation, type BoundAnnotationLayer } from "../compose/annotation-sidecar.js";
+import { NO_LIVE_MOMENTS, parseLiveMoments, type LiveMoments } from "../compose/live-moments.js";
 import { parsePresentedFiles, type PresentedMoment } from "../compose/presented-files.js";
 import type { ComposeRequestV1 } from "./request.js";
 
@@ -12,6 +13,7 @@ const MAXIMUM_PRESENTATION_BYTES = 64 << 20;
 const MAXIMUM_DECODED_INDEX_BYTES = 16 << 20;
 const MAXIMUM_ANNOTATION_BYTES = 32 << 20;
 const MAXIMUM_PRESENTED_FILES_BYTES = 32 << 20;
+const MAXIMUM_LIVE_MOMENTS_BYTES = 128 << 20;
 
 export interface VerifiedFileBinding {
   readonly path: string;
@@ -28,6 +30,7 @@ export interface VerifiedRenderInputs {
   readonly mixPath: string;
   readonly annotation: readonly BoundAnnotationLayer[];
   readonly presentedFiles: readonly PresentedMoment[];
+  readonly live: LiveMoments;
 }
 
 export interface AnnotationInputFile {
@@ -56,7 +59,8 @@ export async function loadVerifiedRenderInputs(request: ComposeRequestV1, annota
   const annotationInput = selectAnnotationInput(timeline, assetDirectory, annotationFile);
   const annotation = annotationInput === undefined ? [] : await loadAnnotation(workspaceDirectory, annotationInput, timeline);
   const presentedFiles = await loadPresentedFiles(assetDirectory, timeline);
-  return { workspaceDirectory, timeline, media, assets, mediaFiles, mixPath, annotation, presentedFiles };
+  const live = await loadLiveMoments(assetDirectory, timeline, request.captureReadyAtMs);
+  return { workspaceDirectory, timeline, media, assets, mediaFiles, mixPath, annotation, presentedFiles, live };
 }
 
 async function verifyPresentationAssets(timeline: RecordingPresentationTimelineV1, assetDirectory: string): Promise<ReadonlyMap<string, VerifiedFileBinding>> {
@@ -104,15 +108,34 @@ async function loadAnnotation(workspace: string, file: AnnotationInputFile, time
 }
 
 async function loadPresentedFiles(assetDirectory: string, timeline: RecordingPresentationTimelineV1): Promise<readonly PresentedMoment[]> {
-  const frozen = timeline.assets.filter((asset) => asset.kind === "presented_files");
-  if (frozen.length > 1) throw new TypeError("multiple frozen presented files assets");
-  const [asset] = frozen;
-  if (asset === undefined) return [];
+  const value = await readFrozenSidecar(assetDirectory, timeline, "presented_files", MAXIMUM_PRESENTED_FILES_BYTES);
+  if (value === undefined) return [];
+  const pageAssetIds = new Set(timeline.assets.filter(({ kind }) => kind === "presented_page").map(({ id }) => id));
+  return parsePresentedFiles(value, { ...sidecarBinding(timeline), pageAssetIds });
+}
+
+async function loadLiveMoments(assetDirectory: string, timeline: RecordingPresentationTimelineV1, startedAtMs: number): Promise<LiveMoments> {
+  const value = await readFrozenSidecar(assetDirectory, timeline, "live_moments", MAXIMUM_LIVE_MOMENTS_BYTES);
+  if (value === undefined) return NO_LIVE_MOMENTS;
+  const skipped = new Map<string, number>();
+  const live = parseLiveMoments(value, { ...sidecarBinding(timeline), startedAtMs }, (reason) => skipped.set(reason, (skipped.get(reason) ?? 0) + 1));
+  for (const [reason, count] of skipped) process.stderr.write(`recording live moments left out: ${count} (${reason})\n`);
+  return live;
+}
+
+/** What ties a frozen JSON file to its Recording. */
+function sidecarBinding({ recordingId, episodeId, clock }: RecordingPresentationTimelineV1) {
+  return { recordingId, episodeId, originAuthorityId: clock.originAuthorityId, captureEpoch: clock.captureEpoch };
+}
+
+/** Reads the one frozen JSON file of a kind, if the Recording has it. */
+async function readFrozenSidecar(assetDirectory: string, timeline: RecordingPresentationTimelineV1, kind: "presented_files" | "live_moments", maximumBytes: number): Promise<unknown> {
+  const label = `recording ${kind.replace("_", " ")}`;
+  const [asset, ...others] = timeline.assets.filter((candidate) => candidate.kind === kind);
+  if (others.length > 0) throw new TypeError(`multiple frozen ${label} assets`);
+  if (asset === undefined) return undefined;
   const path = await confinedRealPath(assetDirectory, join(assetDirectory, asset.sha256));
-  const value = await readVerifiedJson(path, asset.sha256, MAXIMUM_PRESENTED_FILES_BYTES, "recording presented files");
-  const { recordingId, episodeId, clock, assets } = timeline;
-  const pageAssetIds = new Set(assets.filter(({ kind }) => kind === "presented_page").map(({ id }) => id));
-  return parsePresentedFiles(value, { recordingId, episodeId, originAuthorityId: clock.originAuthorityId, captureEpoch: clock.captureEpoch, pageAssetIds });
+  return await readVerifiedJson(path, asset.sha256, maximumBytes, label);
 }
 
 async function validateSharedAuthority(request: ComposeRequestV1, timeline: RecordingPresentationTimelineV1, media: DecodedMediaIndexV1): Promise<void> {

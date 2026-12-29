@@ -17,12 +17,13 @@ export interface FontRegistry {
 }
 
 /**
- * The registry's families all fall back to one broad text font, for glyphs
- * their own subsets lack (e.g. arrows in Excalifont). Skia falls back through
- * the family list, not to system fonts.
+ * The registry's families all fall back to the same broad text fonts, for glyphs
+ * their own subsets lack: arrows in Excalifont, or a name in Arabic or Hindi.
+ * Skia falls back through the family list, not to system fonts.
  */
-export async function createFontRegistry(textFallbackDirectory: string): Promise<FontRegistry> {
-  const textFallback = `${(await registerFiles("TextFallback", textFallbackDirectory)).join(", ")}, `;
+export async function createFontRegistry(textFallbackDirectories: readonly string[]): Promise<FontRegistry> {
+  const fallbacks = await Promise.all(textFallbackDirectories.map((directory, index) => registerFiles(`TextFallback${index}`, directory)));
+  const textFallback = `${fallbacks.flat().join(", ")}, `;
   const expansions: { readonly pattern: RegExp; readonly families: string }[] = [];
   return {
     async registerSubsetFamily(family, directory) {
