@@ -132,11 +132,7 @@ func (s Service) Authorize(ctx context.Context, params AuthorizeParams) (string,
 		CodeChallenge: params.CodeChallenge, Scope: NormalizeScope(params.Scope), Resource: s.config.Resource(),
 		ExpiresAt: s.config.Now().Add(s.config.RequestTTL),
 	}
-	if client, err = s.storedClient(ctx, client); err != nil {
-		slog.ErrorContext(ctx, "MCP OAuth client could not be stored", "event", "mcp.oauth.authorize_failed", "error", err)
-		return fail("server_error", "temporary failure")
-	}
-	if err := s.repository.CreateAuthorizationRequest(ctx, handleHash, client, request); err != nil {
+	if err := s.storeRequest(ctx, handleHash, client, request); err != nil {
 		slog.ErrorContext(ctx, "MCP OAuth authorization request failed", "event", "mcp.oauth.authorize_failed", "error", err)
 		return fail("server_error", "temporary failure")
 	}

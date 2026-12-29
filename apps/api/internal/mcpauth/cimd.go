@@ -135,6 +135,15 @@ func (s Service) storedClient(ctx context.Context, client Client) (Client, error
 	return client, err
 }
 
+// storeRequest saves a request that is valid as a whole, and first the client it belongs to when that has no row yet.
+func (s Service) storeRequest(ctx context.Context, handleHash string, client Client, request AuthorizationRequest) error {
+	stored, err := s.storedClient(ctx, client)
+	if err != nil {
+		return fmt.Errorf("store the client: %w", err)
+	}
+	return s.repository.CreateAuthorizationRequest(ctx, handleHash, stored, request)
+}
+
 // validMetadataURL applies the CIMD rules for a client_id URL: https, a path, no
 // credentials, query, fragment or dot segments, and the default port.
 func validMetadataURL(raw string) error {

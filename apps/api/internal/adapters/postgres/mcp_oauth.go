@@ -52,23 +52,6 @@ func (r MCPOAuthRepository) GetClient(ctx context.Context, clientID string) (mcp
 	return mcpauth.Client{ID: nullableID(row.ID), ClientID: row.ClientID, Name: row.ClientName, RedirectURIs: row.RedirectUris}, nil
 }
 
-func (r MCPOAuthRepository) DeleteExpired(ctx context.Context, now, cutoff time.Time) (deleted mcpauth.Expired, err error) {
-	queries := sqlc.New(r.pool)
-	if deleted.Requests, err = queries.DeleteExpiredMCPOAuthRequests(ctx, pgTime(now)); err != nil {
-		return deleted, fmt.Errorf("delete expired mcp oauth requests: %w", err)
-	}
-	if deleted.Codes, err = queries.DeleteExpiredMCPOAuthCodes(ctx, pgTime(cutoff)); err != nil {
-		return deleted, fmt.Errorf("delete expired mcp oauth codes: %w", err)
-	}
-	if deleted.Tokens, err = queries.DeleteExpiredMCPOAuthTokens(ctx, pgTime(cutoff)); err != nil {
-		return deleted, fmt.Errorf("delete expired mcp oauth tokens: %w", err)
-	}
-	if deleted.Clients, err = queries.DeleteUnusedMCPOAuthClients(ctx, pgTime(cutoff)); err != nil {
-		return deleted, fmt.Errorf("delete unused mcp oauth clients: %w", err)
-	}
-	return deleted, nil
-}
-
 func (r MCPOAuthRepository) CreateAuthorizationRequest(ctx context.Context, handleHash string, client mcpauth.Client, request mcpauth.AuthorizationRequest) error {
 	return sqlc.New(r.pool).CreateMCPOAuthAuthorizationRequest(ctx, sqlc.CreateMCPOAuthAuthorizationRequestParams{
 		RequestHash: handleHash, ClientID: uuid(client.ID), RedirectUri: request.RedirectURI, RedirectUriSupplied: request.RedirectURISupplied, State: stateText(request.State),
