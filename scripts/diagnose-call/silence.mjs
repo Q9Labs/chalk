@@ -60,7 +60,8 @@ function merged(all) {
   return kept;
 }
 
-const bitrate = (/** @type {any} */ row) => (attr(row, "gap") ? 0 : (number(row, "send_bitrate_kbps") ?? 0) + (number(row, "recv_bitrate_kbps") ?? 0));
+/** A window's bitrate. A gap measured nothing, so it is NaN and proves neither, except when the browser was offline. @param {any} row */
+const bitrate = (row) => (attr(row, "gap") ? (attr(row, "gap") === "offline" ? 0 : Number.NaN) : (number(row, "send_bitrate_kbps") ?? 0) + (number(row, "recv_bitrate_kbps") ?? 0));
 
 /**
  * Whether sound and video kept flowing through a silence: true when every call-stats window it touches carried at least half the
@@ -70,7 +71,8 @@ const bitrate = (/** @type {any} */ row) => (attr(row, "gap") ? 0 : (number(row,
 function mediaFlowed(rows, one) {
   if (one.to - one.from < WINDOW_MS) return null;
   const windows = rows.filter((row) => attr(row, "type") === "call_stats");
-  const usual = windows.map(bitrate).toSorted((a, b) => a - b)[Math.floor(windows.length / 2)] ?? 0;
+  const measured = windows.map(bitrate).filter((rate) => !Number.isNaN(rate));
+  const usual = measured.toSorted((a, b) => a - b)[Math.floor(measured.length / 2)] ?? 0;
   const inside = windows.filter((row) => {
     const end = number(row, "elapsed_ms") ?? Number.NaN;
     return String(attr(row, "source_id") ?? "") === one.source && end > one.end - (one.to - one.from) && end - (number(row, "window_ms") ?? 0) < one.end;

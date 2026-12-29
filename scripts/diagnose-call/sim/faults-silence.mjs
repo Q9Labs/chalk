@@ -38,6 +38,11 @@ export const SYNC_SILENCES = [
     ],
   },
   {
+    name: "sync: a silence while nothing measured the media does not say the media stopped",
+    build: () => silent({ media: { ...HEALTHY, gap: "poll_failed" } }),
+    expect: [{ kind: "sync_silent", level: "degraded", who: "host", side: "client" }],
+  },
+  {
     name: "sync: two people going silent together points at Sync, not at them, even when one report arrives late",
     build: () => silent({ quiet: ["host", "guest"], late: 45 }),
     expect: [
