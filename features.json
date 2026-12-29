@@ -172,6 +172,7 @@
         "sdks/typescript/client/src/space-client/media-capture.ts",
         "sdks/typescript/client/src/space-client/media-controller.ts",
         "sdks/typescript/client/src/space-client/media-convergence.test.ts",
+        "sdks/typescript/client/src/space-client/long-drop-media.test.ts",
         "sdks/typescript/client/src/space-client/microphone-toggle-latency.test.ts",
         "sdks/typescript/client/src/space-client/microphone-hold.test.ts",
         "sdks/typescript/client/src/space-client/muted-stays-muted.test.ts",

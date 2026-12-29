@@ -125,7 +125,6 @@ export class V1SyncClient implements V1CollaborationClient {
   #liveSince: number | null = null;
   /** The socket whose hello carried baggage and has not been answered by a welcome yet. */
   #baggageHelloSocket: V1Socket | null = null;
-  #missedHeartbeats = 0;
   readonly #timers = new V1TimerMap(() => this.#clock());
   #health = new V1SyncHealth();
   #unsubscribeLifecycle: (() => void) | undefined;
@@ -644,8 +643,8 @@ export class V1SyncClient implements V1CollaborationClient {
         return;
       case "pong":
         this.#requireLive();
+        this.#reportSilence("succeeded");
         this.#watch.ponged();
-        this.#missedHeartbeats = 0;
         this.#lastHeartbeatReplyAt = this.#now();
         this.#observeHealth(() => this.#health.observePong(this.#now()));
         return;
@@ -833,14 +832,12 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#connectStartedAt = null;
     this.#connectFailure = undefined;
     this.#liveSince = this.#now();
-    this.#missedHeartbeats = 0;
     if (this.#entryPending && this.#extensions.entryConfirmation) this.#send({ type: "entered" });
     this.annotation.enterLive(this.#extensions.annotation, this.#extensions.annotationBurnIn);
     this.documentAnnotation.enterLive(this.#extensions.documentAnnotation);
     this.presenting.enterLive(this.#extensions.presenting);
     this.#commandScheduler.enterLive();
     this.#liveTargets.enterLive();
-    this.#startHeartbeat();
     this.#startNoticeProbe();
     this.#emit();
   }
@@ -873,7 +870,6 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#socket = null;
     this.#dial.cancel();
     this.#recovery = null;
-    this.#timers.cancel("heartbeat");
     this.#clearNoticeProbe();
     this.#liveTargets.disconnect("disconnected_before_delivery");
     this.#commandScheduler.disconnect();
@@ -1043,23 +1039,6 @@ export class V1SyncClient implements V1CollaborationClient {
       /* Observers cannot interrupt the transport. */
     }
   }
-  #startHeartbeat(): void {
-    this.#timers.schedule(
-      "heartbeat",
-      () => {
-        if (this.#phase.phase !== "live") return;
-        this.#missedHeartbeats += 1;
-        if (this.#missedHeartbeats > 1) this.#diagnostic({ event: "sync_heartbeat_gap", duration_ms: this.#missedHeartbeats * 20000, ...(this.#lastHeartbeatReplyAt === null ? {} : { heartbeat_gap_ms: this.#now() - this.#lastHeartbeatReplyAt }) });
-        if (this.#missedHeartbeats > 2) {
-          this.#socket?.close(CLIENT_RESTART_CLOSE_CODE, "heartbeat timeout");
-          return;
-        }
-        if (!this.#sendPing()) return;
-        this.#startHeartbeat();
-      },
-      20000,
-    );
-  }
   #startNoticeProbe(): void {
     this.#clearNoticeProbe();
     this.#watch.restart();
@@ -1074,16 +1053,22 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#timers.schedule("noticeProbe", tick, SYNC_HEALTH_BUDGET.probeIntervalMs);
     this.#timers.schedule("notice", () => this.#observeHealth(() => this.#health.check(this.#now())), SYNC_HEALTH_BUDGET.degradedAfterMs);
   }
-  // The link watch times each ping, so every ping goes through here. When the oldest ping has gone unanswered for over 60 s, the
-  // old heartbeat timeout, the socket is dead: it is replaced through the normal reconnect and this ping is not sent.
+  // The link watch times each ping, so every ping goes through here. A socket it calls dead is replaced through the normal reconnect.
   #sendPing(): boolean {
     if (!this.#watch.pinged()) {
-      this.#recover("ping unanswered for 60 s");
+      this.#reportSilence("failed");
+      this.#recover("pings unanswered");
       return false;
     }
     this.#health.observePing(this.#now());
     this.#send({ type: "ping" });
     return true;
+  }
+  /** Reports a silence the person saw as "Reconnecting". `succeeded` means its answers came late, `failed` that the socket was replaced. */
+  #reportSilence(outcome: "succeeded" | "failed"): void {
+    const { ms, pings } = this.#watch.silence();
+    if (outcome === "succeeded" && ms < SYNC_HEALTH_BUDGET.recoveringAfterMs) return;
+    this.#diagnostic({ event: "sync_heartbeat_gap", outcome, duration_ms: ms, attempt: pings, ...(this.#lastHeartbeatReplyAt === null ? {} : { heartbeat_gap_ms: this.#now() - this.#lastHeartbeatReplyAt }) });
   }
   #clearNoticeProbe(): void {
     this.#timers.cancel("notice");

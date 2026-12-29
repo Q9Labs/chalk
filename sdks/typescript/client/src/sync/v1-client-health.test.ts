@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { ManualClock } from "../../tests/helpers/manual-clock";
+import type { TransportDiagnostic } from "../transport-diagnostics";
 import { recordingClient, recoverSocket, settle, stateWithPeer, wireSnapshot } from "../../tests/helpers/sync-v1";
 
 /** Browsers run a background tab's timers at most once a second. */
@@ -9,10 +10,28 @@ class BackgroundTabClock extends ManualClock {
   }
 }
 
+/** A laptop that sleeps: time passes and no timer runs until it wakes. */
+class SleepingClock extends ManualClock {
+  #slept = 0;
+  sleep(milliseconds: number): void {
+    this.#slept += milliseconds;
+  }
+  override now(): number {
+    return super.now() + this.#slept;
+  }
+}
+
 const STEP_MS = 50;
 
 async function liveClient(clock = new ManualClock()) {
-  const { client, sockets } = recordingClient({ clock });
+  const silences: TransportDiagnostic[] = [];
+  const { client, sockets } = recordingClient({
+    clock,
+    monotonic: () => clock.now(),
+    onDiagnostic: (event) => {
+      if (event.event === "sync_heartbeat_gap") silences.push(event);
+    },
+  });
   const initial = stateWithPeer("collaborator");
   const snapshot = await wireSnapshot(initial);
   await client.start();
@@ -35,7 +54,7 @@ async function liveClient(clock = new ManualClock()) {
     }
     return [...seen];
   };
-  return { run, health };
+  return { run, health, silences, connects: () => sockets.length };
 }
 
 it("stays healthy in a background tab whose timers run once a second", async () => {
@@ -68,4 +87,44 @@ it("stays degraded while only one ping in four is answered", async () => {
     await run(1900, false);
     expect(health()).not.toBe("healthy");
   }
+});
+
+it.each([
+  ["a visible tab", () => new ManualClock()],
+  ["a background tab", () => new BackgroundTabClock()],
+])("replaces a socket in %s once it has been silent for 10 to 15 seconds", async (_tab, clock) => {
+  const { run, connects, silences } = await liveClient(clock());
+  await run(5000, true);
+  await run(9500, false);
+  expect(connects()).toBe(1);
+  await run(8500, false);
+  expect(connects()).toBe(2);
+  expect(silences).toEqual([expect.objectContaining({ outcome: "failed" })]);
+  expect(silences[0]!.duration_ms).toBeGreaterThanOrEqual(10_000);
+  expect(silences[0]!.duration_ms).toBeLessThanOrEqual(17_000);
+});
+
+it("keeps a socket whose computer slept, once the answers that waited for it arrive", async () => {
+  const clock = new SleepingClock();
+  const { run, connects, silences } = await liveClient(clock);
+  await run(5000, true);
+  await run(500, false);
+  clock.sleep(50_000);
+  await run(1000, false);
+  await run(5000, true);
+  expect(connects()).toBe(1);
+  expect(silences).toEqual([]);
+});
+
+it("reports a silence that ended with late answers, and says nothing about one too short to show", async () => {
+  const { run, connects, silences } = await liveClient();
+  await run(5000, true);
+  await run(3000, false);
+  await run(5000, true);
+  expect(silences).toEqual([]);
+  await run(7000, false);
+  await run(5000, true);
+  expect(connects()).toBe(1);
+  expect(silences).toEqual([expect.objectContaining({ outcome: "succeeded", attempt: expect.any(Number) })]);
+  expect(silences[0]!.duration_ms).toBeGreaterThanOrEqual(6500);
 });
