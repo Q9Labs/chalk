@@ -74,9 +74,8 @@ func (d clientMetadata) canAuthenticateAsPublicClient() bool {
 	return d.TokenEndpointAuthMethod == "" || d.TokenEndpointAuthMethod == "none"
 }
 
-// metadataClient fetches and validates the document for clientID and makes sure
-// a stored client row exists for it, so grants and requests can reference it.
-// The returned client carries the document's current name and redirect URIs.
+// metadataClient fetches and validates the document for clientID. The returned client carries the document's current name and
+// redirect URIs, and no row yet: anyone can host documents, so storedClient writes one only for a request that is valid as a whole.
 func (s Service) metadataClient(ctx context.Context, clientID string) (Client, *Error) {
 	invalid := func(description string) (Client, *Error) {
 		return Client{}, oauthError(400, "invalid_request", "client metadata document: "+description)
@@ -112,27 +111,28 @@ func (s Service) metadataClient(ctx context.Context, clientID string) (Client, *
 			return invalid("a redirect URI is not allowed for this server")
 		}
 	}
-	client := Client{ClientID: clientID, Name: name, RedirectURIs: slices.Clone(doc.RedirectURIs)}
-	stored, err := s.repository.GetClient(ctx, clientID)
-	if err == nil {
-		client.ID = stored.ID
+	return Client{ClientID: clientID, Name: name, RedirectURIs: slices.Clone(doc.RedirectURIs)}, nil
+}
+
+// storedClient gives a client from a metadata document its row, so requests and grants can reference it. A registered client has one.
+func (s Service) storedClient(ctx context.Context, client Client) (Client, error) {
+	if !client.ID.IsZero() {
 		return client, nil
 	}
-	if !errors.Is(err, ErrClientNotFound) {
-		return Client{}, oauthError(500, "server_error", "temporary failure")
-	}
-	if client.ID, err = utilities.NewID(); err != nil {
-		return Client{}, oauthError(500, "server_error", "temporary failure")
-	}
-	if err := s.repository.CreateClient(ctx, client); err != nil {
-		// A concurrent /authorize may have created the row first.
-		stored, lookup := s.repository.GetClient(ctx, clientID)
-		if lookup != nil {
-			return Client{}, oauthError(500, "server_error", "temporary failure")
+	stored, err := s.repository.GetClient(ctx, client.ClientID)
+	if errors.Is(err, ErrClientNotFound) {
+		if stored.ID, err = utilities.NewID(); err != nil {
+			return Client{}, err
 		}
 		client.ID = stored.ID
+		if s.repository.CreateClient(ctx, client) == nil {
+			return client, nil
+		}
+		// A concurrent /authorize may have created the row first.
+		stored, err = s.repository.GetClient(ctx, client.ClientID)
 	}
-	return client, nil
+	client.ID = stored.ID
+	return client, err
 }
 
 // validMetadataURL applies the CIMD rules for a client_id URL: https, a path, no

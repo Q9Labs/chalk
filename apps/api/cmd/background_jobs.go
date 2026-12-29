@@ -6,6 +6,7 @@ import (
 
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
+	"github.com/q9labs/chalk/apps/api/internal/mcpauth"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/transcriptionpreparation"
@@ -52,6 +53,9 @@ func (w *apiWiring) startBackgroundJobs(signalCtx context.Context) (serverResult
 	}
 	if w.publicInviteLifecycleScheduler != nil {
 		results.publicInviteLifecycle = startWorker(signalCtx, w.publicInviteLifecycleScheduler.Run)
+	}
+	if w.oauth != nil {
+		go w.oauth.RunExpiry(signalCtx, mcpauth.ExpiryInterval)
 	}
 	return results, nil
 }

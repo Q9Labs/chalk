@@ -282,42 +282,59 @@ func (q *Queries) DecideMCPOAuthAuthorizationRequest(ctx context.Context, arg De
 	return i, err
 }
 
-const deleteExpiredMCPOAuthGrantRows = `-- name: DeleteExpiredMCPOAuthGrantRows :exec
-with expired_tokens as (
-    delete from mcp_oauth_tokens t
-    where t.grant_id = $1 and t.expires_at < $2
-)
-delete from mcp_oauth_codes c
-where c.grant_id = $1 and c.expires_at < $2
+const deleteExpiredMCPOAuthCodes = `-- name: DeleteExpiredMCPOAuthCodes :execrows
+delete from mcp_oauth_codes
+where expires_at < $1
 `
 
-type DeleteExpiredMCPOAuthGrantRowsParams struct {
-	GrantID pgtype.UUID        `json:"grant_id"`
-	Cutoff  pgtype.Timestamptz `json:"cutoff"`
+func (q *Queries) DeleteExpiredMCPOAuthCodes(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredMCPOAuthCodes, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-func (q *Queries) DeleteExpiredMCPOAuthGrantRows(ctx context.Context, arg DeleteExpiredMCPOAuthGrantRowsParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredMCPOAuthGrantRows, arg.GrantID, arg.Cutoff)
-	return err
+const deleteExpiredMCPOAuthRequests = `-- name: DeleteExpiredMCPOAuthRequests :execrows
+delete from mcp_oauth_authorization_requests
+where expires_at < $1
+`
+
+// An expired request answers exactly like one that never existed, so it is not kept.
+func (q *Queries) DeleteExpiredMCPOAuthRequests(ctx context.Context, now pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredMCPOAuthRequests, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const deleteStaleMCPOAuthRegistrations = `-- name: DeleteStaleMCPOAuthRegistrations :exec
-with stale_requests as (
-    delete from mcp_oauth_authorization_requests
-    where expires_at < $1
-)
+const deleteExpiredMCPOAuthTokens = `-- name: DeleteExpiredMCPOAuthTokens :execrows
+delete from mcp_oauth_tokens
+where expires_at < $1
+`
+
+func (q *Queries) DeleteExpiredMCPOAuthTokens(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredMCPOAuthTokens, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUnusedMCPOAuthClients = `-- name: DeleteUnusedMCPOAuthClients :execrows
 delete from mcp_oauth_clients c
 where c.created_at < $1
   and not exists (select 1 from mcp_oauth_grants g where g.client_id = c.id)
-  and not exists (
-      select 1 from mcp_oauth_authorization_requests r
-      where r.client_id = c.id and r.expires_at >= $1
-  )
+  and not exists (select 1 from mcp_oauth_authorization_requests r where r.client_id = c.id)
 `
 
-func (q *Queries) DeleteStaleMCPOAuthRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) error {
-	_, err := q.db.Exec(ctx, deleteStaleMCPOAuthRegistrations, cutoff)
-	return err
+func (q *Queries) DeleteUnusedMCPOAuthClients(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnusedMCPOAuthClients, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const findMCPOAuthGrantByToken = `-- name: FindMCPOAuthGrantByToken :one

@@ -62,7 +62,8 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 		return nil, err
 	}
 	if oauth := w.cfg.API.OAuth; oauth.Issuer != "" {
-		w.options.OAuth = mcpauth.NewService(postgres.NewMCPOAuthRepository(w.pool), mcpauth.Config{Issuer: oauth.Issuer, ConsentURL: oauth.ConsentURL, ExtraRedirectURIs: oauth.ExtraRedirectURIs})
+		service := mcpauth.NewService(postgres.NewMCPOAuthRepository(w.pool), mcpauth.Config{Issuer: oauth.Issuer, ConsentURL: oauth.ConsentURL, ExtraRedirectURIs: oauth.ExtraRedirectURIs})
+		w.options.OAuth, w.oauth = service, &service
 	}
 	w.options.MCP = httpapi.NewMCPHandler(w.options)
 	handler := httpapi.NewRouter(w.options)

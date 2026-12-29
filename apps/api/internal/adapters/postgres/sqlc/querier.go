@@ -148,7 +148,10 @@ type Querier interface {
 	CreateTranscriptionFinalizerJobIfReady(ctx context.Context, arg CreateTranscriptionFinalizerJobIfReadyParams) (ArtifactJob, error)
 	DecideMCPOAuthAuthorizationRequest(ctx context.Context, arg DecideMCPOAuthAuthorizationRequestParams) (DecideMCPOAuthAuthorizationRequestRow, error)
 	DelayTelemetryOutbox(ctx context.Context, ids []int64) error
-	DeleteExpiredMCPOAuthGrantRows(ctx context.Context, arg DeleteExpiredMCPOAuthGrantRowsParams) error
+	DeleteExpiredMCPOAuthCodes(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
+	// An expired request answers exactly like one that never existed, so it is not kept.
+	DeleteExpiredMCPOAuthRequests(ctx context.Context, now pgtype.Timestamptz) (int64, error)
+	DeleteExpiredMCPOAuthTokens(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
 	DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error
 	DeleteRecordingPresentedFiles(ctx context.Context, recordingID pgtype.UUID) error
@@ -156,8 +159,8 @@ type Querier interface {
 	DeleteRecordingScreenAnnotationChanges(ctx context.Context, arg DeleteRecordingScreenAnnotationChangesParams) error
 	DeleteRecordingScreenAnnotationLayers(ctx context.Context, arg DeleteRecordingScreenAnnotationLayersParams) error
 	DeleteShippedTelemetryOutbox(ctx context.Context, ids []int64) error
-	DeleteStaleMCPOAuthRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) error
 	DeleteTenantTranscription(ctx context.Context, arg DeleteTenantTranscriptionParams) (Transcription, error)
+	DeleteUnusedMCPOAuthClients(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEndpointParams) (pgtype.UUID, error)
 	DestroyOldWebhookTargetURLs(ctx context.Context, arg DestroyOldWebhookTargetURLsParams) (int64, error)
 	DestroyWebhookEndpointURLs(ctx context.Context, arg DestroyWebhookEndpointURLsParams) (int64, error)

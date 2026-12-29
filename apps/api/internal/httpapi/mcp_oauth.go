@@ -22,7 +22,9 @@ const maxOAuthBodyBytes = 8 << 10
 
 var (
 	mcpOAuthRegisterRateLimit = ratelimit.Policy{Name: ratelimit.PolicyNameMCPOAuthRegister, Limit: 10, Window: time.Hour}
-	mcpOAuthProtocolRateLimit = ratelimit.Policy{Name: ratelimit.PolicyNameMCPOAuthProtocol, Limit: 60, Window: time.Minute}
+	// Each valid /oauth/authorize stores a request, and a client when its client_id is a document's address.
+	mcpOAuthAuthorizeRateLimit = ratelimit.Policy{Name: ratelimit.PolicyNameMCPOAuthAuthorize, Limit: 30, Window: time.Hour}
+	mcpOAuthProtocolRateLimit  = ratelimit.Policy{Name: ratelimit.PolicyNameMCPOAuthProtocol, Limit: 60, Window: time.Minute}
 )
 
 // MCPOAuthService is the authorization server behind /oauth and /.well-known.
@@ -80,7 +82,7 @@ func mountMCPOAuthProtocolRoutes(r chi.Router, service MCPOAuthService, limits R
 		"authorization_response_iss_parameter_supported": true,
 	}))
 	r.Method(http.MethodPost, "/oauth/register", rateLimit(limits, mcpOAuthRegisterRateLimit)(registerHandler(service)))
-	r.Method(http.MethodGet, "/oauth/authorize", protocol(authorizeHandler(service)))
+	r.Method(http.MethodGet, "/oauth/authorize", rateLimit(limits, mcpOAuthAuthorizeRateLimit)(authorizeHandler(service)))
 	r.Method(http.MethodPost, "/oauth/token", protocol(tokenHandler(service)))
 	r.Method(http.MethodPost, "/oauth/revoke", protocol(revokeHandler(service)))
 }

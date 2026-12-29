@@ -15,6 +15,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/httpapi"
+	"github.com/q9labs/chalk/apps/api/internal/mcpauth"
 	"github.com/q9labs/chalk/apps/api/internal/mediapublications"
 	"github.com/q9labs/chalk/apps/api/internal/objectcleanup"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
@@ -167,6 +168,7 @@ type apiWiring struct {
 	recordingSourceCleanupScheduler *transcripts.LocalCleanupScheduler
 
 	chatCleanupScheduler         *objectcleanup.Scheduler
+	oauth                        *mcpauth.Service
 	whiteboardCleanupScheduler   *objectcleanup.Scheduler
 	presentingCleanupScheduler   *objectcleanup.Scheduler
 	presentingReconcileScheduler *objectcleanup.Scheduler
