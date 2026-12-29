@@ -69,7 +69,7 @@ export async function runRelease(argv, { stores, now = Date.now() }) {
   const read = await stores.sweep(window);
   const { episodes } = judgeSweep(read, window, now);
   const real = episodes.filter((episode) => episode.traffic === "real");
-  const impact = impactOf({ started_ms, at_ms, window_ms: query.window_ms, now, episodes: real, unmutes: legsOf(read, new Set(real.map((episode) => episode.id))) });
+  const impact = impactOf({ started_ms, at_ms, window_ms: query.window_ms, now, episodes: real.map((episode) => ({ ...episode, outcome: episode.own_outcome })), unmutes: legsOf(read, new Set(real.map((episode) => episode.id))) });
   const nearby = known.filter((one) => one !== release && Math.abs(one.at_ms - at_ms) <= query.window_ms);
   const result = { at: new Date(at_ms).toISOString(), release, nearby, left_out: episodes.length - real.length, impact };
   return { code: 0, out: query.json ? `${JSON.stringify({ version: 1, ...result })}\n` : `${render(result, query, now).join("\n")}\n`, err: "" };

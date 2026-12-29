@@ -156,7 +156,7 @@ describe("layer 2: store failures behind --live and sweep exit 69 with a fixed m
     let asked = 0;
     const capped = async () => {
       asked += 1;
-      return legacy(Array.from({ length: 5000 }, (_, at) => ({ _time: new Date(built.start).toISOString(), _rowId: `capped-${asked}-${at}`, attributes: { event: "sdk.telemetry", episode_id: built.episodeId } })));
+      return json({ status: {}, tables: [{ fields: [{ name: "_time" }, { name: "attributes.seq" }], columns: [Array(5000).fill(new Date(built.start).toISOString()), Array.from({ length: 5000 }, (_, at) => asked * 5000 + at)] }] });
     };
     const answer = await run(["sweep", "--live", "--since", "30m"], { stores: realStores(withPath, capped), now: judgedAt(built) });
     assert.equal(answer.code, 69);

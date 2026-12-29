@@ -14,11 +14,13 @@ import { normalizeRow } from "./rows.mjs";
 import { audioFindings } from "./audio.mjs";
 import { outcomeOf, ranked } from "./kinds.mjs";
 import { covered } from "./live/arrival.mjs";
+import { quietFindings } from "./quiet.mjs";
 import { recordingFindings } from "./recordings.mjs";
 import { deploysBehind, isRelease, releasesOf } from "./releases.mjs";
 import { attr } from "./rows.mjs";
 import { capacityOf } from "./capacity.mjs";
 import { findingsOf } from "./rules.mjs";
+import { seatTelemetry } from "./seat-telemetry.mjs";
 import { seatsOf } from "./seats.mjs";
 import { signalFindings } from "./signals.mjs";
 import { readSources } from "./sources.mjs";
@@ -56,7 +58,13 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
   const seats = seatsOf(joined);
   const episode = { ended_at: call.episode ? (attr(call.episode, "ended_at") ?? null) : null };
   const covers = covered(episode, read, now);
-  const found = withEndings(call, seats, [...findingsOf(call, thresholds), ...audioFindings(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }), ...recordingFindings(call, now, covers(call.episode?.time ?? Number.NaN))]);
+  const found = withEndings(call, seats, [
+    ...findingsOf(call, thresholds),
+    ...audioFindings(call, thresholds),
+    ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }),
+    ...quietFindings(call, seats, seatTelemetry(joined), { covers, end: episode.ended_at ? Date.parse(String(episode.ended_at)) : now }),
+    ...recordingFindings(call, now, covers(call.episode?.time ?? Number.NaN)),
+  ]);
   // A ghost seat never joins and sends nothing by definition, so its person did arrive: the ghost note says all there is to say.
   const ghosts = new Set(found.filter((finding) => finding.kind === "ghost_seat").map((finding) => finding.participant));
   const findings = ranked(

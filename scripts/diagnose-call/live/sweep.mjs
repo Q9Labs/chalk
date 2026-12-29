@@ -11,6 +11,9 @@
  * burst is the same for traffic no name gives away: at least BURST_SIZE one-seat Episodes of one Tenant, each starting within
  * BURST_GAP_MS of the one before (an app store's pre-launch devices opening a public Space every minute, say).
  *
+ * A person in several calls at once (watchers.mjs) is watching them, so `own_outcome` is each Episode's outcome without that person's
+ * findings; the sweep counts, orders and compares by it, and still shows the engine's `outcome`.
+ *
  * `outliers` compares the bad Episodes the sweep shows with its clean ones (outliers.mjs): the device, country, Tenant or call server
  * the bad ones have in common.
  */
@@ -22,11 +25,12 @@ import { dedupe } from "../sources.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
 import { outliersOf } from "./outliers.mjs";
+import { watchersOf } from "./watchers.mjs";
 
 /** @typedef {import("./sweep-read.mjs").SweepRead} SweepRead */
 /** @typedef {import("./sweep-read.mjs").SweepWindow} SweepWindow */
 /** @typedef {import("../seats.mjs").Seat} Seat */
-/** @typedef {{ level: "broken" | "degraded" | "note", code: string, who: string, at: string, at_ms: number, detail: string, side: string, stage: string, recovered: boolean }} SweepFinding */
+/** @typedef {{ level: "broken" | "degraded" | "note", code: string, who: string, person: string | null, at: string, at_ms: number, detail: string, side: string, stage: string, recovered: boolean }} SweepFinding */
 /** @typedef {{ name: string, role: string, seats: number, os: string, browser: string, country: string, rtt_p50_ms: number | null, rtt_max_ms: number | null, tcp_samples: number }} SweepPerson */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -126,11 +130,25 @@ function personOf(seats, telemetry) {
   };
 }
 
-/** The engine's finding as one sweep line. @param {any} finding @param {Map<string, string>} names */
-function lineOf(finding, names) {
+/**
+ * The engine's finding as one sweep line. `person` is the first seat of whoever it is about, because two people can share a name.
+ * @param {any} finding @param {Map<string, string>} names @param {Map<string, string>} persons
+ */
+function lineOf(finding, names, persons) {
   const who = finding.who ?? (finding.participant ? (names.get(finding.participant) ?? `seat ${finding.participant.slice(0, 8)}`) : "the call");
   const detail = finding.cause === finding.experience ? finding.experience : `${finding.experience}; ${finding.cause}`;
-  return /** @type {SweepFinding} */ ({ level: finding.level, code: finding.kind, who, at: stamp(finding.from), at_ms: Number.isFinite(finding.from) ? finding.from : null, detail, side: finding.side, stage: finding.stage, recovered: finding.recovered });
+  return /** @type {SweepFinding} */ ({
+    level: finding.level,
+    code: finding.kind,
+    who,
+    person: persons.get(finding.participant) ?? finding.participant ?? null,
+    at: stamp(finding.from),
+    at_ms: Number.isFinite(finding.from) ? finding.from : null,
+    detail,
+    side: finding.side,
+    stage: finding.stage,
+    recovered: finding.recovered,
+  });
 }
 
 /**
@@ -143,12 +161,13 @@ function judgeEpisode(episode, rows, read, now) {
   const early = started < read.read.from_ms ? [{ source: "axiom", blocks: false, what: `the Episode began at ${stamp(started)}, before the sweep's read from ${stamp(read.read.from_ms)}, so its first part was not read` }] : [];
   const result = diagnoseRows(id, dedupe(rows), [...read.gaps, ...early], { now, read: read.read });
   const names = new Map(result.seats.map((seat) => [seat.hash, nameOf([seat])]));
+  const persons = new Map(peopleOf(result.seats).flatMap((seats) => seats.map((seat) => [seat.hash, seats[0].hash])));
   const telemetry = seatTelemetry(rows);
   const placed = rows
     .filter((row) => row.event === "chalk_sfu.placed")
     .toSorted((a, b) => a.time - b.time)
     .at(-1);
-  return {
+  const judged = {
     id,
     tenant: String(episode.tenant_id ?? "unknown"),
     tenant_name: episode.tenant_name ?? null,
@@ -159,14 +178,16 @@ function judgeEpisode(episode, rows, read, now) {
     end_reason: episode.end_reason ?? null,
     seats: result.seats.length,
     outcome: result.outcome,
+    own_outcome: result.outcome,
     plane: /** @type {string | null} */ (result.plane?.provider ?? null),
     region: /** @type {string | null} */ ((placed && attr(placed, "sfu_region")) ?? null),
     capacity: result.capacity,
-    findings: result.findings.map((finding) => lineOf(finding, names)),
+    findings: result.findings.map((finding) => lineOf(finding, names, persons)),
     gaps: result.gaps,
     people: peopleOf(result.seats).map((seats) => personOf(seats, telemetry)),
     names: [...new Set(result.seats.flatMap((seat) => seat.name ?? []))],
   };
+  return { judged, watched: { id, tenant: judged.tenant, ended_ms: episode.ended_at ? Date.parse(episode.ended_at) : now, seats: result.seats, findings: result.findings, gaps: result.gaps } };
 }
 
 /** Whether an Episode had a seat whose display name holds one of the names, case-insensitively; true when none is asked for. @param {{ names: string[] }} episode @param {readonly string[]} person */
@@ -174,7 +195,7 @@ const hasPerson = (episode, person) => person.length === 0 || episode.names.some
 
 /**
  * Runs of one-seat Episodes of one Tenant, each starting within BURST_GAP_MS of the one before, at least BURST_SIZE long.
- * @param {ReturnType<typeof judgeEpisode>[]} episodes
+ * @param {ReturnType<typeof judgeEpisode>["judged"][]} episodes
  */
 function bursts(episodes) {
   const single = episodes.filter((episode) => episode.traffic === "real" && episode.seats === 1);
@@ -211,8 +232,11 @@ export function judgeSweep(read, window, now, person = []) {
   const byEpisode = Map.groupBy(rows, (row) => row.episode);
   const rank = (/** @type {string} */ outcome) => (LEVELS.includes(outcome) ? LEVELS.indexOf(outcome) : LEVELS.length);
   const time = (/** @type {string} */ at) => Date.parse(at) || 0;
-  const judged = read.db.filter((row) => row.event === "db.episode").map((episode) => judgeEpisode(episode, byEpisode.get(episode.episode_id) ?? [], read, now));
+  const results = read.db.filter((row) => row.event === "db.episode").map((episode) => judgeEpisode(episode, byEpisode.get(episode.episode_id) ?? [], read, now));
+  const judged = results.map((result) => result.judged);
+  const { watchers, outcomes } = watchersOf(results.map((result) => result.watched));
+  for (const episode of judged) episode.own_outcome = outcomes.get(episode.id) ?? episode.outcome;
   for (const burst of bursts(judged)) for (const episode of burst) episode.traffic = "burst";
-  const episodes = judged.filter((episode) => hasPerson(episode, person)).sort((a, b) => rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
-  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, outliers: outliersOf(shownEpisodes({ window, person, episodes })), episodes };
+  const episodes = judged.filter((episode) => hasPerson(episode, person)).sort((a, b) => rank(a.own_outcome) - rank(b.own_outcome) || rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
+  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, watchers, outliers: outliersOf(shownEpisodes({ window, person, episodes }).map((episode) => ({ ...episode, outcome: episode.own_outcome }))), episodes };
 }

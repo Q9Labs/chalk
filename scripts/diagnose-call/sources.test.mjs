@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { axiom, withFields } from "./axiom.mjs";
+import { axiom, axiomTable, withFields } from "./axiom.mjs";
 import { readSources } from "./sources.mjs";
 
 const MISSING = new Set(["provider_session_id", "journey_id"]);
@@ -25,6 +25,33 @@ const readDb = async () => ({ rows: [dbRow], gaps: [] });
 test("a refusal names the field it refused and nothing else of the response", async () => {
   const { fetchImpl } = fakeAxiom(() => []);
   await assert.rejects(axiom({ token: "t", dataset: "private-dataset", apl: "where ['attributes.journey_id'] == 'a'", start: 0, end: 1 }, fetchImpl), (error) => error.message === 'Axiom answered HTTP 400: invalid field: "attributes.journey_id"');
+});
+
+test("the table format gives the row format's rows, each with an id made from what it says", async () => {
+  const rows = [
+    { service: { name: "chalk-sfu" }, attributes: { event: "sfu.ice.state", state: "connected", tracks: [{ mid: "0", lost: null }] } },
+    { service: { name: "chalk-api" }, body: 'chalk-evidence-v2:{"event":"sdk.telemetry","type":"call_stats","rtt_ms":80}' },
+  ];
+  const time = "2026-12-09T00:00:00Z";
+  const table = {
+    fields: ["_sysTime", "_time", "attributes.event", "attributes.state", "attributes.tracks", "body", "service.name"].map((name) => ({ name })),
+    columns: [
+      [time, time],
+      [time, time],
+      ["sfu.ice.state", null],
+      ["connected", ""],
+      [[{ mid: "0", lost: null }], null],
+      [null, rows[1].body],
+      ["chalk-sfu", "chalk-api"],
+    ],
+  };
+  const query = { token: "t", dataset: "d", apl: "where true", start: 0, end: 1 };
+  const legacy = await axiom(query, async () => Response.json({ matches: rows.map((data, at) => ({ _time: time, _rowId: `r${at}`, data })) }));
+  const tabular = await axiomTable(query, async () => Response.json({ tables: [table] }));
+  const said = (/** @type {Record<string, any>[]} */ list) => list.map(({ _rowId, ...row }) => row);
+  assert.deepEqual(said(tabular.rows), said(legacy.rows));
+  assert.equal(new Set(tabular.rows.map((row) => row._rowId)).size, 2);
+  assert.deepEqual((await axiomTable(query, async () => Response.json({ tables: [table] }))).rows, tabular.rows);
 });
 
 test("withFields drops a refused field once and remembers it for the next query", async () => {
