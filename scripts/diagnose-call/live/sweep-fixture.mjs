@@ -97,7 +97,7 @@ export function lessonRows(n, { now, tenant, tenant_name = "Customer", role = "m
   const at = (/** @type {number} */ minutes) => new Date(now - minutes * 60_000).toISOString();
   const id = (/** @type {string} */ kind) => `5e000000-0000-4000-8000-${`${kind}${n}`.padStart(12, "0")}`;
   const episode = id("f");
-  const seats = ["1", "2"].map((kind) => ({ participant: id(kind), name: `Person ${kind}`, role: "collaborator", metadata: { role }, created_at: at(28), joined_at: at(28), left_at: at(5), left_reason: "left" }));
+  const seats = ["1", "2"].map((kind) => ({ participant: id(kind), name: `Person ${kind}`, role: "collaborator", metadata: { role, principal: id(kind) }, created_at: at(28), joined_at: at(28), left_at: at(5), left_reason: "left" }));
   const stats = { type: "call_stats", window_ms: 10_000, send_bitrate_kbps: 30, recv_bitrate_kbps: 30, available_incoming_kbps: 5000, client_os: os, client_family: "chrome", country: "PK", rtt_ms: 60 };
   return [
     ...episodeRows({ id: episode, tenant, tenant_name, created_at: at(29), ended_at: at(4), end_reason: "linger_expired", seats, recordings: failed ? [{ id: id("3"), status: "failed" }] : [] }),

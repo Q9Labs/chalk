@@ -1,4 +1,6 @@
 /** Axiom's query client for the diagnosis: one query, its rows, and whether the row cap cut it off. */
+import { createHash } from "node:crypto";
+
 const ROW_CAP = 5000;
 const ID = /^[\w.:-]{1,128}$/u;
 const EVIDENCE_PREFIX = "chalk-evidence-v2:";
@@ -27,8 +29,8 @@ async function refusedField(response) {
   return field ? `: invalid field: "attributes.${field}"` : "";
 }
 
-async function post({ token, org, dataset, apl, start, end, signal }, fetchImpl) {
-  const response = await fetchImpl("https://api.axiom.co/v1/datasets/_apl?format=legacy", {
+async function post({ token, org, dataset, apl, start, end, signal }, fetchImpl, format = "legacy") {
+  const response = await fetchImpl(`https://api.axiom.co/v1/datasets/_apl?format=${format}`, {
     method: "POST",
     signal,
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(org ? { "x-axiom-org-id": org } : {}) },
@@ -48,6 +50,36 @@ export async function axiom(query, fetchImpl) {
 }
 
 /**
+ * The same rows in Axiom's table format: each column once with its values, where the row format repeats all 400 column names in every
+ * row and takes ten times as long. The table has no row ids, so a row's id here is a hash of what it says; only a reader that cites
+ * no row, the sweep, may use it.
+ */
+export async function axiomTable(query, fetchImpl) {
+  const { fields, columns } = (await post(query, fetchImpl, "tabular")).tables[0];
+  const paths = fields.map((field) => field.name.split("."));
+  const total = columns[0]?.length ?? 0;
+  const rows = Array.from({ length: total }, (_, at) => {
+    const row = {};
+    paths.forEach((path, column) => {
+      const value = compact(columns[column][at]);
+      if (!isEmpty(value)) place(row, path, value);
+    });
+    delete row._sysTime;
+    return unpackEvidence({ ...row, _rowId: createHash("sha256").update(JSON.stringify(row)).digest("base64url").slice(0, 22) });
+  });
+  return { rows, truncated: total >= ROW_CAP };
+}
+
+/** Puts a value into the nested object a dotted column names. @param {Record<string, any>} row @param {string[]} path @param {unknown} value */
+function place(row, path, value) {
+  let inner = row;
+  for (const key of path.slice(0, -1)) inner = inner[key] ??= {};
+  inner[path.at(-1)] = value;
+}
+
+const isEmpty = (value) => value === null || value === undefined || value === "" || (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0);
+
+/**
  * A row without its empty fields. Axiom gives every row every column of the dataset, mostly null (an SFU stats row is 8 KB, 393
  * fields), and the readers treat null and "" as absent (rows.mjs `field`), so dropping them changes no verdict and keeps a day's
  * sweep in memory.
@@ -56,7 +88,7 @@ function compact(value) {
   if (Array.isArray(value) || value === null || typeof value !== "object") return value;
   const kept = Object.entries(value)
     .map(([key, inner]) => [key, compact(inner)])
-    .filter(([, inner]) => inner !== null && inner !== undefined && inner !== "" && !(typeof inner === "object" && !Array.isArray(inner) && Object.keys(inner).length === 0));
+    .filter(([, inner]) => !isEmpty(inner));
   return Object.fromEntries(kept);
 }
 

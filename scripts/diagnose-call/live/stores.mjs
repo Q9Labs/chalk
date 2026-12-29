@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { axiom, quote } from "../axiom.mjs";
+import { axiom, axiomTable, quote } from "../axiom.mjs";
 import { connectionEnv, readDatabase } from "../database.mjs";
 import { diagnoseRows } from "../index.mjs";
 import { RELEASE_QUERY, isRelease } from "../releases.mjs";
@@ -74,6 +74,10 @@ export async function openLive(target, stores, { now = Date.now() }) {
 }
 
 const AXIOM_DEADLINE_MS = 60_000;
+/** Parts of one read asked for at once: a busy evening is over a hundred answers, and one after another they take minutes. */
+const AXIOM_AT_ONCE = 6;
+/** A window whose rows do not fit one answer is read in this many parts. */
+const PARTS = 8;
 
 /**
  * What went wrong on the way to Axiom: a timeout says so, and anything else names its error and network code. Fetch can echo a
@@ -175,7 +179,7 @@ export function realStores(env, fetchImpl = fetch) {
         throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error, "sweep")}`);
       });
       const read = readSpan(window, db.rows);
-      const logs = await Promise.all(sweepQueries(window, db.rows).map((apl) => readAll((part) => ask(apl, part), read)));
+      const logs = await Promise.all(sweepQueries(window, db.rows).map((apl) => readAll((part) => ask(apl, part, axiomTable), read)));
       return { db: db.rows, logs: logs.flat(), read, gaps: [...SWEEP_GAPS, ...db.gaps] };
     },
     async releases(window) {
@@ -208,19 +212,31 @@ async function fileLines(path) {
 }
 
 /**
- * Reads every row of a window. Axiom caps one answer, so a capped window is split in half until each half fits; rows on a shared
- * boundary are kept once by their row id.
+ * Reads every row of a window. Axiom caps one answer, so a capped window is split into PARTS until each part fits, AXIOM_AT_ONCE of
+ * them read side by side. The last parts split go first, so a slice that never fits fails the read after a few rounds instead of
+ * splitting every other part too. Rows on a shared boundary are kept once by their row id.
  * @param {(window: { from_ms: number, to_ms: number }) => Promise<{ rows: Record<string, any>[], truncated: boolean }>} query
  * @param {{ from_ms: number, to_ms: number }} window
  * @returns {Promise<Record<string, any>[]>}
  */
 async function readAll(query, window) {
-  const { rows, truncated } = await query(window);
-  if (!truncated) return rows;
-  if (window.to_ms - window.from_ms <= 1) throw new StoreError(`more rows than Axiom returns in one answer within 1 ms at ${new Date(window.from_ms).toISOString()}`);
-  const mid = Math.floor((window.from_ms + window.to_ms) / 2);
-  const halves = [...(await readAll(query, { from_ms: window.from_ms, to_ms: mid })), ...(await readAll(query, { from_ms: mid, to_ms: window.to_ms }))];
-  return [...new Map(halves.map((row, index) => [row._rowId ?? `#${index}`, row])).values()];
+  const pending = [window];
+  const kept = new Map();
+  while (pending.length > 0) {
+    const answers = await Promise.all(pending.splice(-AXIOM_AT_ONCE).map(async (part) => ({ part, ...(await query(part)) })));
+    for (const { part, rows, truncated } of answers) {
+      if (truncated) pending.push(...partsOf(part));
+      else for (const row of rows) kept.set(row._rowId ?? `#${kept.size}`, row);
+    }
+  }
+  return [...kept.values()];
+}
+
+/** @param {{ from_ms: number, to_ms: number }} window */
+function partsOf({ from_ms, to_ms }) {
+  if (to_ms - from_ms <= 1) throw new StoreError(`more rows than Axiom returns in one answer within 1 ms at ${new Date(from_ms).toISOString()}`);
+  const edges = [...new Set(Array.from({ length: PARTS + 1 }, (_, part) => from_ms + Math.floor(((to_ms - from_ms) * part) / PARTS)))];
+  return edges.slice(1).map((edge, index) => ({ from_ms: edges[index], to_ms: edge }));
 }
 
 /**

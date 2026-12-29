@@ -44,6 +44,7 @@ const LEVELS = {
   unmute_slow: "degraded",
   early_replacement: "degraded",
   never_arrived: "degraded",
+  nobody_heard: "degraded",
   annotation_failed: "degraded",
   reconnect: "degraded",
   sync_socket_closed: "degraded",
@@ -55,6 +56,7 @@ const LEVELS = {
   ghost_seat: "note",
   viewer_hid_video: "note",
   nobody_published: "note",
+  mic_blocked: "note",
   telemetry_refused: "note",
   seat: "note",
 };
