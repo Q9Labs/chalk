@@ -7,8 +7,10 @@
  *   the window's end, in two queries: the call events, and the node's ten-second media stats, which are asked apart so they cannot
  *   crowd the events out of a capped answer.
  *
- * The sweep does not follow connection, journey or trace ids into rows that name no Episode, and does not read Sync's spans; each
- * Episode's gaps say so, and `diagnose call <episode>` reads them.
+ * - Axiom's trace dataset: Sync's spans of each call socket that named its seat, for the network path it was on and how it closed.
+ *
+ * The sweep does not follow connection, journey or trace ids into rows that name no Episode; each Episode's gaps say so, and
+ * `diagnose call <episode>` reads them.
  */
 import { chunks, quote } from "../axiom.mjs";
 import { evidenceEnd } from "./arrival.mjs";
@@ -28,7 +30,7 @@ const LEAD_MS = 6 * 3_600_000;
 const MEDIA_STATS = `['attributes.event'] startswith 'sfu.media.'`;
 
 /** The gaps every Episode of a sweep has. */
-export const SWEEP_GAPS = /** @type {Gap[]} */ ([{ source: "axiom", blocks: false, what: "the sweep reads only rows that name the Episode; rows reached through a connection, journey or trace id, and Sync's spans, are read by diagnose call" }]);
+export const SWEEP_GAPS = /** @type {Gap[]} */ ([{ source: "axiom", blocks: false, what: "the sweep reads only rows that name the Episode; rows reached through a connection, journey or trace id are read by diagnose call" }]);
 
 /**
  * A time in epoch milliseconds: Postgres writes ISO text, and an aggregated Axiom `_time` is a float of epoch nanoseconds.
@@ -73,4 +75,14 @@ export function fileSweep(rows, window) {
   const read = readSpan(window, db);
   const logs = rows.filter((row) => !String(row.event ?? "").startsWith("db.") && wanted(row) && Date.parse(row._time) >= read.from_ms && Date.parse(row._time) <= read.to_ms);
   return { db, logs, read, gaps: SWEEP_GAPS };
+}
+
+/**
+ * Sync's spans of the call sockets in the window. The whiteboard has a socket of its own, which is left out.
+ * @param {SweepWindow} window
+ */
+export function socketQuery({ tenant, exclude }) {
+  const of = "tostring(['attributes.custom']['tenant_id'])";
+  const tenants = `${tenant === null ? "" : ` and ${of} == ${quote(tenant)}`}${exclude.length === 0 ? "" : ` and ${of} !in (${exclude.map(quote).join(", ")})`}`;
+  return `where name in ('sync.websocket.authenticated', 'sync.websocket.closed') and tostring(['attributes.custom']['protocol']) != 'whiteboard-v1'${tenants} | project _time, name, ['service.name'], ['attributes.custom']`;
 }

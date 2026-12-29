@@ -52,6 +52,7 @@ function renderSweep(sweep) {
     `sweep window=${span} tenant=${window.tenant ?? "all"}${excluded}${named} episodes=${shown.length} ${counts(shown)} synthetic=${folded.filter((episode) => episode.traffic === "synthetic").length} burst=${folded.filter((episode) => episode.traffic === "burst").length} read=fresh asof=${asof.slice(0, 19)}Z`,
     "note: client reports are reported, not ledger-checked; clean means the rules found nothing in the rows read, not that every second was fine",
     ...watcherLines(sweep, shown),
+    ...silenceLines(sweep),
     ...outlierLines(sweep),
   ];
   for (const episode of shown) lines.push(...(person.length === 0 && episode.outcome === "clean" && episode.findings.length === 0 ? [episodeLine(episode)] : episodeBlock(episode)));
@@ -90,6 +91,15 @@ function findingLines(findings) {
   });
 }
 
+/** How many people's Sync connection went silent on each network path; nothing when nobody's did. @param {Sweep} sweep */
+function silenceLines({ silences }) {
+  if (silences === null) return [];
+  const { silent, people, suspect, families, countries } = silences;
+  const line = (/** @type {import("./silent-paths.mjs").SilentPath} */ path) => `silent-path ip=${path.ip}${path.country === null ? "" : ` country=${path.country}`} silent=${path.silent}/${path.people} (${Math.round((100 * path.silent) / path.people)}%)`;
+  const says = suspect === null ? "no address family stands out" : `${suspect} goes silent more often than the rest by more than chance: look at that network path before Sync`;
+  return [`silent people=${silent}/${people} note: their connection for chat, hands and mute stopped answering while the call went on; ${says}`, ...families.map(line), ...countries.map(line)];
+}
+
 /** What the bad Episodes have more or less of than the clean ones, one line per attribute; nothing when a side is empty. @param {Sweep} sweep */
 function outlierLines({ outliers, episodes }) {
   if (outliers === null) return [];
@@ -117,7 +127,8 @@ function episodeBlock(episode) {
   return [
     episodeLine(episode),
     ...episode.people.map(
-      (person) => `  person ${quoted(person.name)} role=${person.role} seats=${person.seats} device=${person.os} browser=${person.browser} country=${person.country} rtt=${person.rtt_p50_ms ?? "?"}ms max=${person.rtt_max_ms ?? "?"}ms${person.tcp_samples > 0 ? ` tcp=${person.tcp_samples}` : ""}`,
+      (person) =>
+        `  person ${quoted(person.name)} role=${person.role} seats=${person.seats} device=${person.os} browser=${person.browser} country=${person.country} ip=${person.ip} rtt=${person.rtt_p50_ms ?? "?"}ms max=${person.rtt_max_ms ?? "?"}ms${person.tcp_samples > 0 ? ` tcp=${person.tcp_samples}` : ""}`,
     ),
     `  capacity ${capacityLine(episode.capacity)}`,
     ...findingLines(episode.findings),

@@ -18,8 +18,8 @@ import { connectionEnv, readDatabase } from "../database.mjs";
 import { diagnoseRows } from "../index.mjs";
 import { RELEASE_QUERY, isRelease } from "../releases.mjs";
 import { normalizeRow } from "../rows.mjs";
-import { dedupe } from "../sources.mjs";
-import { SWEEP_GAPS, fileSweep, readSpan, sweepQueries } from "./sweep-read.mjs";
+import { DEFAULT_TRACE_DATASET, dedupe } from "../sources.mjs";
+import { SWEEP_GAPS, fileSweep, readSpan, socketQuery, sweepQueries } from "./sweep-read.mjs";
 import { liveWorld, recordingWorld } from "./world.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
@@ -119,12 +119,12 @@ export function realStores(env, fetchImpl = fetch) {
     return value;
   };
   const databaseUrl = () => need("CHALK_DATABASE_URL");
-  const once = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom) =>
-    read({ token: need("AXIOM_TOKEN"), org: env.AXIOM_ORG_ID, dataset: need("CHALK_LOG_DATASET"), apl, start: window.from_ms, end: window.to_ms, signal: AbortSignal.timeout(AXIOM_DEADLINE_MS) }, fetchImpl);
+  const once = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom, dataset = need("CHALK_LOG_DATASET")) =>
+    read({ token: need("AXIOM_TOKEN"), org: env.AXIOM_ORG_ID, dataset, apl, start: window.from_ms, end: window.to_ms, signal: AbortSignal.timeout(AXIOM_DEADLINE_MS) }, fetchImpl);
   // Axiom answers a sound query with a passing 5xx now and then, so a 5xx is asked once more before it fails the read.
-  const ask = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom) =>
-    once(apl, window, read)
-      .catch((error) => (/^Axiom answered HTTP 5\d\d\b/u.test(String(error?.message)) ? once(apl, window, read) : Promise.reject(error)))
+  const ask = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom, dataset = need("CHALK_LOG_DATASET")) =>
+    once(apl, window, read, dataset)
+      .catch((error) => (/^Axiom answered HTTP 5\d\d\b/u.test(String(error?.message)) ? once(apl, window, read, dataset) : Promise.reject(error)))
       .catch((error) => {
         if (error instanceof StoreError) throw error;
         const status = error instanceof Error ? /^Axiom answered HTTP (\d{3})\b/u.exec(error.message)?.[1] : null;
@@ -179,8 +179,14 @@ export function realStores(env, fetchImpl = fetch) {
         throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error, "sweep")}`);
       });
       const read = readSpan(window, db.rows);
-      const logs = await Promise.all(sweepQueries(window, db.rows).map((apl) => readAll((part) => ask(apl, part, axiomTable), read)));
-      return { db: db.rows, logs: logs.flat(), read, gaps: [...SWEEP_GAPS, ...db.gaps] };
+      const gaps = [...SWEEP_GAPS, ...db.gaps];
+      // The spans only add detail, so a token that cannot read them leaves a gap and not a failed sweep.
+      const sockets = readAll((part) => ask(socketQuery(window), part, axiomTable, env.CHALK_TRACE_DATASET || DEFAULT_TRACE_DATASET), read).catch((error) => {
+        gaps.push({ source: "sync", blocks: false, what: `Sync's spans could not be read (${error.message}), so no network path is known` });
+        return [];
+      });
+      const logs = await Promise.all([...sweepQueries(window, db.rows).map((apl) => readAll((part) => ask(apl, part, axiomTable), read)), sockets]);
+      return { db: db.rows, logs: logs.flat(), read, gaps };
     },
     async releases(window) {
       if (env.CHALK_LOG_FILE) return (await fileLines(env.CHALK_LOG_FILE)).filter((row) => isRelease(normalizeRow(row)) && Date.parse(row._time) >= window.from_ms && Date.parse(row._time) <= window.to_ms);

@@ -31,7 +31,24 @@ defmodule ChalkSync.Transport.SocketContextTest do
           "host_app_id=%FF"
         ] do
       context = SocketContext.request(Plug.Test.conn(:get, "/v1/whiteboard?" <> query))
-      assert Enum.sort(Map.keys(context)) == [:client_ip, :close_code, :user_agent]
+      assert Enum.sort(Map.keys(context)) == [:client_ip, :close_code, :ip_family, :user_agent]
     end
+  end
+
+  test "the address family and Cloudflare's entry location name the network path" do
+    conn = fn headers ->
+      Enum.reduce(headers, Plug.Test.conn(:get, "/v1/sync"), fn {name, value}, conn ->
+        Plug.Conn.put_req_header(conn, name, value)
+      end)
+    end
+
+    assert %{ip_family: "ipv6", edge_location: "AMS"} =
+             SocketContext.request(
+               conn.([{"cf-connecting-ip", "2001:db8::7"}, {"cf-ray", "9b1f0a2c3d4e5f60-AMS"}])
+             )
+
+    direct = SocketContext.request(conn.([{"cf-ray", "anything else"}]))
+    assert direct.ip_family == "ipv4"
+    refute Map.has_key?(direct, :edge_location)
   end
 end

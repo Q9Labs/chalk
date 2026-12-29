@@ -6,7 +6,7 @@ import { attr, normalizeRow } from "./rows.mjs";
 const DEADLINE_MS = 40_000;
 const DAY_MS = 86_400_000;
 /** Sync's spans are in the production trace dataset; `CHALK_TRACE_DATASET` names another one. */
-const DEFAULT_TRACE_DATASET = "chalk-prod-traces";
+export const DEFAULT_TRACE_DATASET = "chalk-prod-traces";
 /** The node's media stats: ten-second rows for every track, so they are asked for apart from the call events and cannot crowd them out of a query's row cap. */
 const MEDIA_STATS = `['attributes.event'] startswith 'sfu.media.'`;
 const CALL_EVENTS = ["http.failure"];
