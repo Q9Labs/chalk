@@ -48,6 +48,7 @@ const PERSON_FIELDS = {
   os: (person) => ordered(person.os),
   browser: (person) => ordered(person.browser),
   country: (person) => ordered(person.country),
+  ip: (person) => ordered(person.ip),
   role: (person) => person.role,
   rtt: (person) => rttBucket(person.rtt_p50_ms),
   tcp: (person) => (person.tcp_samples > 0 ? "yes" : "no"),
@@ -60,7 +61,7 @@ const tally = (values) => new Map([...Map.groupBy(values, (value) => value)].map
  * Whether a value's difference in share is more than chance: the chi-square of its two-by-two table, in whole numbers.
  * @param {number} bad @param {number} badTotal @param {number} clean @param {number} cleanTotal
  */
-function beyondChance(bad, badTotal, clean, cleanTotal) {
+export function beyondChance(bad, badTotal, clean, cleanTotal) {
   const total = badTotal + cleanTotal;
   const having = bad + clean;
   return total * (bad * cleanTotal - clean * badTotal) ** 2 >= MIN_CHI_SQUARE * badTotal * cleanTotal * having * (total - having);

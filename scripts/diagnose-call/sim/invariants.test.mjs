@@ -28,7 +28,7 @@ describe("layer 0: the engine's own source", () => {
   });
 
   it("every kind the client-signal, Recording and audio rules name is ranked in KINDS", () => {
-    const files = ["../signals.mjs", "../recordings.mjs", "../audio.mjs", "../missed.mjs", "../live/arrival.mjs", "../live/seat-story.mjs"];
+    const files = ["../signals.mjs", "../recordings.mjs", "../audio.mjs", "../silence.mjs", "../missed.mjs", "../live/arrival.mjs", "../live/seat-story.mjs"];
     const text = files.map((file) => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
     const codes = [...text.matchAll(/(?:finding|make)\((?:"(?:broken|degraded|note)", )?"([a-z_]+)"/gu)].map((match) => match[1]);
     assert.ok(codes.length >= 10, `found only ${codes.length} kinds; the pattern no longer matches how the rules name them`);

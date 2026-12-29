@@ -7,11 +7,15 @@ defmodule ChalkSync.Transport.SocketContext do
   def request(conn) do
     agent = conn |> Plug.Conn.get_req_header("user-agent") |> List.first()
 
+    ip = client_ip(conn)
+
     %{
-      client_ip: client_ip(conn),
+      client_ip: ip,
+      ip_family: if(String.contains?(ip, ":"), do: "ipv6", else: "ipv4"),
       user_agent: if(agent && String.valid?(agent), do: String.slice(agent, 0, 512)),
       close_code: nil
     }
+    |> Map.merge(edge(conn))
     |> Map.merge(client_build(conn))
   end
 
@@ -26,6 +30,17 @@ defmodule ChalkSync.Transport.SocketContext do
       end
 
     ip |> :inet.ntoa() |> to_string()
+  end
+
+  # Cloudflare ends the ray ID with the airport code of the location the person's connection entered at. With the address family
+  # it tells which network path a socket that went silent was on.
+  defp edge(conn) do
+    ray = conn |> Plug.Conn.get_req_header("cf-ray") |> List.first()
+
+    case ray && Regex.run(~r/\A[0-9a-f]{1,32}-([A-Z]{3})\z/, ray) do
+      [_ray, location] -> %{edge_location: location}
+      _unknown -> %{}
+    end
   end
 
   # A native SDK names its host app and versions in the entry query, since its User-Agent is bare

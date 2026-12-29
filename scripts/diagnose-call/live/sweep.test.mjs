@@ -59,7 +59,7 @@ test("the sweep lists the Episodes with a finding, with dated findings and next:
   assert.match(result.out, new RegExp(`^episode ${STUCK} outcome=broken tenant=Customer seats=2 people=2 start=2026-12-07T14:31Z end=2026-12-07T14:56Z\\(linger_expired\\)$`, "mu"));
   assert.match(result.out, /^ {2}broken autoplay_blocked "Admin" 2026-12-07T14:40Z could not hear the microphone for 20 s; the browser blocked playback until the viewer clicks the page/mu);
   assert.match(result.out, /^ {2}degraded tcp_fallback "Admin" 2026-12-07T14:40Z sent 5 of 5 stats samples over TCP/mu);
-  assert.match(result.out, /^ {2}person Admin role=admin\/owner seats=1 device=windows browser=chrome country=PK rtt=92ms max=92ms tcp=5$/mu);
+  assert.match(result.out, /^ {2}person Admin role=admin\/owner seats=1 device=windows browser=chrome country=PK ip=unknown rtt=92ms max=92ms tcp=5$/mu);
   assert.match(result.out, new RegExp(`^  next: diagnose --live --tenant ${TENANT} --episode ${STUCK}$`, "mu"));
   assert.match(result.out, /^ {2}broken recording_failed recording \S+ 2026-12-07T14:31Z the Recording failed: render_resolve_input_failed; jobs render=terminal_failure\(render_resolve_input_failed\)$/mu);
   assert.match(result.out, new RegExp(`^  next: diagnose check --live --tenant ${TENANT} --recording ${id("r1")}$`, "mu"));

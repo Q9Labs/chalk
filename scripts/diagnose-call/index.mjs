@@ -23,6 +23,7 @@ import { findingsOf } from "./rules.mjs";
 import { seatTelemetry } from "./seat-telemetry.mjs";
 import { seatsOf } from "./seats.mjs";
 import { signalFindings } from "./signals.mjs";
+import { silenceFindings } from "./silence.mjs";
 import { readSources } from "./sources.mjs";
 import { timelines } from "./timeline.mjs";
 import { unmuteLines, unmutesOf } from "./unmute.mjs";
@@ -61,6 +62,7 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
   const found = withEndings(call, seats, [
     ...findingsOf(call, thresholds),
     ...audioFindings(call, thresholds),
+    ...silenceFindings(call),
     ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }),
     ...quietFindings(call, seats, seatTelemetry(joined), { covers, end: episode.ended_at ? Date.parse(String(episode.ended_at)) : now }),
     ...recordingFindings(call, now, covers(call.episode?.time ?? Number.NaN)),

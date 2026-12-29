@@ -1,0 +1,151 @@
+// @ts-check
+/**
+ * `sync_silent` (degraded): the Sync connection, which carries chat, raised hands and who is muted, stopped getting answers for
+ * SILENT_MS or more, so the person read "Reconnecting". One finding per seat says how long, whether sound and video kept flowing on
+ * their own connection, which way the traffic was lost, whether anyone else went silent at the same moment, and which network path
+ * the socket was on (address family and Cloudflare location, never the address). It is a note when sound and video stopped too: then the
+ * person's whole network was gone, and the findings about media say so.
+ *
+ * Two client events tell of a silence, `sync_heartbeat_gap` and a `sync_socket_close` with a long `heartbeat_gap_ms`. An older client
+ * sends the first only after 40 s and never says how the silence ended; Sync's own closing span then says when the client gave up.
+ * The client's `elapsed_ms` orders its events on one page load, because a row's time is when its upload arrived.
+ */
+import { clock } from "./call.mjs";
+import { cause, finding } from "./finding.mjs";
+import { attr, number } from "./rows.mjs";
+
+/** The client shows "Reconnecting" from here (SYNC_HEALTH_BUDGET.recoveringAfterMs). */
+const SILENT_MS = 4_000;
+/** Sync's record of a socket the client gave up on follows the client's own within this. */
+const CLOSE_MS = 30_000;
+/** One call-stats window. */
+const WINDOW_MS = 10_000;
+
+/** @typedef {{ from: number, to: number, source: string, end: number, replaced: boolean, row: any }} Silence `end` is the client's own clock */
+
+/** The silences one client event tells of. @param {any} row @returns {Silence[]} */
+function silenceOf(row) {
+  const type = attr(row, "type");
+  if (type !== "sync_heartbeat_gap" && type !== "sync_socket_close") return [];
+  const outcome = attr(row, "outcome");
+  const ms = type === "sync_heartbeat_gap" && outcome ? number(row, "duration_ms") : (number(row, "heartbeat_gap_ms") ?? 0);
+  if (ms === undefined || ms < SILENT_MS) return [];
+  return [{ from: row.time - ms, to: row.time, source: String(attr(row, "source_id") ?? ""), end: number(row, "elapsed_ms") ?? Number.NaN, replaced: outcome === "failed" || type === "sync_socket_close", row }];
+}
+
+/** Events of one silence overlap: an older client reports it at 40 s and at 60 s. @param {Silence[]} all */
+function merged(all) {
+  const kept = /** @type {Silence[]} */ ([]);
+  for (const next of all.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    const last = kept.at(-1);
+    if (last && next.source === last.source && next.from < last.to) kept[kept.length - 1] = { ...(next.to > last.to ? next : last), from: last.from, replaced: last.replaced || next.replaced };
+    else kept.push(next);
+  }
+  return kept;
+}
+
+const bitrate = (/** @type {any} */ row) => (attr(row, "gap") ? 0 : (number(row, "send_bitrate_kbps") ?? 0) + (number(row, "recv_bitrate_kbps") ?? 0));
+
+/**
+ * Whether sound and video kept flowing through a silence: true when every call-stats window it touches carried at least half the
+ * seat's usual bitrate, false when none did, else null. A shorter silence than a window hides inside one, so it says nothing.
+ * @param {any[]} rows @param {Silence} one
+ */
+function mediaFlowed(rows, one) {
+  if (one.to - one.from < WINDOW_MS) return null;
+  const windows = rows.filter((row) => attr(row, "type") === "call_stats");
+  const usual = windows.map(bitrate).toSorted((a, b) => a - b)[Math.floor(windows.length / 2)] ?? 0;
+  const inside = windows.filter((row) => {
+    const end = number(row, "elapsed_ms") ?? Number.NaN;
+    return String(attr(row, "source_id") ?? "") === one.source && end > one.end - (one.to - one.from) && end - (number(row, "window_ms") ?? 0) < one.end;
+  });
+  if (inside.length === 0 || usual === 0) return null;
+  const flowing = inside.filter((row) => bitrate(row) >= usual / 2).length;
+  return flowing === inside.length ? true : flowing === 0 ? false : null;
+}
+
+/** The address family a socket came in on. An older Sync logs the address alone, so the family is read from it. @param {any} span */
+export function familyOf(span) {
+  const address = attr(span, "client_ip");
+  const family = attr(span, "ip_family") ?? (address === undefined ? undefined : String(address).includes(":") ? "ipv6" : "ipv4");
+  return family === undefined ? null : String(family);
+}
+
+const FAMILY = /** @type {Record<string, string>} */ ({ ipv6: "IPv6", ipv4: "IPv4" });
+const seconds = (/** @type {number} */ ms) => `${Math.round(ms / 1000)} s`;
+const overlap = (/** @type {Silence} */ a, /** @type {Silence} */ b) => a.from < b.to && b.from < a.to;
+
+/**
+ * One seat's silences, with what the rows say about each: when it ended, whether Sync still heard the person, whether sound and video
+ * kept flowing, and the socket's network path.
+ * @param {any[]} rows the seat's rows
+ */
+export function seatSilences(rows) {
+  const spans = rows.filter((row) => String(row.event).startsWith("sync.websocket.") && attr(row, "protocol") !== "whiteboard-v1").sort((a, b) => a.time - b.time);
+  const closes = spans.filter((row) => row.event === "sync.websocket.closed");
+  return merged(rows.flatMap(silenceOf)).map((one) => {
+    const close = closes.find((row) => row.time > one.from && row.time < one.to + CLOSE_MS);
+    const to = close && attr(one.row, "outcome") === undefined ? Math.max(one.to, close.time) : one.to;
+    const gap = close && number(close, "heartbeat_gap_ms");
+    const socket = close ?? spans.findLast((row) => row.time <= one.from) ?? spans[0];
+    return {
+      ...one,
+      to,
+      replaced: one.replaced || close !== undefined,
+      heard: gap === undefined ? null : gap < Math.min(SILENT_MS, (to - one.from) / 2),
+      flowed: mediaFlowed(rows, one),
+      family: socket ? familyOf(socket) : null,
+      edge: /** @type {string | undefined} */ (socket && attr(socket, "edge_location")),
+      proof: close ? [one.row, close] : [one.row],
+    };
+  });
+}
+
+/** What the silences that say anything agree on, or null. @param {(boolean | null)[]} answers */
+function agreed(answers) {
+  const said = answers.filter((one) => one !== null);
+  return said.every((one) => one === said[0]) ? (said[0] ?? null) : null;
+}
+
+/** Why it went silent, as far as the rows say, and on whose side. @param {{ shared: number, flowed: boolean | null, heard: boolean | null, path: string }} seen */
+function why({ shared, flowed, heard, path }) {
+  const on = path === "" ? "" : ` (${path})`;
+  if (shared > 0) return cause(`${shared} other ${shared === 1 ? "person" : "people"} went silent at the same moment, so look at Sync and its tunnel first${on}`, "connecting", "unknown");
+  if (flowed === false) return cause(`sound and video stopped too, so the person's whole network was gone or their device slept${on}`, "connecting", "client");
+  if (heard) return cause(`Sync still heard this person, and nobody else went silent, so its answers were lost on the network path back to them, on this one connection${on}`, "connecting", "client");
+  return cause(`nobody else went silent, so it was this one connection; the rows do not say which way the traffic was lost${on}`, "connecting", "unknown");
+}
+
+/** @param {number} replaced @param {number} all */
+function endedText(replaced, all) {
+  if (replaced === 0) return "the answers came late";
+  if (replaced === all) return `the app replaced it${all === 1 ? "" : " each time"}`;
+  return `the app replaced it ${replaced === 1 ? "once" : `${replaced} times`}, and the other answers came late`;
+}
+
+const named = (/** @type {(string | null | undefined)[]} */ values) => [...new Set(values.filter((value) => typeof value === "string"))].join(" and ");
+
+/** Every seat whose Sync connection went silent. @param {{ rows: readonly any[] }} call */
+export function silenceFindings(call) {
+  const seats = [...Map.groupBy(call.rows, (row) => row.participant)].flatMap(([participant, rows]) => (participant ? [{ participant, silences: seatSilences(rows) }] : [])).filter((seat) => seat.silences.length > 0);
+  return seats.map(({ participant, silences }) => {
+    const shared = seats.filter((other) => other.participant !== participant && other.silences.some((theirs) => silences.some((ours) => overlap(ours, theirs)))).length;
+    const lasted = silences.map((one) => one.to - one.from);
+    const longest = silences[lasted.indexOf(Math.max(...lasted))];
+    const flowed = agreed(silences.map((one) => one.flowed));
+    const total = lasted.reduce((sum, ms) => sum + ms, 0);
+    const many = silences.length === 1 ? `for ${seconds(total)}` : `${silences.length} times for ${seconds(total)} in all, the longest ${seconds(longest.to - longest.from)} at ${clock(longest.from)} UTC`;
+    const edges = named(silences.map((one) => one.edge));
+    const path = [named(silences.map((one) => one.family && (FAMILY[one.family] ?? one.family))), edges && `Cloudflare ${edges}`].filter(Boolean).join(", ");
+    return finding(
+      "sync_silent",
+      participant,
+      silences[0].from,
+      Math.max(...silences.map((one) => one.to)),
+      `got no answers on the connection for chat, hands and mute ${many}${flowed ? ", while sound and video kept flowing" : ""}; ${endedText(silences.filter((one) => one.replaced).length, silences.length)}`,
+      why({ shared, flowed, heard: agreed(silences.map((one) => one.heard)), path }),
+      silences.flatMap((one) => one.proof),
+      shared === 0 && flowed === false,
+    );
+  });
+}

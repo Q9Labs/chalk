@@ -87,6 +87,8 @@ export function producerLiterals() {
     ...filesUnder("sdks/typescript/client/src", (name) => name.endsWith(".ts") && !test(name)),
   ];
   for (const path of sources) for (const match of read(path).matchAll(/["'`:]([a-z][a-z0-9_]*)["'`:\s]/gu)) literals.add(match[1]);
+  // Sync names its span fields as atom keys, like `%{client_ip: ip}`.
+  for (const path of filesUnder("apps/sync/lib", (name) => name.endsWith(".ex"))) for (const match of read(path).matchAll(/[{\s]([a-z][a-z0-9_]*): /gu)) literals.add(match[1]);
   return literals;
 }
 

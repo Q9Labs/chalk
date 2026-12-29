@@ -46,6 +46,7 @@ const LEVELS = {
   never_arrived: "degraded",
   nobody_heard: "degraded",
   annotation_failed: "degraded",
+  sync_silent: "degraded",
   reconnect: "degraded",
   sync_socket_closed: "degraded",
   tcp_fallback: "degraded",

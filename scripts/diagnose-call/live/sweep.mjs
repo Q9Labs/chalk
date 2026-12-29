@@ -21,17 +21,19 @@ import { diagnoseRows } from "../index.mjs";
 import { attr, normalizeRow } from "../rows.mjs";
 import { seatTelemetry } from "../seat-telemetry.mjs";
 import { nameOf, peopleOf, roleOf } from "../seats.mjs";
+import { familyOf, seatSilences } from "../silence.mjs";
 import { dedupe } from "../sources.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
 import { outliersOf } from "./outliers.mjs";
+import { silentPathsOf } from "./silent-paths.mjs";
 import { watchersOf } from "./watchers.mjs";
 
 /** @typedef {import("./sweep-read.mjs").SweepRead} SweepRead */
 /** @typedef {import("./sweep-read.mjs").SweepWindow} SweepWindow */
 /** @typedef {import("../seats.mjs").Seat} Seat */
 /** @typedef {{ level: "broken" | "degraded" | "note", code: string, who: string, person: string | null, at: string, at_ms: number, detail: string, side: string, stage: string, recovered: boolean }} SweepFinding */
-/** @typedef {{ name: string, role: string, seats: number, os: string, browser: string, country: string, rtt_p50_ms: number | null, rtt_max_ms: number | null, tcp_samples: number }} SweepPerson */
+/** @typedef {{ name: string, role: string, seats: number, os: string, browser: string, country: string, ip: string, silent_ip: string[], rtt_p50_ms: number | null, rtt_max_ms: number | null, tcp_samples: number }} SweepPerson */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -109,11 +111,16 @@ export const stamp = (at) => (Number.isFinite(at) ? `${new Date(at).toISOString(
 /** Synthetic when the Tenant's name says so or every seat is an agent identity. @param {string | null} tenantName @param {readonly Seat[]} seats */
 const trafficOf = (tenantName, seats) => (SYNTHETIC_TENANT.test(tenantName ?? "") || (seats.length > 0 && seats.every((seat) => seat.identity_kind === "agent")) ? "synthetic" : "real");
 
-/** One person's device, browser, country and round trip, from their seats' telemetry. @param {Seat[]} seats @param {ReturnType<typeof seatTelemetry>} telemetry @returns {SweepPerson} */
-function personOf(seats, telemetry) {
+/**
+ * One person's device, browser, country, round trip and network paths, and the paths their Sync connection went silent on.
+ * @param {Seat[]} seats @param {ReturnType<typeof seatTelemetry>} telemetry @param {Map<string | undefined, any[]>} rowsOf the Episode's rows by seat
+ * @param {ReadonlySet<string>} silent the seats that went silent @returns {SweepPerson}
+ */
+function personOf(seats, telemetry, rowsOf, silent) {
   const hashes = new Set(seats.map((seat) => seat.hash));
   const rows = telemetry.filter((row) => hashes.has(row.participant));
   const set = (/** @type {"os" | "family" | "country"} */ name) => [...new Set(rows.flatMap((row) => row[name]))].join(",") || "unknown";
+  const own = seats.flatMap((seat) => rowsOf.get(seat.hash) ?? []);
   const measured = rows.filter((row) => row.stats > 0 && row.rtt_p50 !== null);
   // The seat that sent stats last speaks for the person now.
   const latest = measured.toSorted((a, b) => Date.parse(a.last ?? "") - Date.parse(b.last ?? "")).at(-1);
@@ -124,6 +131,8 @@ function personOf(seats, telemetry) {
     os: set("os"),
     browser: set("family"),
     country: set("country"),
+    ip: [...new Set(own.flatMap((row) => (row.source === "sync" ? (familyOf(row) ?? []) : [])))].sort().join(",") || "unknown",
+    silent_ip: [...new Set(seats.flatMap((seat) => (silent.has(seat.hash) ? seatSilences(rowsOf.get(seat.hash) ?? []).flatMap((one) => one.family ?? []) : [])))],
     rtt_p50_ms: latest ? Math.round(Number(latest.rtt_p50)) : null,
     rtt_max_ms: measured.reduce((high, row) => (row.rtt_max === null ? high : Math.max(high ?? -Infinity, row.rtt_max)), /** @type {number | null} */ (null)),
     tcp_samples: rows.reduce((sum, row) => sum + row.tcp, 0),
@@ -163,6 +172,8 @@ function judgeEpisode(episode, rows, read, now) {
   const names = new Map(result.seats.map((seat) => [seat.hash, nameOf([seat])]));
   const persons = new Map(peopleOf(result.seats).flatMap((seats) => seats.map((seat) => [seat.hash, seats[0].hash])));
   const telemetry = seatTelemetry(rows);
+  const rowsOf = Map.groupBy(rows, (row) => row.participant);
+  const silent = new Set(result.findings.filter((finding) => finding.kind === "sync_silent" && !finding.benign).map((finding) => finding.participant));
   const placed = rows
     .filter((row) => row.event === "chalk_sfu.placed")
     .toSorted((a, b) => a.time - b.time)
@@ -184,7 +195,7 @@ function judgeEpisode(episode, rows, read, now) {
     capacity: result.capacity,
     findings: result.findings.map((finding) => lineOf(finding, names, persons)),
     gaps: result.gaps,
-    people: peopleOf(result.seats).map((seats) => personOf(seats, telemetry)),
+    people: peopleOf(result.seats).map((seats) => personOf(seats, telemetry, rowsOf, silent)),
     names: [...new Set(result.seats.flatMap((seat) => seat.name ?? []))],
   };
   return { judged, watched: { id, tenant: judged.tenant, ended_ms: episode.ended_at ? Date.parse(episode.ended_at) : now, seats: result.seats, findings: result.findings, gaps: result.gaps } };
@@ -238,5 +249,6 @@ export function judgeSweep(read, window, now, person = []) {
   for (const episode of judged) episode.own_outcome = outcomes.get(episode.id) ?? episode.outcome;
   for (const burst of bursts(judged)) for (const episode of burst) episode.traffic = "burst";
   const episodes = judged.filter((episode) => hasPerson(episode, person)).sort((a, b) => rank(a.own_outcome) - rank(b.own_outcome) || rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
-  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, watchers, outliers: outliersOf(shownEpisodes({ window, person, episodes }).map((episode) => ({ ...episode, outcome: episode.own_outcome }))), episodes };
+  const shown = shownEpisodes({ window, person, episodes });
+  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, watchers, silences: silentPathsOf(shown.flatMap((episode) => episode.people)), outliers: outliersOf(shown.map((episode) => ({ ...episode, outcome: episode.own_outcome }))), episodes };
 }
