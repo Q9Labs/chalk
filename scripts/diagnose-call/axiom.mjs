@@ -51,7 +51,7 @@ export async function axiom(query, fetchImpl) {
 
 /**
  * The same rows in Axiom's table format: each column once with its values, where the row format repeats all 400 column names in every
- * row and takes ten times as long. The table has no row ids, so a row's id here is a hash of what it says; only a reader that cites
+ * row and took seven times as long when measured. The table has no row ids, so a row's id here is a hash of what it says; only a reader that cites
  * no row, the sweep, may use it.
  */
 export async function axiomTable(query, fetchImpl) {
