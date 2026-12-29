@@ -10,7 +10,7 @@ function silent({ quiet = ["host"], media = HEALTHY, old = false, late = 1, from
     const seat = people[name];
     if (old) s.client(seat, 200, "sync_heartbeat_gap", { duration_ms: 40_000, heartbeat_gap_ms: 39_400 });
     else s.client(seat, 200, "sync_heartbeat_gap", { outcome: "failed", duration_ms: 12_000, attempt: 24, heartbeat_gap_ms: 12_100 }, { received: 200 + (name === "guest" ? late : 1) });
-    s.sync(old ? 218 : 200.2, "sync.websocket.closed", seat, { protocol: "1", reason: "client_closed", heartbeat_gap_ms: 480, ip_family: "ipv6", edge_location: "AMS" });
+    s.sync(old ? 218 : 200.2, "sync.websocket.closed", seat, { protocol: "1", reason: "client_closed", socket_age_ms: 195_000, heartbeat_gap_ms: 480, ip_family: "ipv6", edge_location: "AMS" });
     s.sync(old ? 219 : 201.5, "sync.websocket.authenticated", seat, { ip_family: "ipv6", edge_location: "AMS" });
   }
   return s.build();

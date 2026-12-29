@@ -20,10 +20,12 @@ import { peopleOf } from "./seats.mjs";
 const SILENT_MS = 4_000;
 /** Sync's record of a socket the client gave up on follows the client's own within this. */
 const CLOSE_MS = 30_000;
+/** The client's clock, placed on the server's, may be off by an upload's delay. */
+const CLOCK_MS = 2_000;
 /** One call-stats window. */
 const WINDOW_MS = 10_000;
 
-/** @typedef {{ from: number, to: number, source: string, end: number, replaced: boolean, row: any }} Silence `end` is the client's own clock */
+/** @typedef {{ from: number, to: number, source: string, end: number, ended: "replaced" | "late" | null, row: any }} Silence `end` is the client's own clock; `ended` is null while no row says how it ended */
 
 /**
  * When a client event happened. `elapsed_ms` counts from the start of the page load, and the page load's quickest upload shows when
@@ -47,7 +49,7 @@ function silenceOf(row, at) {
   const outcome = attr(row, "outcome");
   const ms = type === "sync_heartbeat_gap" && outcome ? number(row, "duration_ms") : (number(row, "heartbeat_gap_ms") ?? (type === "sync_heartbeat_gap" ? number(row, "duration_ms") : undefined));
   if (ms === undefined || ms < SILENT_MS) return [];
-  return [{ from: at - ms, to: at, source: String(attr(row, "source_id") ?? ""), end: number(row, "elapsed_ms") ?? Number.NaN, replaced: outcome === "failed" || type === "sync_socket_close", row }];
+  return [{ from: at - ms, to: at, source: String(attr(row, "source_id") ?? ""), end: number(row, "elapsed_ms") ?? Number.NaN, ended: outcome === "failed" || type === "sync_socket_close" ? "replaced" : outcome === "succeeded" ? "late" : null, row }];
 }
 
 /** Events of one silence overlap: an older client reports it at 40 s and at 60 s. @param {Silence[]} all */
@@ -55,7 +57,7 @@ function merged(all) {
   const kept = /** @type {Silence[]} */ ([]);
   for (const next of all.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
     const last = kept.at(-1);
-    if (last && next.source === last.source && next.from < last.to) kept[kept.length - 1] = { ...(next.to > last.to ? next : last), from: last.from, replaced: last.replaced || next.replaced };
+    if (last && next.source === last.source && next.from < last.to) kept[kept.length - 1] = { ...(next.to > last.to ? next : last), from: last.from, ended: last.ended === "replaced" ? last.ended : (next.ended ?? last.ended) };
     else kept.push(next);
   }
   return kept;
@@ -105,15 +107,17 @@ export function seatSilences(rows) {
   const closes = spans.filter((row) => row.event === "sync.websocket.closed");
   const at = clientClock(rows);
   return merged(rows.flatMap((row) => silenceOf(row, at(row)))).map((one) => {
-    const close = closes.find((row) => row.time > one.from && row.time < one.to + CLOSE_MS);
+    // The socket that went silent was open before the silence began, which a socket that replaced it was not.
+    const own = closes.find((row) => row.time > one.from && row.time - (number(row, "socket_age_ms") ?? 0) <= one.from + CLOCK_MS);
+    const close = own && own.time < one.to + CLOSE_MS ? own : undefined;
     const to = close && attr(one.row, "outcome") === undefined ? Math.max(one.to, close.time) : one.to;
     const gap = close && number(close, "heartbeat_gap_ms");
     // An authenticated span does not say if it was the call socket or the whiteboard's, so the call socket's own close comes first.
-    const socket = close ?? closes.find((row) => row.time > one.from && row.time - (number(row, "socket_age_ms") ?? 0) <= one.from) ?? spans.findLast((row) => row.time <= one.from) ?? spans[0];
+    const socket = own ?? spans.findLast((row) => row.time <= one.from) ?? spans[0];
     return {
       ...one,
       to,
-      replaced: one.replaced || close !== undefined,
+      ended: close && one.ended !== "late" ? "replaced" : one.ended,
       heard: gap === undefined ? null : gap < Math.min(SILENT_MS, (to - one.from) / 2),
       flowed: mediaFlowed(rows, { ...one, to, end: one.end + to - one.to }),
       family: socket ? familyOf(socket) : null,
@@ -138,11 +142,15 @@ function why({ shared, flowed, heard, path }) {
   return cause(`nobody else went silent, so it was this one connection; the rows do not say which way the traffic was lost${on}`, "connecting", "unknown");
 }
 
-/** @param {number} replaced @param {number} all */
-function endedText(replaced, all) {
-  if (replaced === 0) return "the answers came late";
-  if (replaced === all) return `the app replaced it${all === 1 ? "" : " each time"}`;
-  return `the app replaced it ${replaced === 1 ? "once" : `${replaced} times`}, and the other answers came late`;
+/** How the silences ended, as far as the rows say. @param {readonly Silence["ended"][]} ends */
+function endedText(ends) {
+  const count = (/** @type {Silence["ended"]} */ how) => ends.filter((one) => one === how).length;
+  const said = [
+    [count("replaced"), "the app replaced it"],
+    [count("late"), "the answers came late"],
+    [count(null), "the rows do not say how it ended"],
+  ].filter(([times]) => times !== 0);
+  return said.map(([times, text]) => (ends.length === 1 ? text : `${text} ${times === ends.length ? "each time" : times === 1 ? "once" : `${times} times`}`)).join(", ");
 }
 
 const named = (/** @type {(string | null | undefined)[]} */ values) => [...new Set(values.filter((value) => typeof value === "string"))].join(" and ");
@@ -169,7 +177,7 @@ export function silenceFindings(call, everySeat) {
       participant,
       silences[0].from,
       Math.max(...silences.map((one) => one.to)),
-      `got no answers on the connection for chat, hands and mute ${many}${flowed ? ", while sound and video kept flowing" : ""}; ${endedText(silences.filter((one) => one.replaced).length, silences.length)}`,
+      `got no answers on the connection for chat, hands and mute ${many}${flowed ? ", while sound and video kept flowing" : ""}; ${endedText(silences.map((one) => one.ended))}`,
       why({ shared, flowed, heard: agreed(silences.map((one) => one.heard)), path }),
       silences.flatMap((one) => one.proof),
       shared === 0 && flowed === false,
