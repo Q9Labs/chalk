@@ -83,7 +83,7 @@ function watcherLines({ watchers }, shown) {
  */
 function findingLines(findings) {
   const line = (/** @type {JudgedEpisode["findings"][number]} */ finding, count = "") => `  ${finding.level} ${finding.code} ${finding.who}${finding.at !== "?" ? ` ${finding.at}` : ""}${finding.recovered ? " recovered" : ""}${count} ${finding.detail}`;
-  return [...Map.groupBy(findings, (finding) => `${finding.level} ${finding.code} ${finding.who} ${finding.recovered}`).values()].flatMap((same) => {
+  return [...Map.groupBy(findings, (finding) => `${finding.level} ${finding.code} ${finding.person ?? finding.who} ${finding.recovered}`).values()].flatMap((same) => {
     if (same[0].level === "broken" || same.length <= SAME_FINDINGS) return same.map((finding) => line(finding));
     const last = same.reduce((late, finding) => (finding.at_ms > late.at_ms ? finding : late));
     return [line(same[0], ` x${same.length} until=${last.at}`)];

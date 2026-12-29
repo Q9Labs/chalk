@@ -7,9 +7,10 @@
  *   screen, and at least one of them had the microphone blocked. The call never happened, and the block is the likely reason.
  *
  * Both rest on something that is not there, so they are judged only when the rows cover the person's (or the call's) whole time and
- * the node logged its media sessions (recordings.mjs `provedQuiet`).
+ * the node logged their media sessions (recordings.mjs `nodeLogged`).
  */
 import { cause, finding } from "./finding.mjs";
+import { nodeLogged, provedQuiet } from "./recordings.mjs";
 import { attr } from "./rows.mjs";
 import { nameOf, peopleOf } from "./seats.mjs";
 
@@ -42,27 +43,30 @@ function together(people, end) {
 }
 
 /**
- * @param {{ rows: readonly any[], episode?: any }} call
+ * @param {any} call
  * @param {readonly Seat[]} seats
  * @param {readonly SeatTelemetry[]} telemetry
- * @param {{ covers: (made: number) => boolean, quiet: boolean, end: number }} options `quiet`: the rows prove nobody ever published;
- *   `end`: when the Episode ended, or now
+ * @param {{ covers: (made: number) => boolean, end: number }} options `end`: when the Episode ended, or now
  */
-export function quietFindings(call, seats, telemetry, { covers, quiet, end }) {
+export function quietFindings(call, seats, telemetry, { covers, end }) {
   const denied = new Set(telemetry.filter((row) => row.mic_denied > 0).map((row) => row.participant));
-  const spoke = new Set(call.rows.filter((row) => row.event === "sfu.publication.started" && attr(row, "source") === "microphone").map((row) => row.participant));
+  const spoke = new Set(call.rows.filter((/** @type {any} */ row) => row.event === "sfu.publication.started" && attr(row, "source") === "microphone").map((/** @type {any} */ row) => row.participant));
   const people = peopleOf(seats);
-  const blocked = people.filter((person) => covers(Date.parse(person[0].created_at)) && person.some((seat) => seat.joined_at !== null && denied.has(seat.hash)) && !person.some((seat) => spoke.has(seat.hash)));
+  const neverSpoke = (/** @type {Seat[]} */ person) => {
+    const hashes = new Set(person.map((seat) => seat.hash));
+    return covers(Date.parse(person[0].created_at)) && nodeLogged(call, (participant) => hashes.has(participant)) && !person.some((seat) => spoke.has(seat.hash));
+  };
+  const blocked = people.filter((person) => person.some((seat) => seat.joined_at !== null && denied.has(seat.hash)) && neverSpoke(person));
   const proof = (/** @type {Seat[][]} */ who) => {
     const hashes = new Set(who.flat().map((seat) => seat.hash));
-    return call.rows.filter((row) => hashes.has(row.participant));
+    return call.rows.filter((/** @type {any} */ row) => hashes.has(row.participant));
   };
   const notes = blocked.map((person) => {
     const seat = person.find((one) => denied.has(one.hash)) ?? person[0];
     const text = "could not be heard: the browser or the device blocks the microphone, and no microphone was sent from any of their seats; they have to allow it and reload";
     return { ...finding("mic_blocked", seat.hash, Date.parse(seat.joined_at ?? seat.created_at), end, text, cause(text, "publishing", "client"), proof([person])), who: nameOf(person) };
   });
-  const shared = quiet && blocked.length > 0 && covers(Date.parse(seats[0].created_at)) ? together(people, end) : null;
+  const shared = blocked.length > 0 && provedQuiet(call) && covers(Date.parse(seats[0].created_at)) ? together(people, end) : null;
   if (shared === null) return notes;
   const text = `was silent: people were together for ${Math.round((shared.to - shared.from) / 60_000)} min and no one ever sent a microphone, camera or screen; the microphone was blocked for ${blocked.map(nameOf).join(", ")}`;
   return [...notes, finding("nobody_heard", undefined, shared.from, shared.to, text, cause(text, "publishing", "client"), proof(blocked))];

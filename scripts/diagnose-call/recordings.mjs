@@ -28,14 +28,22 @@ const jobsOf = (row) => {
 const jobText = (jobs) => jobs.map((job) => `${job.kind}=${job.state}${job.error_code ? `(${job.error_code})` : ""}`).join(" ") || "none";
 
 /**
- * Whether the rows prove that no one had anything on: the node logged every media session the database knows, no publication started
- * in any of them, and no client sent a byte. Missing node rows prove nothing.
+ * Whether the node logged every media session the database knows, of the seats asked for or of the whole call. Only then does a
+ * publication that is not in the rows mean that there was none.
+ * @param {any} call @param {(participant: string) => boolean} [asked]
+ */
+export function nodeLogged(call, asked = () => true) {
+  const sessions = call.rows.filter((/** @type {any} */ row) => row.event === "db.media_session" && asked(row.participant));
+  return call.rows.some((/** @type {any} */ row) => row.source === "sfu") && sessions.every((/** @type {any} */ row) => call.nodeEvents(row.connection).length > 0);
+}
+
+/**
+ * Whether the rows prove that no one had anything on: the node logged every media session, no publication started in any of them,
+ * and no client sent a byte.
  * @param {any} call
  */
 export function provedQuiet(call) {
-  const sessions = call.rows.filter((/** @type {any} */ row) => row.event === "db.media_session");
-  const logged = call.rows.some((/** @type {any} */ row) => row.source === "sfu") && sessions.every((/** @type {any} */ row) => call.nodeEvents(row.connection).length > 0);
-  return logged && !call.rows.some((/** @type {any} */ row) => row.event === "sfu.publication.started" || (row.event === "sdk.call_stats" && Number(attr(row, "send_bitrate_kbps") ?? 0) > 0));
+  return nodeLogged(call) && !call.rows.some((/** @type {any} */ row) => row.event === "sfu.publication.started" || (row.event === "sdk.call_stats" && Number(attr(row, "send_bitrate_kbps") ?? 0) > 0));
 }
 
 /** The failure codes an empty call can end with, unless a recorder took the capture and then stopped short. @param {any} row */

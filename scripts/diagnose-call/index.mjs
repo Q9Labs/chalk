@@ -15,7 +15,7 @@ import { audioFindings } from "./audio.mjs";
 import { outcomeOf, ranked } from "./kinds.mjs";
 import { covered } from "./live/arrival.mjs";
 import { quietFindings } from "./quiet.mjs";
-import { provedQuiet, recordingFindings } from "./recordings.mjs";
+import { recordingFindings } from "./recordings.mjs";
 import { deploysBehind, isRelease, releasesOf } from "./releases.mjs";
 import { attr } from "./rows.mjs";
 import { capacityOf } from "./capacity.mjs";
@@ -62,7 +62,7 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
     ...findingsOf(call, thresholds),
     ...audioFindings(call, thresholds),
     ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }),
-    ...quietFindings(call, seats, seatTelemetry(joined), { covers, quiet: provedQuiet(call), end: episode.ended_at ? Date.parse(String(episode.ended_at)) : now }),
+    ...quietFindings(call, seats, seatTelemetry(joined), { covers, end: episode.ended_at ? Date.parse(String(episode.ended_at)) : now }),
     ...recordingFindings(call, now, covers(call.episode?.time ?? Number.NaN)),
   ]);
   // A ghost seat never joins and sends nothing by definition, so its person did arrive: the ghost note says all there is to say.

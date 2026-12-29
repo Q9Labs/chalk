@@ -75,3 +75,11 @@ test("the same fault of one person again and again is one line with its count", 
   assert.equal(printed.length, 1);
   assert.match(printed[0], / x5 until=2026-12-07T14:43Z /u);
 });
+
+test("two people with one name keep their own lines", async () => {
+  const mark = (/** @type {string} */ participant, /** @type {number} */ minute) =>
+    telemetryRow({ episode: id("e1"), tenant: TENANT, participant: id(participant), at: at(minute), type: "annotation_failed", annotation_failure: "unavailable", annotation_command: "add", annotation_surface: "screen" });
+  const call = lesson(1).map((row) => (row.name === undefined ? row : { ...row, name: "Student" }));
+  const printed = (await sweep([...call, ...[25, 23].flatMap((minute) => [mark("a1", minute), mark("b1", minute)])])).filter((line) => line.startsWith("  degraded annotation_failed"));
+  assert.equal(printed.length, 4, "two each is not one person four times");
+});

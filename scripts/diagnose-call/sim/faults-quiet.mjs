@@ -1,5 +1,6 @@
 /** Blocked microphones: a call nobody could be heard in, next to the people who never meant to speak. See faults.mjs for what a fault states. */
 import { HEALTHY, scenario, settle } from "./timeline.mjs";
+import { without } from "./transforms.mjs";
 
 const NOTE = { kind: "mic_blocked", level: "note", who: "host", side: "client" };
 
@@ -28,6 +29,12 @@ export const QUIET = [
   {
     name: "microphone: a block the person got past is nothing",
     build: () => blocked({ speaks: ["host", "guest"] }),
+    expect: [],
+    mustNot: ["mic_blocked", "nobody_heard"],
+  },
+  {
+    name: "microphone: a block says nothing final while the node's rows are missing",
+    build: () => without(blocked({ speaks: ["host", "guest"] }), "sfu"),
     expect: [],
     mustNot: ["mic_blocked", "nobody_heard"],
   },
