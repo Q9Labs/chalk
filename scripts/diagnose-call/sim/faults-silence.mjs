@@ -2,10 +2,10 @@
 import { HEALTHY, scenario, settle } from "./timeline.mjs";
 
 /** A two-person call. `quiet` names who goes silent for 12 s at 200 s; `media` is the host's media while silent. */
-function silent({ quiet = ["host"], media = HEALTHY, old = false, late = 1 } = {}) {
+function silent({ quiet = ["host"], media = HEALTHY, old = false, late = 1, from = 180 } = {}) {
   const s = scenario();
   const people = { host: s.seat("host", { role: "host" }), guest: s.seat("guest", { at: 1 }) };
-  for (const [name, seat] of Object.entries(people)) settle(s, seat, (/** @type {number} */ second) => (name === "host" && second >= 180 && second <= 220 ? media : HEALTHY));
+  for (const [name, seat] of Object.entries(people)) settle(s, seat, (/** @type {number} */ second) => (name === "host" && second >= from && second <= 220 ? media : HEALTHY));
   for (const name of quiet) {
     const seat = people[name];
     if (old) s.client(seat, 200, "sync_heartbeat_gap", { duration_ms: 40_000, heartbeat_gap_ms: 39_400 });
@@ -34,6 +34,14 @@ export const SYNC_SILENCES = [
     expect: [
       { kind: "media_silence", level: "broken", who: "host" },
       { kind: "publisher_silent", level: "broken", who: "host" },
+      { kind: "sync_silent", level: "note", who: "host", side: "client" },
+    ],
+  },
+  {
+    name: "sync: an older client's media that stopped after its report is not said to have kept flowing",
+    build: () => silent({ old: true, from: 200, media: { ...HEALTHY, send_bitrate_kbps: 0, recv_bitrate_kbps: 0 } }),
+    expect: [
+      { kind: "media_silence", level: "broken", who: "host" },
       { kind: "sync_silent", level: "note", who: "host", side: "client" },
     ],
   },

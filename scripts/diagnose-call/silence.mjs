@@ -8,6 +8,7 @@
  *
  * Two client events tell of a silence, `sync_heartbeat_gap` and a `sync_socket_close` with a long `heartbeat_gap_ms`. An older client
  * sends the first only after 40 s and never says how the silence ended; Sync's own closing span then says when the client gave up.
+ * Every client since October 2026 pings twice a second, so a healthy socket closes with a gap under about a second.
  * A client row's time is when its upload arrived, which can be minutes late, so `clientClock` puts each event back where it happened.
  */
 import { clock } from "./call.mjs";
@@ -114,7 +115,7 @@ export function seatSilences(rows) {
       to,
       replaced: one.replaced || close !== undefined,
       heard: gap === undefined ? null : gap < Math.min(SILENT_MS, (to - one.from) / 2),
-      flowed: mediaFlowed(rows, one),
+      flowed: mediaFlowed(rows, { ...one, to, end: one.end + to - one.to }),
       family: socket ? familyOf(socket) : null,
       edge: /** @type {string | undefined} */ (socket && attr(socket, "edge_location")),
       proof: close ? [one.row, close] : [one.row],
