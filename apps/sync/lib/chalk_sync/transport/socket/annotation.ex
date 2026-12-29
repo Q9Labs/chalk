@@ -2,6 +2,7 @@ defmodule ChalkSync.Transport.Socket.Annotation do
   @moduledoc "Per-socket annotation projection, ordered independently from Sync control."
 
   alias ChalkSync.Contract.GeneratedScreenAnnotationV1, as: Schema
+  alias ChalkSync.RecordedPointers
   alias ChalkSync.ScreenAnnotation.{Availability, Presence, Repository}
   alias ChalkSync.Transport.Socket.AnnotationProjection, as: Projection
   alias ChalkSync.Transport.Socket.Evidence
@@ -211,7 +212,12 @@ defmodule ChalkSync.Transport.Socket.Annotation do
           "expires_at_ms" => now + @limits["ephemeralTtlMs"]
         })
 
-      Presence.publish(sample)
+      surface = %{"surface" => "screen", "sharer_id" => state.annotation.sharer}
+      episode = state.identity.episode
+
+      with :ok <- Presence.publish(sample),
+           do:
+             RecordedPointers.add_laser(episode, surface, sample["author"], frame["cursor"], now)
     end
 
     {:ok, state}

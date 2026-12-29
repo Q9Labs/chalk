@@ -19,6 +19,7 @@ import (
 
 type recordingPresentationCompletionQuerier interface {
 	GetRecordingPresentationCompletionSource(context.Context, sqlc.GetRecordingPresentationCompletionSourceParams) (sqlc.GetRecordingPresentationCompletionSourceRow, error)
+	ListRecordingMoments(context.Context, sqlc.ListRecordingMomentsParams) ([]sqlc.ListRecordingMomentsRow, error)
 	ListRecordingPresentedFiles(context.Context, sqlc.ListRecordingPresentedFilesParams) ([]sqlc.ListRecordingPresentedFilesRow, error)
 	ListRecordingPresentationWhiteboardTail(context.Context, sqlc.ListRecordingPresentationWhiteboardTailParams) ([]sqlc.ListRecordingPresentationWhiteboardTailRow, error)
 }
@@ -70,6 +71,13 @@ func (repository RecordingPresentationCompletionSourceRepository) LoadCompletion
 		return recordingpresentation.CompletionSource{}, fmt.Errorf("load recording presented files: %w", err)
 	}
 	source.PresentedFiles = mapPresentedFiles(presented)
+	moments, err := repository.queries.ListRecordingMoments(ctx, sqlc.ListRecordingMomentsParams{TenantID: row.TenantID, RecordingID: row.RecordingID})
+	if err != nil {
+		return recordingpresentation.CompletionSource{}, fmt.Errorf("load recording moments: %w", err)
+	}
+	for _, moment := range moments {
+		source.LiveMoments = append(source.LiveMoments, recordingpresentation.LiveMomentFact{AtMS: moment.AtMs, Kind: moment.Kind, Moment: moment.Moment})
+	}
 	if row.ControlHistoryRemoved {
 		return recordingpresentation.RestoreAttendance(source)
 	}

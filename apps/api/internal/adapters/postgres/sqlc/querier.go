@@ -153,6 +153,7 @@ type Querier interface {
 	DeleteExpiredMCPOAuthRequests(ctx context.Context, now pgtype.Timestamptz) (int64, error)
 	DeleteExpiredMCPOAuthTokens(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
+	DeleteRecordingMoments(ctx context.Context, recordingID pgtype.UUID) error
 	DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error
 	DeleteRecordingPresentedFiles(ctx context.Context, recordingID pgtype.UUID) error
 	DeleteRecordingScreenAnnotationBudgets(ctx context.Context, recordingID pgtype.UUID) error
@@ -408,6 +409,7 @@ type Querier interface {
 	ListRecordingJobsForReconciliation(ctx context.Context, arg ListRecordingJobsForReconciliationParams) ([]RecordingJob, error)
 	// The jobs that ClaimRecordingJob passes over because their capture has no key or no presentation.
 	ListRecordingJobsWithoutSource(ctx context.Context) ([]ListRecordingJobsWithoutSourceRow, error)
+	ListRecordingMoments(ctx context.Context, arg ListRecordingMomentsParams) ([]ListRecordingMomentsRow, error)
 	ListRecordingPresentationAssetsForRender(ctx context.Context, arg ListRecordingPresentationAssetsForRenderParams) ([]ListRecordingPresentationAssetsForRenderRow, error)
 	ListRecordingPresentationReactions(ctx context.Context, arg ListRecordingPresentationReactionsParams) ([]RecordingPresentationReaction, error)
 	// A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON

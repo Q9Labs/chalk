@@ -79,6 +79,7 @@ type CompletionSource struct {
 	Reactions                []ReactionFact
 	ScreenAnnotation         []ScreenAnnotationFact
 	PresentedFiles           []PresentedFileFact
+	LiveMoments              []LiveMomentFact
 
 	BaselineControlState json.RawMessage
 }

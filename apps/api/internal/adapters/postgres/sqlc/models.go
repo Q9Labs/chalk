@@ -895,6 +895,15 @@ type RecordingJobFailureHistory struct {
 	RetriedAt         pgtype.Timestamptz `json:"retried_at"`
 }
 
+type RecordingMoment struct {
+	RecordingID pgtype.UUID `json:"recording_id"`
+	Ordinal     int32       `json:"ordinal"`
+	AtMs        int64       `json:"at_ms"`
+	Kind        string      `json:"kind"`
+	Moment      []byte      `json:"moment"`
+	TotalBytes  int64       `json:"total_bytes"`
+}
+
 type RecordingPipeline struct {
 	RecordingID             pgtype.UUID        `json:"recording_id"`
 	TenantID                pgtype.UUID        `json:"tenant_id"`

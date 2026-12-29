@@ -73,6 +73,9 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 	if err := freezer.addPresentedFiles(ctx, source, &built); err != nil {
 		return PreparedPresentation{}, err
 	}
+	if err := freezer.addLiveMoments(ctx, source, &built); err != nil {
+		return PreparedPresentation{}, err
+	}
 	assets, timelineObject, manifestObject, timelineDigest, err := freezer.prepareObjects(ctx, source, built)
 	if err != nil {
 		return PreparedPresentation{}, err

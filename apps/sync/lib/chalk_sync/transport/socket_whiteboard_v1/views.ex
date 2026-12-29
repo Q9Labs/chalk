@@ -3,6 +3,8 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Views do
   Cursor and view presence frames: rate limits, authorization and the view owner hand-off.
   """
 
+  alias ChalkSync.RecordedPointers
+  alias ChalkSync.ScreenAnnotation.Layer
   alias ChalkSync.Transport.SocketWhiteboardV1.Extensions
   alias ChalkSync.Transport.SocketWhiteboardV1.Lifecycle
   alias ChalkSync.WhiteboardV1.Episode
@@ -81,9 +83,21 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Views do
         "y" => cursor.y,
         "occurred_at" => occurred_at()
       })
+
+      record_cursor(cursor, identity, display_name)
     end
 
     {:ok, next}
+  end
+
+  # The board shows everyone's cursor live. A class video shows only the cursor of who runs the board: a whole class
+  # moving over it would hide the lesson.
+  defp record_cursor(cursor, identity, display_name) do
+    if "manageWhiteboard" in identity.capabilities do
+      author = Layer.contributor(identity.participant_id, display_name)
+      sample = {System.system_time(:millisecond), cursor.x, cursor.y}
+      RecordedPointers.add(identity.episode, %{"surface" => "whiteboard"}, author, sample)
+    end
   end
 
   @doc "A view frame from this socket: rate limit and authorize it, then hand it to the view owner."

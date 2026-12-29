@@ -1484,6 +1484,18 @@ with expired_annotations as (
         order by job.terminal_at, job.recording_id
         limit 16
     )
+), expired_moments as (
+    delete from recording_moments saved
+    where saved.recording_id in (
+        select job.recording_id
+        from recording_jobs job
+        join episodes episode on episode.tenant_id = job.tenant_id and episode.id = job.episode_id
+        where job.kind = 'capture' and job.state = 'terminal_failure'
+          and job.terminal_at + recording_deferred_retention_seconds(episode.config_snapshot) * interval '1 second' <= sqlc.arg(now)::timestamptz
+          and exists (select 1 from recording_moments kept where kept.recording_id = job.recording_id)
+        order by job.terminal_at, job.recording_id
+        limit 16
+    )
 ), expired_preparations as (
     update recording_preparations
     set state = 'expired', revision = revision + 1, updated_at = sqlc.arg(now)::timestamptz

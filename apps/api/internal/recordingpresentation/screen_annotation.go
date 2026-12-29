@@ -184,35 +184,45 @@ func (fact ScreenAnnotationFact) onCaptureClock(origin, duration int64) (annotat
 		if at >= closedAt {
 			break
 		}
-		var header struct {
-			Kind string          `json:"kind"`
-			Mark *annotationMark `json:"mark"`
+		change, inked, err := annotationChangeRelativeTo(revision.Change, origin)
+		if err != nil {
+			return annotationSidecar{}, false, err
 		}
-		if err := json.Unmarshal(revision.Change, &header); err != nil {
-			return annotationSidecar{}, false, fmt.Errorf("read recorded screen annotation: %w", err)
-		}
-		switch header.Kind {
-		case "upsert":
-			if header.Mark == nil {
-				return annotationSidecar{}, false, fmt.Errorf("%w: missing recorded mark", ErrInvalidCompletionSource)
-			}
-			mark := header.Mark.relativeTo(origin)
-			header.Mark = &mark
-			change, err := json.Marshal(header)
-			if err != nil {
-				return annotationSidecar{}, false, fmt.Errorf("encode recorded mark: %w", err)
-			}
-			revision.Change = change
-			hasInk = true
-		case "remove", "clear", "control":
-		default:
-			return annotationSidecar{}, false, fmt.Errorf("%w: invalid recorded annotation change", ErrInvalidCompletionSource)
-		}
+		revision.Change = change
+		hasInk = hasInk || inked
 		revision.AtMS = at
 		lastAt = at
 		sidecar.Changes = append(sidecar.Changes, revision)
 	}
 	return sidecar, hasInk, nil
+}
+
+// annotationChangeRelativeTo moves the times in a change to the capture clock, and reports whether it adds a mark.
+func annotationChangeRelativeTo(raw json.RawMessage, origin int64) (json.RawMessage, bool, error) {
+	var change struct {
+		Kind string          `json:"kind"`
+		Mark *annotationMark `json:"mark"`
+	}
+	if err := json.Unmarshal(raw, &change); err != nil {
+		return nil, false, fmt.Errorf("read recorded screen annotation: %w", err)
+	}
+	switch change.Kind {
+	case "upsert":
+		if change.Mark == nil {
+			return nil, false, fmt.Errorf("%w: missing recorded mark", ErrInvalidCompletionSource)
+		}
+		mark := change.Mark.relativeTo(origin)
+		change.Mark = &mark
+		moved, err := json.Marshal(change)
+		if err != nil {
+			return nil, false, fmt.Errorf("encode recorded mark: %w", err)
+		}
+		return moved, true, nil
+	case "remove", "clear", "control":
+		return raw, false, nil
+	default:
+		return nil, false, fmt.Errorf("%w: invalid recorded annotation change", ErrInvalidCompletionSource)
+	}
 }
 
 func (mark annotationMark) relativeTo(origin int64) annotationMark {
