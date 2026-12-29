@@ -35,3 +35,11 @@ test("sound and video kept flowing only when the windows cover the silence", () 
   assert.match(textOf([gap(200), ...seconds.map(stats)]).experience, /while sound and video kept flowing/u);
   assert.doesNotMatch(textOf([gap(200), ...[150, 170, 210].map(stats)]).experience, /kept flowing/u);
 });
+
+test("a window without a bitrate is unknown, not stopped", () => {
+  const stats = (/** @type {number} */ second, /** @type {Record<string, unknown>} */ rates) => row(second, "chalk-api", { event: "sdk.telemetry", type: "call_stats", source_id: "s1", elapsed_ms: second * 1000, window_ms: 10_000, ...rates });
+  const during = (/** @type {Record<string, unknown>} */ rates) => textOf([gap(200), ...[150, 160, 170, 180, 200, 210].map((second) => stats(second, { send_bitrate_kbps: 0, recv_bitrate_kbps: 900 })), stats(190, rates)]);
+  assert.doesNotMatch(during({}).cause, /stopped too/u);
+  assert.doesNotMatch(during({ send_bitrate_kbps: 0 }).cause, /stopped too/u);
+  assert.match(during({ send_bitrate_kbps: 0, recv_bitrate_kbps: 0 }).cause, /stopped too/u);
+});
