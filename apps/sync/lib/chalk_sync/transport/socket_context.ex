@@ -32,8 +32,8 @@ defmodule ChalkSync.Transport.SocketContext do
     ip |> :inet.ntoa() |> to_string()
   end
 
-  # Cloudflare ends the ray ID with the airport code of the location the person's connection entered at. With the address family
-  # it tells which network path a socket that went silent was on.
+  # Cloudflare ends the ray ID with the airport code of the location the person's connection
+  # entered at. With the address family it tells which network path a silent socket was on.
   defp edge(conn) do
     ray = conn |> Plug.Conn.get_req_header("cf-ray") |> List.first()
 
