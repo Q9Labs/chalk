@@ -12,8 +12,22 @@ import { beyondChance } from "./outliers.mjs";
 const TOP_COUNTRIES = 5;
 const MIN_SILENT = 2;
 
-/** Every person once for each address family they used, with whether they went silent on it. @param {readonly SweepPerson[]} people */
-const onPaths = (people) => people.flatMap(({ ip, country, silent_ip }) => (ip === "unknown" ? [] : ip.split(",").map((family) => ({ ip: family, country, silent: silent_ip.includes(family) }))));
+/**
+ * Every person once for each address family they used, with whether they went silent on it. Someone who sat in several calls, or
+ * watched them all at once, is still one person, so one laptop's trouble cannot make a path look bad.
+ * @param {readonly SweepPerson[]} people
+ */
+function onPaths(people) {
+  return [...Map.groupBy(people, (person) => person.id).values()].flatMap((visits) => {
+    const families = new Set(visits.flatMap(({ ip }) => (ip === "unknown" ? [] : ip.split(","))));
+    const country =
+      [...new Set(visits.flatMap((visit) => visit.country.split(",")))]
+        .filter((one) => one !== "unknown")
+        .sort()
+        .join(",") || "unknown";
+    return [...families].map((ip) => ({ ip, country, silent: visits.some((visit) => visit.silent_ip.includes(ip)) }));
+  });
+}
 
 /** @typedef {ReturnType<typeof onPaths>[number]} OnPath */
 
@@ -30,7 +44,7 @@ const share = (/** @type {SilentPath} */ path) => path.silent / path.people;
  */
 export function silentPathsOf(people) {
   const all = onPaths(people);
-  const silent = people.filter((person) => person.silent_ip.length > 0).length;
+  const silent = new Set(people.filter((person) => person.silent_ip.length > 0).map((person) => person.id)).size;
   if (silent === 0) return null;
   const families = counted(all, ({ ip }) => ({ ip, country: null })).sort((a, b) => share(b) - share(a));
   const countries = counted(all, ({ ip, country }) => ({ ip, country }))
@@ -39,5 +53,5 @@ export function silentPathsOf(people) {
     .slice(0, TOP_COUNTRIES);
   const [worst, other] = families;
   const suspect = worst && other && share(worst) > share(other) && beyondChance(worst.silent, worst.people, other.silent, other.people) ? worst.ip : null;
-  return { silent, people: people.length, suspect, families, countries };
+  return { silent, people: new Set(people.map((person) => person.id)).size, suspect, families, countries };
 }

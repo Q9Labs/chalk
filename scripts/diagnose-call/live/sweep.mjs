@@ -18,9 +18,9 @@
  * the bad ones have in common.
  */
 import { diagnoseRows } from "../index.mjs";
-import { attr, normalizeRow } from "../rows.mjs";
+import { attr, normalizeRow, participantHash } from "../rows.mjs";
 import { seatTelemetry } from "../seat-telemetry.mjs";
-import { nameOf, peopleOf, roleOf } from "../seats.mjs";
+import { nameOf, peopleOf, personKey, roleOf } from "../seats.mjs";
 import { familyOf, seatSilences } from "../silence.mjs";
 import { dedupe } from "../sources.mjs";
 import { UsageError } from "../output/page.mjs";
@@ -33,7 +33,7 @@ import { watchersOf } from "./watchers.mjs";
 /** @typedef {import("./sweep-read.mjs").SweepWindow} SweepWindow */
 /** @typedef {import("../seats.mjs").Seat} Seat */
 /** @typedef {{ level: "broken" | "degraded" | "note", code: string, who: string, person: string | null, at: string, at_ms: number, detail: string, side: string, stage: string, recovered: boolean }} SweepFinding */
-/** @typedef {{ name: string, role: string, seats: number, os: string, browser: string, country: string, ip: string, silent_ip: string[], rtt_p50_ms: number | null, rtt_max_ms: number | null, tcp_samples: number }} SweepPerson */
+/** @typedef {{ name: string, role: string, seats: number, os: string, browser: string, country: string, ip: string, silent_ip: string[], id: string, rtt_p50_ms: number | null, rtt_max_ms: number | null, tcp_samples: number }} SweepPerson */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
@@ -114,9 +114,9 @@ const trafficOf = (tenantName, seats) => (SYNTHETIC_TENANT.test(tenantName ?? ""
 /**
  * One person's device, browser, country, round trip and network paths, and the paths their Sync connection went silent on.
  * @param {Seat[]} seats @param {ReturnType<typeof seatTelemetry>} telemetry @param {Map<string | undefined, any[]>} rowsOf the Episode's rows by seat
- * @param {ReadonlySet<string>} silent the seats that went silent @returns {SweepPerson}
+ * @param {ReadonlySet<string>} silent the seats that went silent @param {string} tenant @returns {SweepPerson}
  */
-function personOf(seats, telemetry, rowsOf, silent) {
+function personOf(seats, telemetry, rowsOf, silent, tenant) {
   const hashes = new Set(seats.map((seat) => seat.hash));
   const rows = telemetry.filter((row) => hashes.has(row.participant));
   const set = (/** @type {"os" | "family" | "country"} */ name) => [...new Set(rows.flatMap((row) => row[name]))].join(",") || "unknown";
@@ -125,6 +125,8 @@ function personOf(seats, telemetry, rowsOf, silent) {
   // The seat that sent stats last speaks for the person now.
   const latest = measured.toSorted((a, b) => Date.parse(a.last ?? "") - Date.parse(b.last ?? "")).at(-1);
   return {
+    // The same person has the same id in every call of the sweep.
+    id: participantHash(`${tenant} ${personKey(seats[0])}`).slice(0, 12),
     name: seats[0].name ?? "unnamed",
     role: roleOf(seats[0]),
     seats: seats.length,
@@ -195,7 +197,7 @@ function judgeEpisode(episode, rows, read, now) {
     capacity: result.capacity,
     findings: result.findings.map((finding) => lineOf(finding, names, persons)),
     gaps: result.gaps,
-    people: peopleOf(result.seats).map((seats) => personOf(seats, telemetry, rowsOf, silent)),
+    people: peopleOf(result.seats).map((seats) => personOf(seats, telemetry, rowsOf, silent, String(episode.tenant_id))),
     names: [...new Set(result.seats.flatMap((seat) => seat.name ?? []))],
   };
   return { judged, watched: { id, tenant: judged.tenant, ended_ms: episode.ended_at ? Date.parse(episode.ended_at) : now, seats: result.seats, findings: result.findings, gaps: result.gaps } };

@@ -22,6 +22,8 @@ const SILENT_MS = 4_000;
 const CLOSE_MS = 30_000;
 /** The client's clock, placed on the server's, may be off by an upload's delay. */
 const CLOCK_MS = 2_000;
+/** The share of a silence its call-stats windows must measure before they can say media never stopped. */
+const COVERED = 0.8;
 /** One call-stats window. */
 const WINDOW_MS = 10_000;
 
@@ -81,7 +83,9 @@ function mediaFlowed(rows, one) {
     return String(attr(row, "source_id") ?? "") === one.source && end > one.end - (one.to - one.from) && end - (number(row, "window_ms") ?? 0) < one.end;
   });
   if (inside.length === 0 || usual === 0) return null;
-  if (inside.every((row) => bitrate(row) >= usual / 2)) return true;
+  // Windows that never arrived leave the rest of the silence unmeasured, and the ones that did cannot speak for it.
+  const covered = inside.reduce((sum, row) => sum + Math.min(number(row, "elapsed_ms") ?? 0, one.end) - Math.max((number(row, "elapsed_ms") ?? 0) - (number(row, "window_ms") ?? 0), one.end - (one.to - one.from)), 0);
+  if (covered >= (one.to - one.from) * COVERED && inside.every((row) => bitrate(row) >= usual / 2)) return true;
   // The windows at the edges reach outside the silence, so stopped media shows in the emptiest one. Less than usual proves nothing.
   return inside.some((row) => bitrate(row) <= usual / 20) ? false : null;
 }
@@ -118,7 +122,7 @@ export function seatSilences(rows) {
       ...one,
       to,
       ended: close && one.ended !== "late" ? "replaced" : one.ended,
-      heard: gap === undefined ? null : gap < Math.min(SILENT_MS, (to - one.from) / 2),
+      heard: gap === undefined || one.ended === "late" ? null : gap < Math.min(SILENT_MS, (to - one.from) / 2),
       flowed: mediaFlowed(rows, { ...one, to, end: one.end + to - one.to }),
       family: socket ? familyOf(socket) : null,
       edge: /** @type {string | undefined} */ (socket && attr(socket, "edge_location")),

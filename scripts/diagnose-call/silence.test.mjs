@@ -24,3 +24,14 @@ test("a silence reads as late answers only when the client says they came", () =
   assert.match(textOf([gap(200, { outcome: "succeeded" })]).experience, /the answers came late$/u);
   assert.match(textOf([gap(200), gap(400, { outcome: "succeeded" }), gap(600, { outcome: "failed" })]).experience, /the app replaced it once, the answers came late once, the rows do not say how it ended once$/u);
 });
+
+test("a close after the answers came back does not say which way they were lost", () => {
+  assert.match(textOf([gap(200, { outcome: "succeeded", duration_ms: 20_000 }), closed(210, 190, 300)]).cause, /do not say which way/u);
+});
+
+test("sound and video kept flowing only when the windows cover the silence", () => {
+  const stats = (/** @type {number} */ second) => row(second, "chalk-api", { event: "sdk.telemetry", type: "call_stats", source_id: "s1", elapsed_ms: second * 1000, window_ms: 10_000, send_bitrate_kbps: 500, recv_bitrate_kbps: 500 });
+  const seconds = [150, 160, 170, 180, 190, 200, 210];
+  assert.match(textOf([gap(200), ...seconds.map(stats)]).experience, /while sound and video kept flowing/u);
+  assert.doesNotMatch(textOf([gap(200), ...[150, 170, 210].map(stats)]).experience, /kept flowing/u);
+});

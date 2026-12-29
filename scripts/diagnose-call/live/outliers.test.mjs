@@ -10,7 +10,7 @@ import { lessonRows, sweepStores } from "./sweep-fixture.mjs";
 /** @typedef {import("./sweep.mjs").SweepPerson} SweepPerson */
 
 /** @param {Partial<SweepPerson>} [extra] @returns {SweepPerson} */
-const person = (extra = {}) => ({ name: "Someone", role: "student", seats: 1, os: "windows", browser: "chrome", country: "PK", ip: "ipv4", silent_ip: [], rtt_p50_ms: 60, rtt_max_ms: 90, tcp_samples: 0, ...extra });
+const person = (extra = {}) => ({ id: "someone", name: "Someone", role: "student", seats: 1, os: "windows", browser: "chrome", country: "PK", ip: "ipv4", silent_ip: [], rtt_p50_ms: 60, rtt_max_ms: 90, tcp_samples: 0, ...extra });
 /** One call of one person. @param {string} outcome @param {Partial<SweepPerson>} [who] @param {Partial<ComparedEpisode>} [extra] @returns {ComparedEpisode} */
 const call = (outcome, who = {}, extra = {}) => ({ outcome, tenant: "t1", ended_at: "2026-12-07T14:56:00Z", end_reason: "linger_expired", plane: "chalk_sfu", region: "fra", capacity: { node: "sfu-1" }, people: [person(who)], ...extra });
 /** @param {number} count @param {() => ComparedEpisode} make */
