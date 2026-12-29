@@ -9,9 +9,9 @@ const MAX_COUNT = 10_000;
 const whole = (value: number, max = MAX_MS): number => Math.max(0, Math.min(max, Math.round(Number.isFinite(value) ? value : 0)));
 const optionalWhole = (value: number | null | undefined): number | undefined => (value == null ? undefined : whole(value));
 
-/** The events of a Sync dial that failed or closed. Each also says what the browser knew of the network at that moment. */
-const SYNC_DIAL_EVENTS: ReadonlySet<string> = new Set(["sync_connect_failed", "sync_dial_timeout", "sync_socket_close", "connection_failed"]);
-const networkOf = (type: string) => (SYNC_DIAL_EVENTS.has(type) ? reportedNetworkContext() : {});
+/** The events of a Sync connection that failed, closed or went silent. Each also says what the browser knew of the network at that moment. */
+const SYNC_LOSS_EVENTS: ReadonlySet<string> = new Set(["sync_connect_failed", "sync_dial_timeout", "sync_socket_close", "sync_heartbeat_gap", "connection_failed"]);
+const networkOf = (type: string) => (SYNC_LOSS_EVENTS.has(type) ? reportedNetworkContext() : {});
 
 /** A connection observer's diagnostic, as the wire event. Only closed enums and numbers cross: no message, token, address or label. */
 export function diagnosticEvent(diagnostic: ReportedConnectionDiagnostic): TelemetryDraft {

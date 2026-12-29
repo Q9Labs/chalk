@@ -2,6 +2,7 @@ import { otherDeviceHasMicrophone } from "./same-identity";
 import { Clock, Deferred, Effect, Exit, Scope, Semaphore } from "effect";
 import type { ConnectionMediaSnapshot, MediaSource } from "../media";
 import type { LocalPublicationRetirementCause } from "../media/plane";
+import { createHeldMedia } from "../media/held-media";
 import { createLinkTracker, type LinkTier, type LinkTracker } from "../media/link-quality";
 import { cameraEffectFailure } from "../media/camera-effects";
 import { failCapture } from "../media/capture-error";
@@ -127,6 +128,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   readonly #sources: Record<MediaSource, SourceWorker> = { microphone: sourceWorker(false), camera: sourceWorker(false), screen: sourceWorker(false) };
   #syncLive = false;
   readonly #link: LinkTracker;
+  readonly #held = createHeldMedia(() => this.#now());
   #reportedTier: LinkTier = "good";
   #disposed = false;
   #holdMicrophone: boolean | undefined;
@@ -1523,6 +1525,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
       return;
     }
     this.#unsubscribeMedia = ports.media.subscribe(() => {
+      this.#held.observe(ports.media.getSnapshot());
       if (ports.media.getSnapshot().connection.phase === "stopped") this.#cancelCaptures();
       this.#applyRemoteMediaState(ports, ports.sync.getSnapshot());
       this.#publish();
@@ -1547,22 +1550,21 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #rememberRecoveryIntents(): void {
     for (const state of Object.values(this.#sources)) if (state.capturePause === "announced") state.capturePause = "pending";
     if (!this.#ports) return;
-    // Consent belongs to the user action, not a disposable Sync subscription or
-    // a projection that may never have confirmed the publication before loss.
+    // Consent belongs to the user action, not to a Sync subscription or a projection that may never have confirmed the publication.
     if (this.#recovering === null) this.#proof = this.#ports.sync.link?.proof() ?? null;
     this.#recovering ??= new Map(MEDIA_SOURCES.filter((source) => this.#sources[source].desired.enabled).map((source) => [source, this.#sources[source].desired.revision]));
   }
   /**
-   * The rule depends on what the connected Sync advertised. Sync's snapshot items carry `off_reason` only when its welcome said
-   * `media_off_reason`, and only then can recovery tell a host stop from a publication that is merely missing. Without it, a wanted-on source
-   * whose own item is missing or not enabled is paused.
+   * Sync's snapshot items carry `off_reason` only when its welcome said `media_off_reason`, and only then can recovery tell a host stop
+   * from a publication that is merely missing. Without it, a wanted-on source whose own item is missing or not enabled is paused.
    */
   #applyRecoveryRule(ports: ConnectionPorts, snapshot: SyncSnapshot): void {
     const recovering = this.#recovering ?? new Map<MediaSource, number>();
     const proof = this.#proof;
     this.#recovering = null;
     this.#proof = null;
-    if (ports.sync.offReasonNegotiated?.() === true) this.#pauseOnEvidence(ports, snapshot, recovering, ports.sync.link?.longSince(proof) ?? true);
+    const longDrop = (ports.sync.link?.longSince(proof) ?? true) && !(proof && this.#held.since(proof.wall));
+    if (ports.sync.offReasonNegotiated?.() === true) this.#pauseOnEvidence(ports, snapshot, recovering, longDrop);
     else this.#pauseWhenSyncLostIt(ports, snapshot, recovering);
   }
   #pauseWhenSyncLostIt(ports: ConnectionPorts, snapshot: SyncSnapshot, recovering: ReadonlyMap<MediaSource, number>): void {
@@ -1571,12 +1573,10 @@ class MediaControllerRuntime implements MediaControllerEffects {
     }
   }
   /**
-   * A wanted-on source is paused when Sync's item says the host stopped it after the user's intent (`off_reason: "host"` with a newer
-   * `off_revision`; a replayed stop event reaches `#subscribePauses` the same way). This holds for every source that is wanted on when
-   * the snapshot arrives, including one the user turned on after recovery began, and for every source recovery began with. With no such
-   * evidence the drop decides, whatever Sync lists: the source stays wanted-on after a drop proven short and turns off, like a tap, after
-   * any other. The drop cutoff applies only to the intent the source had when recovery began (`recovering`), so a newer intent from the
-   * user is left alone.
+   * A host stop newer than the user's intent (`off_reason: "host"` with a newer `off_revision`; a replayed stop event reaches
+   * `#subscribePauses` the same way) pauses every source wanted on now or when recovery began. Otherwise the drop decides, whatever Sync
+   * lists: a source stays on after a drop proven short, or while media was held throughout, and turns off, like a tap, after any other.
+   * That applies only to the intent the source had when recovery began (`recovering`); a newer one is left alone.
    */
   #pauseOnEvidence(ports: ConnectionPorts, snapshot: SyncSnapshot, recovering: ReadonlyMap<MediaSource, number>, longDrop: boolean): void {
     for (const source of MEDIA_SOURCES) {
