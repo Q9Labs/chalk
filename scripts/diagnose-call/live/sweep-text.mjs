@@ -127,7 +127,8 @@ function episodeBlock(episode) {
   return [
     episodeLine(episode),
     ...episode.people.map(
-      (person) => `  person ${quoted(person.name)} role=${person.role} seats=${person.seats} device=${person.os} browser=${person.browser} country=${person.country} ip=${person.ip} rtt=${person.rtt_p50_ms ?? "?"}ms max=${person.rtt_max_ms ?? "?"}ms${person.tcp_samples > 0 ? ` tcp=${person.tcp_samples}` : ""}`,
+      (person) =>
+        `  person ${quoted(person.name)} role=${person.role} seats=${person.seats} device=${person.os} browser=${person.browser} country=${person.country} ip=${person.ip} rtt=${person.rtt_p50_ms ?? "?"}ms max=${person.rtt_max_ms ?? "?"}ms${person.tcp_samples > 0 ? ` tcp=${person.tcp_samples}` : ""}`,
     ),
     `  capacity ${capacityLine(episode.capacity)}`,
     ...findingLines(episode.findings),
