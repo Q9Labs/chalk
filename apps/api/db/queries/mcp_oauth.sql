@@ -7,18 +7,16 @@ select id, client_id, client_name, redirect_uris, created_at
 from mcp_oauth_clients
 where client_id = sqlc.arg(client_id);
 
--- name: DeleteStaleMCPOAuthRegistrations :exec
-with stale_requests as (
-    delete from mcp_oauth_authorization_requests
-    where expires_at < sqlc.arg(cutoff)
-)
+-- name: DeleteExpiredMCPOAuthRequests :execrows
+-- An expired request answers exactly like one that never existed, so it is not kept.
+delete from mcp_oauth_authorization_requests
+where expires_at < sqlc.arg(now);
+
+-- name: DeleteUnusedMCPOAuthClients :execrows
 delete from mcp_oauth_clients c
 where c.created_at < sqlc.arg(cutoff)
   and not exists (select 1 from mcp_oauth_grants g where g.client_id = c.id)
-  and not exists (
-      select 1 from mcp_oauth_authorization_requests r
-      where r.client_id = c.id and r.expires_at >= sqlc.arg(cutoff)
-  );
+  and not exists (select 1 from mcp_oauth_authorization_requests r where r.client_id = c.id);
 
 -- name: CreateMCPOAuthAuthorizationRequest :exec
 insert into mcp_oauth_authorization_requests (
@@ -90,13 +88,13 @@ select grant_id, used_at, expires_at
 from mcp_oauth_tokens
 where token_hash = sqlc.arg(token_hash) and kind = 'refresh';
 
--- name: DeleteExpiredMCPOAuthGrantRows :exec
-with expired_tokens as (
-    delete from mcp_oauth_tokens t
-    where t.grant_id = sqlc.arg(grant_id) and t.expires_at < sqlc.arg(cutoff)
-)
-delete from mcp_oauth_codes c
-where c.grant_id = sqlc.arg(grant_id) and c.expires_at < sqlc.arg(cutoff);
+-- name: DeleteExpiredMCPOAuthTokens :execrows
+delete from mcp_oauth_tokens
+where expires_at < sqlc.arg(cutoff);
+
+-- name: DeleteExpiredMCPOAuthCodes :execrows
+delete from mcp_oauth_codes
+where expires_at < sqlc.arg(cutoff);
 
 -- name: AuthenticateMCPOAuthAccessToken :one
 select g.id as grant_id, g.tenant_id, g.client_id as client_row_id, g.scopes, g.resource as grant_resource, t.resource as token_resource

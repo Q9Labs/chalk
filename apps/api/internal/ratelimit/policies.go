@@ -7,6 +7,7 @@ const (
 	PolicyNameWebhookRead        = "v1.webhooks.read"
 	PolicyNameTelemetryIntake    = "v1.telemetry.intake"
 	PolicyNameMCPOAuthRegister   = "mcp.oauth.register"
+	PolicyNameMCPOAuthAuthorize  = "mcp.oauth.authorize"
 	PolicyNameMCPOAuthProtocol   = "mcp.oauth.protocol"
 	PolicyNameDirectIngressIP    = "direct.ingress.ip"
 )

@@ -73,6 +73,10 @@ a token for that tenant only. The implementation is `apps/api/internal/mcpauth`.
   refresh token or authorization code revokes the whole grant. Tokens are stored
   as hashes, and an OAuth token works only on `/mcp`, never on `/v1`.
 - Users revoke connected apps in the dashboard, or with `POST /oauth/revoke`.
+- Anyone can register a client or start a request, so the API cleans up every hour
+  whatever the traffic (`apps/api/internal/mcpauth/expiry.go`). It deletes expired
+  requests, codes and tokens that expired over a day ago, and clients over a day old
+  that nobody approved. Starting a sign-in is limited to 30 an hour per address.
 
 Operators enable OAuth with `CHALK_OAUTH_ISSUER` and `CHALK_OAUTH_CONSENT_URL`.
 Unsetting them turns OAuth off and `/mcp` keeps accepting API keys.

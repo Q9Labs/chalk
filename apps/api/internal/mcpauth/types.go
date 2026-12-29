@@ -131,12 +131,19 @@ type TokenResponse struct {
 	Scope        string
 }
 
+// Expired counts what one cleanup pass deleted.
+type Expired struct {
+	Requests, Clients, Codes, Tokens int64
+}
+
 // Repository is implemented by the Postgres adapter. Each method is one
 // transaction; the implementation owns single-use and reuse-detection atomicity.
 type Repository interface {
 	CreateClient(ctx context.Context, client Client) error
 	GetClient(ctx context.Context, clientID string) (Client, error)
-	PruneStale(ctx context.Context, cutoff time.Time) error
+	// DeleteExpired deletes requests that expired before now, codes and tokens that expired before cutoff, and clients
+	// created before cutoff that nobody approved.
+	DeleteExpired(ctx context.Context, now, cutoff time.Time) (Expired, error)
 
 	CreateAuthorizationRequest(ctx context.Context, handleHash string, client Client, request AuthorizationRequest) error
 	GetOpenAuthorizationRequest(ctx context.Context, handleHash string, now time.Time) (AuthorizationRequest, error)

@@ -52,10 +52,6 @@ func (r MCPOAuthRepository) GetClient(ctx context.Context, clientID string) (mcp
 	return mcpauth.Client{ID: nullableID(row.ID), ClientID: row.ClientID, Name: row.ClientName, RedirectURIs: row.RedirectUris}, nil
 }
 
-func (r MCPOAuthRepository) PruneStale(ctx context.Context, cutoff time.Time) error {
-	return sqlc.New(r.pool).DeleteStaleMCPOAuthRegistrations(ctx, pgTime(cutoff))
-}
-
 func (r MCPOAuthRepository) CreateAuthorizationRequest(ctx context.Context, handleHash string, client mcpauth.Client, request mcpauth.AuthorizationRequest) error {
 	return sqlc.New(r.pool).CreateMCPOAuthAuthorizationRequest(ctx, sqlc.CreateMCPOAuthAuthorizationRequestParams{
 		RequestHash: handleHash, ClientID: uuid(client.ID), RedirectUri: request.RedirectURI, RedirectUriSupplied: request.RedirectURISupplied, State: stateText(request.State),
@@ -151,7 +147,7 @@ func (r MCPOAuthRepository) RedeemCode(ctx context.Context, codeHash string, now
 		// The code stays consumed: a failed attempt burns it.
 		return mcpauth.Grant{}, commitThen(ctx, tx, err)
 	}
-	if err := insertTokens(ctx, queries, grant.ID, tokens, now); err != nil {
+	if err := insertTokens(ctx, queries, grant.ID, tokens); err != nil {
 		return mcpauth.Grant{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -216,7 +212,7 @@ func (r MCPOAuthRepository) RotateRefreshToken(ctx context.Context, tokenHash, c
 		}
 		return mcpauth.Grant{}, commitThen(ctx, tx, mcpauth.ErrInvalidGrant)
 	}
-	if err := insertTokens(ctx, queries, grant.ID, tokens, now); err != nil {
+	if err := insertTokens(ctx, queries, grant.ID, tokens); err != nil {
 		return mcpauth.Grant{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -241,16 +237,13 @@ func loadGrant(ctx context.Context, queries *sqlc.Queries, id utilities.ID) (loa
 	}, nil
 }
 
-func insertTokens(ctx context.Context, queries *sqlc.Queries, grantID utilities.ID, tokens []mcpauth.NewToken, now time.Time) error {
+func insertTokens(ctx context.Context, queries *sqlc.Queries, grantID utilities.ID, tokens []mcpauth.NewToken) error {
 	for _, token := range tokens {
 		if err := queries.CreateMCPOAuthToken(ctx, sqlc.CreateMCPOAuthTokenParams{
 			TokenHash: token.Hash, Kind: string(token.Kind), GrantID: uuid(grantID), Resource: token.Resource, ExpiresAt: pgTime(token.ExpiresAt),
 		}); err != nil {
 			return fmt.Errorf("create mcp oauth token: %w", err)
 		}
-	}
-	if err := queries.DeleteExpiredMCPOAuthGrantRows(ctx, sqlc.DeleteExpiredMCPOAuthGrantRowsParams{GrantID: uuid(grantID), Cutoff: pgTime(now.Add(-24 * time.Hour))}); err != nil {
-		return fmt.Errorf("delete expired mcp oauth rows: %w", err)
 	}
 	return nil
 }

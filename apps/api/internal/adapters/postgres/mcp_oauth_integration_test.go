@@ -52,14 +52,14 @@ func (c *oauthClock) Advance(d time.Duration) {
 }
 
 type oauthHarness struct {
-	t        *testing.T
-	pool     sqlcPool
-	server   *httptest.Server
-	clock    *oauthClock
-	tenantA  utilities.ID
-	tenantB  utilities.ID
-	logs     *bytes.Buffer
-	resource string
+	t                *testing.T
+	pool             sqlcPool
+	server           *httptest.Server
+	clock            *oauthClock
+	oauth            mcpauth.Service
+	tenantA, tenantB utilities.ID
+	logs             *bytes.Buffer
+	resource         string
 	// documents answers client_id metadata document fetches; no test uses the network.
 	documents oauthDocuments
 }
@@ -130,7 +130,7 @@ func newOAuthHarness(t *testing.T) *oauthHarness {
 	server.Config.Handler = httpapi.NewRouter(options)
 	server.Start()
 	t.Cleanup(server.Close)
-	return &oauthHarness{t: t, pool: pool, server: server, clock: clock, tenantA: tenantA, tenantB: tenantB, logs: logs, resource: issuer + "/mcp", documents: documents}
+	return &oauthHarness{t: t, pool: pool, oauth: oauth, server: server, clock: clock, tenantA: tenantA, tenantB: tenantB, logs: logs, resource: issuer + "/mcp", documents: documents}
 }
 
 func (h *oauthHarness) do(method, path string, headers map[string]string, body string) (*http.Response, string) {

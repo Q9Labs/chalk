@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/q9labs/chalk/apps/api/internal/authentication"
@@ -58,9 +57,6 @@ func (s Service) RegisterClient(ctx context.Context, name string, redirectURIs [
 		return Client{}, oauthError(500, "server_error", "could not register client")
 	}
 	client := Client{ID: id, ClientID: publicID, Name: name, RedirectURIs: slices.Clone(redirectURIs)}
-	if err := s.repository.PruneStale(ctx, s.config.Now().Add(-24*time.Hour)); err != nil {
-		slog.ErrorContext(ctx, "MCP OAuth stale registration cleanup failed", "event", "mcp.oauth.prune_failed", "error", err)
-	}
 	if err := s.repository.CreateClient(ctx, client); err != nil {
 		slog.ErrorContext(ctx, "MCP OAuth client registration failed", "event", "mcp.oauth.register_failed", "error", err)
 		return Client{}, oauthError(500, "server_error", "could not register client")
@@ -136,7 +132,7 @@ func (s Service) Authorize(ctx context.Context, params AuthorizeParams) (string,
 		CodeChallenge: params.CodeChallenge, Scope: NormalizeScope(params.Scope), Resource: s.config.Resource(),
 		ExpiresAt: s.config.Now().Add(s.config.RequestTTL),
 	}
-	if err := s.repository.CreateAuthorizationRequest(ctx, handleHash, client, request); err != nil {
+	if err := s.storeRequest(ctx, handleHash, client, request); err != nil {
 		slog.ErrorContext(ctx, "MCP OAuth authorization request failed", "event", "mcp.oauth.authorize_failed", "error", err)
 		return fail("server_error", "temporary failure")
 	}
