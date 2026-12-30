@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 6.6.10
 
+- A call whose Sync connection goes silent replaces it after 10 to 15 seconds instead of 60. The microphone and camera stay on when sound and picture never stopped (#2279).
+- Somebody listening from a hidden tab hears a microphone that opens in the meantime (#2124).
+- Muting asks the server for the media list once, not 24 times (#2252).
+- Creating an Episode takes an optional `country`, so a Tenant's server can start a class on the nearest media region (#2095).
 - `presenting.setView(documentId, { x, y })` tells everyone which part of a zoomed file the presenter looks at, and a Document's `view` carries it. A Sync that does not send views yet leaves `view` out, and `setView` then answers `unavailable`.
 - A Tenant has `recording_chat`, `shown` or `hidden`, which says whether class videos show chat messages. It starts as `shown`, and `updateTenant` changes it for recordings that finish afterwards.
 - A chat message, reaction or raised hand is no longer refused when Sync restarts at that very moment. One sent in the first quarter of a second after the socket is lost waits until the call is back instead of failing with `connection.invalid_state`, and a message or reaction whose answer the closing socket cut off is sent again under the same ID instead of failing with `chat.payload_invalid`.

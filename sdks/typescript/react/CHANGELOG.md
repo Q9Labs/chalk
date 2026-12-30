@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 6.6.10
 
+- In a call's last five minutes the header shows the time left, with a button that adds time for someone who can (#2178).
+- When the board, a shared file or the drawing layer cannot load, the call stays up and a notice offers to refresh the page (#2198, #2211).
+- The board is no longer downloaded again after every stroke (#2255).
+- On a phone, tapping "Turn sound on" no longer opens the Pin sheet of the tile underneath (#2189).
 - On a zoomed file, students follow where the presenter scrolls. A student who scrolls stays where they are until they press "Back to" the presenter, as when they turn a page. The next page of a zoomed file starts from its top for everyone.
 
 ## 6.6.9

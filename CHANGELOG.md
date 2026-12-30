@@ -1,5 +1,29 @@
 # Changelog
 
+## 6.6.10
+
+This patch release brings calls back sooner after a connection goes silent or a media connection closes, and lets students follow where the presenter scrolls.
+
+### Connection
+
+- A call whose Sync connection goes silent replaces it after 10 to 15 seconds instead of 60. The microphone and camera stay on when sound and picture never stopped (#2279).
+- When the browser closes the media connection by itself, as Chromium does when a computer sleeps, the call reconnects at once. Before, it stayed "live" without sound and picture until the person rejoined (#2194).
+- A replaced media connection no longer holds up the new one, which could leave a person without sound and picture for up to 36 seconds (#2183).
+- A message, reaction or raised hand sent at the moment Sync restarts waits for the call instead of failing (#2262).
+- Somebody listening from a hidden tab hears a microphone that opens in the meantime (#2124).
+
+### Presenting and board
+
+- On a zoomed file, students follow where the presenter scrolls (#2276).
+- When the board, a shared file or the drawing layer cannot load, the call stays up and offers to refresh the page (#2198, #2211).
+- The board is no longer downloaded again after every stroke (#2255).
+
+### Call
+
+- In a call's last five minutes the header shows the time left, with a button that adds time for someone who can (#2178).
+- On Android 14 and newer, a screen share is always the entire screen (#2192).
+- The phone follows at once when somebody leaves, or turns a microphone or camera on or off (#2187).
+
 ## 6.6.9
 
 This patch release lets a device whose clock is wrong draw, present and join, and keeps calls steady while a shared screen sits still.
