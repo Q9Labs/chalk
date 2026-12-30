@@ -402,34 +402,6 @@ type PoolHealth struct {
 	UpdatedAt     time.Time
 }
 
-// HeldCaptureSlot is a Capture job leased by a worker, which therefore holds
-// one slot of the Capture pool until it completes, fails or its lease is recovered.
-type HeldCaptureSlot struct {
-	JobID          utilities.ID
-	TenantID       utilities.ID
-	RecordingID    utilities.ID
-	EpisodeID      utilities.ID
-	ClaimedAt      time.Time
-	LeaseExpiresAt time.Time
-}
-
-// CaptureCapacity is every Capture slot open for claims: the recorder pool's and those beside the Chalk SFU nodes.
-// ObservedAt is nil when nothing has reported.
-type CaptureCapacity struct {
-	SlotsTotal int
-	ObservedAt *time.Time
-}
-
-// CapturePool is a Tenant's view of the shared Capture pool. Slots held for
-// other Tenants are counted only, so no identifier crosses a Tenant boundary.
-type CapturePool struct {
-	SlotsTotal         int
-	SlotsUsed          int
-	ObservedAt         *time.Time
-	Held               []HeldCaptureSlot
-	HeldByOtherTenants int
-}
-
 type Repository interface {
 	Reserve(ctx context.Context, input ReservationInput, captureJobID utilities.ID) (Reservation, error)
 	GetReservation(ctx context.Context, tenantID, reservationID utilities.ID) (Reservation, error)
