@@ -65,7 +65,7 @@ function keptChunks(probabilities: Float32Array, threshold: number): Uint8Array 
 /** Where a moment of the microphone's sound lies in the packed batch, the way back from SpeechBatch.sourceSeconds. */
 function packedSeconds(sourceSeconds: number, spans: Span[]): number {
   const ticks = sourceSeconds * 48_000;
-  const span = spans.findLast((candidate) => candidate.sourceStart <= ticks) ?? spans[0]!;
+  const span = spans.filter((candidate) => candidate.sourceStart <= ticks).at(-1) ?? spans[0]!;
   return (span.packedStart + Math.min(Math.max(ticks, span.sourceStart), span.sourceEnd - 1) - span.sourceStart) / 48_000;
 }
 
