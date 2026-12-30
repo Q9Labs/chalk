@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "node ../../scripts/fs.mjs rm dist && tsc -p tsconfig.json --noEmit && esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/index.js --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "build": "node ../../scripts/fs.mjs rm dist && tsc -p tsconfig.json --noEmit && esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/index.js --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && node -e \"fs.copyFileSync('src/silero-vad.bin', 'dist/silero-vad.bin')\"",
     "check-types": "tsc-rs -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "node ../../scripts/test/run.mjs vitest run"
@@ -13,7 +13,8 @@
   "dependencies": {
     "@aws-sdk/client-ssm": "3.1085.0",
     "@chalk/transcript-language": "workspace:*",
-    "@wasm-audio-decoders/flac": "0.2.11"
+    "@wasm-audio-decoders/flac": "0.2.11",
+    "opus-decoder": "0.7.12"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

@@ -108,6 +108,8 @@ export interface DispatcherDependencies {
   control: ControlApi;
   transcriber: TranscriptionProvider;
   fetch: typeof fetch;
+  /** Measures a finished batch for the log; its outcome never touches the job (see speech-shadow.ts). */
+  measureSpeech?: (audio: Uint8Array, maxSeconds: number, result: ProviderResult) => Promise<Record<string, string | number>>;
   logger?: DispatcherLogger;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;

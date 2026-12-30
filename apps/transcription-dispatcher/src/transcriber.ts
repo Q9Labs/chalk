@@ -73,6 +73,7 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
     await dependencies.control.complete({ ...completionInput(assignment, stored, transcription.result), context: journey });
     logger.info("dispatcher_completed", { provider: transcription.result.provider, attempts: transcription.providerAttempts });
     for (const report of unconverted) await relayEvent(dependencies.control, logger, assignment.jobId, "provider_script_unconverted", { ...report }, journey);
+    if (audio.contentType === "audio/ogg") await logSpeech(assignment.jobId, audio.bytes, transcription.result, context, dependencies, logger);
     return "completed";
   } catch (error) {
     if (isLateCompletion(error)) {
@@ -81,6 +82,16 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
     }
     await reportAssignmentFailure(error, assignment, journey, dependencies.control, logger);
     return "failed";
+  }
+}
+
+// After the customer's words are stored, so neither its time nor its failure can cost a transcript.
+export async function logSpeech(jobId: string, audio: Uint8Array, result: ProviderResult, context: DispatcherContext, { measureSpeech, config }: DispatcherDependencies, logger: DispatcherLogger): Promise<void> {
+  if (measureSpeech === undefined || context.getRemainingTimeInMillis() < config.timeoutReserveMs) return;
+  try {
+    logger.info("speech_shadow", { job_id: jobId, ...(await measureSpeech(audio, config.provider.maxAudioSeconds, result)) });
+  } catch (error) {
+    logger.warn("speech_shadow_failed", { job_id: jobId, reason: failureReason(error) });
   }
 }
 

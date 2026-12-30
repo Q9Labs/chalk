@@ -7,18 +7,30 @@ const MAX_SPANS = 4_096;
 const MAX_BATCH_SECONDS = 60;
 const SPAN_TAG = "CHALK_SOURCE_SPANS=";
 
-interface Span {
+export interface Span {
   sourceStart: number;
   sourceEnd: number;
   packedStart: number;
 }
 
+/** A packed batch taken apart: its Opus packets and which part of the microphone's sound each stretch holds. */
+export interface OggSpeech {
+  audioPackets: Uint8Array[];
+  preSkipTicks: number;
+  playableTicks: number;
+  spans: Span[];
+}
+
+export function readOggSpeech(audio: Uint8Array, maxSeconds: number): OggSpeech {
+  const { audioPackets, preSkipTicks, finalGranuleTicks, comments } = parseOggOpus(audio);
+  const playableTicks = finalGranuleTicks - preSkipTicks;
+  if (playableTicks < 1 || playableTicks > Math.min(maxSeconds, MAX_BATCH_SECONDS) * RATE) throw providerSchemaError("Ogg source exceeded duration bounds", "audio", "bounded <=60s 48 kHz mono Ogg Opus", undefined);
+  return { audioPackets, preSkipTicks, playableTicks, spans: sourceSpans(comments, playableTicks) };
+}
+
 /** Direct Ogg input is already a speech batch. Validate its container and reuse its bytes unchanged. */
 export function prepareOggSpeechAudio(audio: Uint8Array, maxSeconds: number): { batches: SpeechBatch[]; durationMs: number } {
-  const parsed = parseOggOpus(audio);
-  const playableTicks = parsed.finalGranuleTicks - parsed.preSkipTicks;
-  if (playableTicks < 1 || playableTicks > Math.min(maxSeconds, MAX_BATCH_SECONDS) * RATE) throw providerSchemaError("Ogg source exceeded duration bounds", "audio", "bounded <=60s 48 kHz mono Ogg Opus", undefined);
-  const spans = sourceSpans(parsed.comments, playableTicks);
+  const { playableTicks, spans } = readOggSpeech(audio, maxSeconds);
   const durationSeconds = playableTicks / RATE;
   return {
     durationMs: Math.round(durationSeconds * 1_000),
