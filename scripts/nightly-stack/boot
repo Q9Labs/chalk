@@ -78,6 +78,10 @@ if $web_https; then
   front_tls="tls internal"
   front_curl=(--insecure)
 fi
+# Linux hands out ports 32768-60999 to outgoing connections, so an image pull below can hold the SFU's media port when it starts.
+if [ "$(uname -s)" = Linux ]; then
+  sudo -n sysctl -qw "net.ipv4.ip_local_reserved_ports=$port_sfu_media" || echo "could not reserve port $port_sfu_media" >&2
+fi
 # The proof harness serves its pages here; the API must allow the origin.
 proof_origin=http://127.0.0.1:4310
 storage_secret=$(openssl rand -hex 16)
