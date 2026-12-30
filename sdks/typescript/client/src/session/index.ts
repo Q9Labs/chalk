@@ -77,11 +77,12 @@ export function sessionBaggage(): string | undefined {
 }
 
 const CLIENT_BUILD_VALUE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
-let build: readonly (readonly [string, string])[] = [];
-let buildBaggage = "";
+let build: readonly (readonly [string, string])[] = [["sdk_version", CHALK_SDK_VERSION]];
+let buildBaggage = `,sdk_version=${CHALK_SDK_VERSION}`;
 
 /**
- * A native host names its app once at startup, because a native User-Agent is bare CFNetwork or okhttp. The app and
+ * Every client names its SDK version, so a customer's site that still runs an old one can be told from a new one.
+ * A native host also names its app once at startup, because a native User-Agent is bare CFNetwork or okhttp. The app and
  * versions then ride every API request's baggage under their registry field names, and the native client adds them to its
  * Sync entry query; Sync's hello baggage stays the session alone. A value outside a bundle ID or version alphabet is left out.
  */
@@ -95,7 +96,7 @@ export function setClientBuild(app: { readonly hostAppId?: string; readonly appV
   buildBaggage = build.map(([key, value]) => `,${key}=${value}`).join("");
 }
 
-/** The host app and versions set by `setClientBuild`, as registry field names and values; empty until a native host sets them. */
+/** The SDK version, and the host app and version once `setClientBuild` set them, as registry field names and values. */
 export function clientBuild(): readonly (readonly [string, string])[] {
   return build;
 }
