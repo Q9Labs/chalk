@@ -3,6 +3,7 @@ import { loadReleaseConfig, required, secretParameterNames } from "./config.js";
 import { RecorderControlApiClient } from "./control-api.js";
 import { createLambdaHandler } from "./dispatcher.js";
 import { loadDispatcherSecrets, type DispatcherSecrets, type SsmParameterClient } from "./secrets.js";
+import { measureSpeech } from "./speech-shadow.js";
 import { createWorkloadSigner } from "./workload-auth.js";
 import type { DispatcherEvent } from "./types.js";
 
@@ -19,6 +20,7 @@ export function buildHandler(env: NodeJS.ProcessEnv = process.env, secrets?: Dis
     control,
     transcriber: new MaiTranscribeProvider({ fetch: fetchImpl, token: config.openRouterToken, policy: config.provider }),
     fetch: fetchImpl,
+    measureSpeech,
     logger: {
       info: (event, fields) => console.info(event, fields ?? {}),
       warn: (event, fields) => console.warn(event, fields ?? {}),

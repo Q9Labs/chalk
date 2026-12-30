@@ -12,6 +12,8 @@
 *.wav binary
 *.flac binary
 *.ivf binary
+*.ogg binary
+*.bin binary
 *.gz binary
 *.jar binary
 *.ttf binary

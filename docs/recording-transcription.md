@@ -194,6 +194,14 @@ timestamps back through the span tag. Cost follows the speech submitted, not
 the Episode duration or the untrimmed tracks. The transcript document records
 the sum of OpenRouter's `usage.cost` in USD.
 
+A loudness level can't tell talking from a fan or a street, so noise is
+submitted and paid for too. To see what sending only talking would save, the
+dispatcher runs Silero VAD over each Ogg batch after its transcript is stored
+and logs `speech_shadow`: the time submitted, the time a person is talking at
+three thresholds, and how many of MAI's words fall outside it and when. The log
+holds no words, nothing submitted changes, and a failed measurement only logs
+`speech_shadow_failed`.
+
 ## Boot check
 
 `scripts/recorder/boot-check.py` is the release pipeline's isolated cold-boot
