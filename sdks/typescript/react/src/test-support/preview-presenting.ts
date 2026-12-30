@@ -5,6 +5,7 @@ export function createPreviewPresenting(): SpaceClient["presenting"] {
     present: async () => ({ kind: "unavailable", documentId: "" }),
     setPage: async () => ({ kind: "unavailable" }),
     setZoom: async () => ({ kind: "unavailable" }),
+    setView: async () => ({ kind: "unavailable" }),
     stop: async () => ({ kind: "unavailable" }),
     manifest: async () => {
       throw new TypeError("preview presenting is unavailable");

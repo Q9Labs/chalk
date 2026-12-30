@@ -107,3 +107,16 @@ it.each([
   const { operation_id } = outbound.at(-1) as { operation_id: string };
   expect(Number.parseInt(operation_id.replaceAll("-", "").slice(0, 12), 16)).toBe(serverAt + 60_000);
 });
+
+it("sends where the presenter looks only to a Sync that sends views itself", async () => {
+  const { replica, outbound } = liveReplica();
+  replica.receive({ type: "presenting_state", state, server_at_ms: Date.now() });
+  const sent = outbound.length;
+  await expect(replica.setView(documentId, { x: 0, y: 30_000 })).resolves.toEqual({ kind: "unavailable" });
+  expect(outbound).toHaveLength(sent);
+
+  const documents = state.documents.map((document) => ({ ...document, view: null }));
+  replica.receive({ type: "presenting_changed", state: { ...state, documents }, server_at_ms: Date.now() });
+  void replica.setView(documentId, { x: 0, y: 30_000 });
+  expect(outbound.at(-1)).toMatchObject({ command: { kind: "set_state", document_id: documentId, view: { x: 0, y: 30_000 } } });
+});

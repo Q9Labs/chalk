@@ -111,7 +111,9 @@ defmodule ChalkSync.Presenting.Repository do
             position,
             document.page,
             document.zoom,
-            document.started_at_ms
+            document.started_at_ms,
+            document.view && document.view["x"],
+            document.view && document.view["y"]
           ],
         log: nil
       )
@@ -163,6 +165,7 @@ defmodule ChalkSync.Presenting.Repository do
           presenter_generation: actor.generation,
           page: 1,
           zoom: 100,
+          view: nil,
           started_at_ms: System.system_time(:millisecond)
         }
 
@@ -183,9 +186,7 @@ defmodule ChalkSync.Presenting.Repository do
         document = Enum.at(state.documents, index)
 
         if document.presenter_id == actor.id and document.presenter_generation == actor.generation do
-          page = Map.get(command, "page", document.page)
-          zoom = Map.get(command, "zoom", document.zoom)
-          {:ok, List.replace_at(state.documents, index, %{document | page: page, zoom: zoom})}
+          {:ok, List.replace_at(state.documents, index, set_state(document, command))}
         else
           {:error, "forbidden"}
         end
@@ -207,6 +208,23 @@ defmodule ChalkSync.Presenting.Repository do
           {:error, "forbidden"}
         end
     end
+  end
+
+  defp set_state(document, command) do
+    page = Map.get(command, "page", document.page)
+    zoom = Map.get(command, "zoom", document.zoom)
+
+    view =
+      cond do
+        # A whole page has no part to look at.
+        zoom == 100 -> nil
+        view = command["view"] -> view
+        # The next page starts from its top, in the same column.
+        page != document.page -> document.view && %{document.view | "y" => 0}
+        true -> document.view
+      end
+
+    %{document | page: page, zoom: zoom, view: view}
   end
 
   defp actor(connection, identity) do
@@ -241,13 +259,14 @@ defmodule ChalkSync.Presenting.Repository do
     end
   end
 
-  defp document([document_id, presenter_id, presenter_generation, page, zoom, started_at_ms]) do
+  defp document([document_id, presenter_id, generation, page, zoom, started_at_ms, x, y]) do
     %{
       document_id: UUID.load!(document_id),
       presenter_id: UUID.load!(presenter_id),
-      presenter_generation: presenter_generation,
+      presenter_generation: generation,
       page: page,
       zoom: zoom,
+      view: x && %{"x" => x, "y" => y},
       started_at_ms: started_at_ms
     }
   end

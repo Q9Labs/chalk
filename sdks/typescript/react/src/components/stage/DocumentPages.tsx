@@ -22,8 +22,7 @@ export function DocumentPageArea({
   mine,
   presenterName,
   room,
-  viewKey,
-  onPan,
+  scrollRef,
   onClose,
   onChooseAnother,
   inkRef,
@@ -37,10 +36,8 @@ export function DocumentPageArea({
   readonly presenterName: string;
   /** Keep the page clear of the floating chrome: the top inset in px, and whether a row of tools or the page pill sits below. */
   readonly room: { readonly top: number; readonly below: boolean };
-  /** A new key starts the zoomed page from its top again. */
-  readonly viewKey?: number;
-  /** The person moved a zoomed page. The page never scrolls itself (a new key starts at the top), so every scroll is theirs. */
-  readonly onPan?: () => void;
+  /** Receive the box that scrolls a zoomed page. */
+  readonly scrollRef?: (element: HTMLElement | null) => void;
   readonly onClose: () => void;
   readonly onChooseAnother?: () => void;
   /** Receive the box over the page image, for drawing. */
@@ -77,7 +74,7 @@ export function DocumentPageArea({
           {content}
         </div>
       ) : (
-        <div key={viewKey} className="chalk-file-sheet absolute inset-0 overflow-auto" data-below={room.below || undefined} style={top} data-part="document-zoomed" onScroll={onPan}>
+        <div ref={scrollRef} className="chalk-file-sheet absolute inset-0 overflow-auto" data-below={room.below || undefined} style={top} data-part="document-zoomed">
           {content}
         </div>
       )}

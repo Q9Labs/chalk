@@ -67,6 +67,37 @@ defmodule ChalkSync.Presenting.RepositoryTest do
     assert updated.zoom == 150
   end
 
+  test "everyone gets the part of a zoomed page the presenter looks at", ctx do
+    document = attachment(ctx)
+    assert {:ok, _} = Repository.command(ctx.host, frame("present", document))
+
+    looks_at = fn change ->
+      set = command(Map.merge(%{"kind" => "set_state", "document_id" => document}, change))
+      assert {:ok, {:presenting, ^set}} = ProtocolV1.decode(JSON.encode!(set))
+      assert {:ok, _} = Repository.command(ctx.host, set)
+      assert {:ok, %{documents: [shown]}} = Repository.read(ctx.participant)
+      shown.view
+    end
+
+    view = %{"x" => 20_000, "y" => 65_535}
+    # A whole page has no part to look at.
+    assert looks_at.(%{"view" => view}) == nil
+    assert looks_at.(%{"zoom" => 175}) == nil
+    assert looks_at.(%{"view" => view}) == view
+    assert looks_at.(%{"zoom" => 200}) == view
+    assert looks_at.(%{"page" => 2}) == %{"x" => 20_000, "y" => 0}
+    assert looks_at.(%{"zoom" => 100}) == nil
+
+    outside =
+      command(%{
+        "kind" => "set_state",
+        "document_id" => document,
+        "view" => %{"x" => 0, "y" => 65_536}
+      })
+
+    assert {:error, :invalid_presenting_frame} = ProtocolV1.decode(JSON.encode!(outside))
+  end
+
   test "only the presenter drives state, while stopScreenOthers can stop the document", ctx do
     document = attachment(ctx)
 

@@ -5,7 +5,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import ports from "../scripts/dev/ports.json";
-import { PDF_BYTES, blankPdf, dropOnStage, join, joinTwo } from "./presenting-call";
+import { PDF_BYTES, blankPdf, dropOnStage, join, joinTwo, numberedPdf } from "./presenting-call";
 import { webMediaFixture } from "../scripts/web-proof/media.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -169,6 +169,58 @@ test("Replace file retires the old file, and a second presenter's file gives the
     await nora.getByRole("button", { name: "File options", exact: true }).click();
     await nora.getByRole("menuitem", { name: "Remove from board" }).click();
     for (const page of [nora, malik]) await expect.poll(() => page.locator('[data-stage-item^="document:"]').count(), { timeout: 15_000 }).toBe(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+/** The page point in the middle of what this person sees, as a share of the page's height. */
+const middleOfView = (page: Page) =>
+  page.locator('[data-part="document-zoomed"]').evaluate((view) => {
+    const sheet = view.firstElementChild!.getBoundingClientRect();
+    const { top, height } = view.getBoundingClientRect();
+    return (top + height / 2 - sheet.top) / sheet.height;
+  });
+
+test("a student follows where the presenter scrolls a zoomed file until they scroll themselves", async () => {
+  const browser = await chromium.launch();
+  // Two screens of another shape: the same part of the page is a different scroll position on each.
+  const contexts = await Promise.all([browser.newContext({ viewport: { width: 1440, height: 900 } }), browser.newContext({ viewport: { width: 1180, height: 820 } })]);
+  for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
+  try {
+    const [nora, malik] = await joinTwo(contexts);
+    await dropOnStage(nora, "two-pages.pdf", numberedPdf(2));
+    for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 60_000 });
+    const views = [nora, malik].map((page) => page.locator('[data-part="document-zoomed"]'));
+    const back = malik.getByRole("button", { name: /^Back to/ });
+    const together = async () => expect.poll(async () => Math.abs((await middleOfView(nora)) - (await middleOfView(malik))), { timeout: 10_000 }).toBeLessThan(0.02);
+
+    await nora.getByRole("button", { name: "File options", exact: true }).click();
+    await nora.getByRole("menuitem", { name: "Zoom in", exact: true }).click();
+    for (const view of views) await view.waitFor();
+    await views[0]!.hover();
+    await nora.mouse.wheel(0, 500);
+    await expect.poll(() => views[1]!.evaluate((view) => view.scrollTop), { timeout: 10_000 }).toBeGreaterThan(100);
+    await together();
+    await expect.poll(() => back.count()).toBe(0);
+    await nora.screenshot({ path: new URL("scroll-presenter.png", shots).pathname });
+    await malik.screenshot({ path: new URL("scroll-student-follows.png", shots).pathname });
+
+    // The student looks elsewhere, and the presenter scrolling on does not pull them along.
+    await views[1]!.hover();
+    await malik.mouse.wheel(0, -300);
+    await back.waitFor();
+    const own = await middleOfView(malik);
+    await nora.mouse.wheel(0, 200);
+    await nora.waitForTimeout(1_500);
+    expect(Math.abs((await middleOfView(malik)) - own)).toBeLessThan(0.005);
+    await back.click();
+    await together();
+
+    // The next page starts from its top for both.
+    await nora.getByRole("button", { name: "Next page", exact: true }).click();
+    for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 2" }).waitFor();
+    for (const view of views) await expect.poll(() => view.evaluate((element) => element.scrollTop), { timeout: 10_000 }).toBe(0);
   } finally {
     await browser.close();
   }

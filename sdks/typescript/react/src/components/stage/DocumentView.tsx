@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useState } from "react";
 import { documentAnnotationFor, type ChatAttachment, type PresentingDocumentManifest, type SpaceClient } from "@q9labsai/chalk-client";
 import { storedSurfaceColors } from "@q9labsai/chalk-whiteboard/surface";
 import { usePresenting, useSelf, useSpaceClient } from "../../bindings/hooks";
@@ -10,8 +10,9 @@ import { DocumentDrawing } from "./lazy-document-drawing";
 import { DocumentPageArea, DocumentThumbnail } from "./DocumentPages";
 import { DocumentToolbar } from "./DocumentToolbar";
 import { useDocumentActions } from "./document-actions";
-import { leave, shownView, type AwayView } from "./document-follow";
 import type { StageDocument } from "./stage-items";
+import { useArrowKeyTurns } from "./use-arrow-key-turns";
+import { useDocumentPlace } from "./use-document-place";
 
 export interface DocumentViewProps {
   readonly document: StageDocument;
@@ -47,12 +48,6 @@ export async function downloadDocumentSource(client: SpaceClient, manifest: Pres
   }
 }
 
-export function documentKeyTurnEvent(event: Pick<KeyboardEvent, "key" | "target" | "defaultPrevented">): boolean {
-  if (event.defaultPrevented || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return false;
-  const target = event.target;
-  return !(target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]'));
-}
-
 /** The lazy Document renderer. Sync owns the presenter's page; browsing away is local viewer state. */
 export function DocumentView({ document, people, primary, interactive, annotation, colorScheme = "dark", floatClearance = 0 }: DocumentViewProps): React.JSX.Element {
   const client = useSpaceClient();
@@ -62,16 +57,11 @@ export function DocumentView({ document, people, primary, interactive, annotatio
   const manifest = presenting.manifests[document.documentId] as PresentingDocumentManifest | undefined;
   const presenter = people.find((person) => person.id === document.presenterId);
   const mine = self.participantId === document.presenterId;
-  // A student follows the presenter's page and zoom until they turn, zoom or pan away; the presenter is always where they are.
-  const [away, setAway] = useState<AwayView>(null);
-  const [returns, setReturns] = useState(0);
-  const presenterView = { page: document.page, zoom: document.zoom };
-  const shown = shownView(presenterView, mine ? null : away);
   const pageCount = manifest?.pageCount ?? document.pageCount ?? Math.max(1, document.page);
-  const page = shown.page;
+  const place = useDocumentPlace(document, mine, pageCount);
+  const { page, turn } = place;
   const ready = manifest?.status === "ready";
   const pageInfo = manifest?.pages.find((candidate) => candidate.page === page);
-  const zoom = shown.zoom;
   const fileName = manifest?.fileName ?? document.fileName ?? "Document";
   const presenterName = presenter?.displayName ?? "Presenter";
 
@@ -79,46 +69,6 @@ export function DocumentView({ document, people, primary, interactive, annotatio
     if (!manifest) throw new Error("The document is not ready.");
     await downloadDocumentSource(client, manifest, fileName);
   }, [client, fileName, manifest]);
-
-  const turn = useCallback(
-    (next: number) => {
-      const bounded = Math.max(1, Math.min(pageCount, next));
-      if (mine) void client.presenting.setPage(document.documentId, bounded);
-      else setAway((current) => leave({ page: document.page, zoom: document.zoom }, current, { page: bounded }));
-    },
-    [client, document.documentId, document.page, document.zoom, mine, pageCount],
-  );
-
-  const zoomTo = useCallback(
-    (next: number) => {
-      if (mine) void client.presenting.setZoom(document.documentId, next);
-      else setAway((current) => leave({ page: document.page, zoom: document.zoom }, current, { zoom: next }));
-    },
-    [client, document.documentId, document.page, document.zoom, mine],
-  );
-
-  const pan = useCallback(() => {
-    if (!mine) setAway((current) => (current?.panned ? current : leave({ page: document.page, zoom: document.zoom }, current, { panned: true })));
-  }, [document.page, document.zoom, mine]);
-
-  const backToPresenter = useCallback(() => {
-    setAway(null);
-    setReturns((count) => count + 1);
-  }, []);
-
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Arrow keys are the presenter-only page-turn shortcut while the Document is primary; removed with the tile.
-  useEffect(() => {
-    if (!mine || !primary || !interactive) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      event.preventDefault();
-      turn(document.page + (event.key === "ArrowRight" ? 1 : -1));
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [document.page, interactive, mine, primary, turn]);
 
   if (!primary) {
     return <DocumentThumbnail documentId={document.documentId} fileName={fileName} page={page} ready={ready} imageUrl={pageInfo?.imageUrl} />;
@@ -135,19 +85,18 @@ export function DocumentView({ document, people, primary, interactive, annotatio
       page={page}
       pageCount={pageCount}
       pageImageUrl={pageInfo?.imageUrl}
-      zoom={zoom}
+      zoom={place.zoom}
       mine={mine}
       ready={ready}
       interactive={interactive}
-      following={shown.following}
+      following={place.following}
       presenterName={presenterName}
-      viewKey={returns}
-      onPan={mine ? undefined : pan}
-      onReturn={backToPresenter}
+      scrollRef={place.scrollRef}
+      onReturn={place.backToPresenter}
       onPresentAnother={onPresentAnother}
       onClose={() => void client.presenting.stop(document.documentId)}
       onTurn={turn}
-      onZoom={zoomTo}
+      onZoom={place.zoomTo}
       onDownload={download}
     />
   );
@@ -184,9 +133,7 @@ interface PrimaryDocumentProps {
   readonly onPresentAnother?: () => void;
   readonly onClose: () => void;
   readonly onDownload: () => Promise<void>;
-  /** Changes when a student goes back to the presenter, so a panned page returns to its start. */
-  readonly viewKey: number;
-  readonly onPan?: () => void;
+  readonly scrollRef: (element: HTMLElement | null) => void;
   readonly onReturn: () => void;
   readonly onTurn: (page: number) => void;
   readonly onZoom: (zoom: number) => void;
@@ -210,10 +157,11 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
   const draw = props.draw;
   const pill = props.interactive && props.ready && props.pageCount > 1;
   const surface = storedSurfaceColors(props.colorScheme);
+  const keysRef = useArrowKeyTurns(props.mine && props.interactive, props.page, props.onTurn);
   // On a phone the floating faces sit over the Board's top-right corner, so the page starts below them as well as below the chrome.
   const room = { top: Math.max(phone ? PHONE_CHROME_BOTTOM : CHROME_BOTTOM, props.floatClearance) + AIR, below: Boolean(draw) || (pill && !phone) };
   return (
-    <div className="relative h-full w-full overflow-hidden" style={{ backgroundColor: surface.fill, color: surface.ink }} data-document-viewer data-document-id={props.documentId} data-part="board-file">
+    <div ref={keysRef} className="relative h-full w-full overflow-hidden" style={{ backgroundColor: surface.fill, color: surface.ink }} data-document-viewer data-document-id={props.documentId} data-part="board-file">
       <DocumentPageArea
         manifest={props.manifest}
         fileName={props.fileName}
@@ -223,8 +171,7 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
         mine={props.mine}
         presenterName={props.presenterName}
         room={room}
-        viewKey={props.viewKey}
-        onPan={props.onPan}
+        scrollRef={props.scrollRef}
         onClose={props.onClose}
         onChooseAnother={props.mine ? props.onPresentAnother : undefined}
         inkRef={draw ? setInkHost : undefined}

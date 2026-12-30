@@ -137,9 +137,11 @@ function documentAnnotations(): DocumentAnnotationClient {
 
 const prepare = (client: CallStateClient) => registerAnnotationSession(client, documentAnnotations() as never, documentAnnotations());
 
-/** The presenter zooms after the student joined: the student's Board follows. */
-const presenterZooms = (zoom: number) => (client: CallStateClient) => client.updateSnapshot((current) => ({ ...current, presenting: { ...current.presenting, documents: current.presenting.documents.map((document) => ({ ...document, zoom })) } }));
+type PresenterMove = { readonly zoom?: number; readonly view?: { readonly x: number; readonly y: number } };
 
-export function BoardFileState({ page = 3, presenter = "self", zoom, zoomTo }: { readonly page?: number; readonly presenter?: "self" | "nora"; readonly zoom?: number; readonly zoomTo?: number }) {
-  return <Live snapshot={presentingSnapshot({ presenter, page, zoom })} prepare={prepare} annotation={webAnnotation} step={zoomTo ? presenterZooms(zoomTo) : undefined} />;
+/** The presenter zooms or scrolls after the student joined: the student's Board follows. */
+const presenterMoves = (move: PresenterMove) => (client: CallStateClient) => client.updateSnapshot((current) => ({ ...current, presenting: { ...current.presenting, documents: current.presenting.documents.map((document) => ({ ...document, ...move })) } }));
+
+export function BoardFileState({ page = 3, presenter = "self", zoom, moveTo }: { readonly page?: number; readonly presenter?: "self" | "nora"; readonly zoom?: number; readonly moveTo?: PresenterMove }) {
+  return <Live snapshot={presentingSnapshot({ presenter, page, zoom })} prepare={prepare} annotation={webAnnotation} step={moveTo ? presenterMoves(moveTo) : undefined} />;
 }

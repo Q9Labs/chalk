@@ -25,7 +25,7 @@ func newMomentCall(t *testing.T) *momentCall {
 	t.Helper()
 	call := &momentCall{presentedCall: newPresentedCall(t), started: time.Now().Add(-time.Minute), revision: 1}
 	call.document = call.file(t, []int32{1}, nil)
-	call.show(t, shownFile{call.document, 1, call.started})
+	call.show(t, shownFile{document: call.document, page: 1, started: call.started})
 	return call
 }
 

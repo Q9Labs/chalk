@@ -14,7 +14,7 @@ function fixture(t) {
 
 function mapWith(...featurePaths) {
   return {
-    features: [...featurePaths.map(([name, paths]) => ({ name, summary: `${name} summary.`, paths })), { name: "shared", summary: "Shared code.", paths: [] }],
+    features: [...featurePaths.map(([name, paths]) => ({ name, summary: `${name} summary.`, classVideo: "Not in the video.", paths })), { name: "shared", summary: "Shared code.", classVideo: "Not in the video.", paths: [] }],
   };
 }
 
@@ -99,4 +99,11 @@ test("the feature map answers for the application, SDK, package, infrastructure,
     required.filter((root) => !sourceRoots.includes(root)),
     [],
   );
+});
+
+test("every feature says what of it a class video shows", (t) => {
+  const featureMap = mapWith(["live", []]);
+  delete featureMap.features[0].classVideo;
+  const { errors } = validateFeatureMap(featureMap, { root: fixture(t), roots: [] });
+  assert.deepEqual(errors, ['Feature live needs classVideo: say what of it a class video shows or plays, or "Not in the video." and why.']);
 });

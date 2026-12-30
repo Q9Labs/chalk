@@ -1399,7 +1399,7 @@ func (q *Queries) ListRecordingPresentationWhiteboardTail(ctx context.Context, a
 }
 
 const listRecordingPresentedFiles = `-- name: ListRecordingPresentedFiles :many
-select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, page.image_key
+select moment.at_ms, moment.document_id, moment.page, moment.started_at_ms, moment.zoom, moment.view_x, moment.view_y, page.image_key
 from recording_presented_files moment
 join recordings recording on recording.id = moment.recording_id and recording.tenant_id = $1
 left join presenting_document_pages page
@@ -1419,6 +1419,9 @@ type ListRecordingPresentedFilesRow struct {
 	DocumentID  pgtype.UUID `json:"document_id"`
 	Page        pgtype.Int4 `json:"page"`
 	StartedAtMs pgtype.Int8 `json:"started_at_ms"`
+	Zoom        pgtype.Int4 `json:"zoom"`
+	ViewX       pgtype.Int4 `json:"view_x"`
+	ViewY       pgtype.Int4 `json:"view_y"`
 	ImageKey    pgtype.Text `json:"image_key"`
 }
 
@@ -1436,6 +1439,9 @@ func (q *Queries) ListRecordingPresentedFiles(ctx context.Context, arg ListRecor
 			&i.DocumentID,
 			&i.Page,
 			&i.StartedAtMs,
+			&i.Zoom,
+			&i.ViewX,
+			&i.ViewY,
 			&i.ImageKey,
 		); err != nil {
 			return nil, err

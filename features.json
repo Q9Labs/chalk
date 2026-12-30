@@ -3,6 +3,7 @@
     {
       "name": "calls",
       "summary": "Joins Participants to an Episode and manages its live lifecycle.",
+      "classVideo": "Shows who is in the class and when it is empty.",
       "paths": [
         ".github/workflows/mobile-ci.yml",
         ".github/workflows/mobile-nightly-android.yml",
@@ -109,6 +110,7 @@
     {
       "name": "media",
       "summary": "Publishes, transports, and receives real-time audio, video, and screen-share media.",
+      "classVideo": "Shows cameras and shared screens, and plays microphones and the sound of a shared tab.",
       "paths": [
         ".github/workflows/cloudflare-egress-check.yml",
         ".github/workflows/listener-audio-check.yml",
@@ -191,6 +193,7 @@
     {
       "name": "recording",
       "summary": "Captures an Episode and manages its recording artifacts, rendering, and retention.",
+      "classVideo": "Makes the class video.",
       "paths": [
         "apps/api/db/migrations/20261209130000_notify_capture_plan_source.sql",
         "apps/api/db/migrations/20261223120000_recording_nothing_to_record.sql",
@@ -315,6 +318,7 @@
     {
       "name": "transcripts",
       "summary": "Turns retained Episode audio into timestamped transcript documents.",
+      "classVideo": "Not in the video. A transcript is its own file.",
       "paths": [
         "apps/api/cmd/recording-transcription-rearm",
         "apps/api/cmd/transcript-redrive",
@@ -357,6 +361,7 @@
     {
       "name": "chat",
       "summary": "Stores the Space chat stream and its attached files, and lets a Tenant's server read an Episode's chat.",
+      "classVideo": "Shows messages for a few seconds, unless the Tenant hides them. Attached files show as their name.",
       "paths": [
         "apps/api/db/migrations/20261208100000_drop_sync_chat_messages_space_created_at_idx.sql",
         "apps/api/internal/adapters/postgres/chat_attachments.go",
@@ -397,6 +402,7 @@
     {
       "name": "screen-annotation",
       "summary": "Projects publication-bound marks onto a shared screen and reproduces committed marks in recording exports.",
+      "classVideo": "Shows marks and laser pointers on a shared screen and on the page of a presented file.",
       "paths": [
         ".github/workflows/helper-development.yml",
         ".github/workflows/helper-release.yml",
@@ -450,6 +456,7 @@
     {
       "name": "whiteboard",
       "summary": "Stores and synchronizes the Space whiteboard scene.",
+      "classVideo": "Shows the board and follows the writing. Of the cursors, it shows only those of people who run the board.",
       "paths": [
         "apps/api/internal/httpapi/whiteboard_files.go",
         "apps/api/internal/httpapi/whiteboard_files_test.go",
@@ -472,6 +479,7 @@
     {
       "name": "spaces",
       "summary": "Owns Space identity, configuration, membership, and public invite links.",
+      "classVideo": "Shows the Space's name when the video opens.",
       "paths": [
         "apps/api/internal/httpapi/memberships.go",
         "apps/api/internal/httpapi/spaces.go",
@@ -499,6 +507,7 @@
     {
       "name": "tenant-access",
       "summary": "Authenticates Dashboard Accounts and enforces Tenant access, API keys, and roles.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": [
         "apps/api/internal/adapters/cloudflare/r2",
         "apps/api/internal/apikeys",
@@ -541,6 +550,7 @@
     {
       "name": "webhooks",
       "summary": "Delivers configured event notifications to external applications.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": [
         "apps/api/internal/httpapi/webhook_endpoints.go",
         "apps/api/internal/httpapi/webhook_errors.go",
@@ -554,6 +564,7 @@
     {
       "name": "dashboard",
       "summary": "Provides Chalk’s first-party control plane for managing Spaces, Episodes, and Tenant access.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": [
         "apps/web/artifacts/dashboard-followups",
         "apps/web/functions/dashboard-api",
@@ -573,6 +584,7 @@
     {
       "name": "mcp",
       "summary": "Exposes Chalk operations to MCP clients.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": [
         ".github/workflows/mcp-production-check.yml",
         "apps/api/internal/httpapi/mcp.go",
@@ -595,6 +607,7 @@
     {
       "name": "observability",
       "summary": "Collects and alerts on service health, journeys, and telemetry.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": [
         "apps/api/internal/httpapi/telemetry_chain_test.go",
         "apps/api/internal/obs",
@@ -630,11 +643,13 @@
     {
       "name": "scorecard",
       "summary": "Measures performance budgets and release evidence.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": ["docs/performance-budget.md", "features/scorecard", "perf", "scripts/prod-proof"]
     },
     {
       "name": "release-and-deploy",
       "summary": "Builds, gates, publishes, and deploys Chalk services and packages.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": [
         ".github/action-pins.json",
         ".github/actionlint.yaml",
@@ -686,6 +701,7 @@
     {
       "name": "attendance",
       "summary": "Tracks Participant attendance and activity during an Episode.",
+      "classVideo": "Not in the video. It is a list made after the class.",
       "paths": [
         "apps/api/internal/httpapi/episode_activity.go",
         "apps/api/internal/httpapi/episode_attendance.go",
@@ -704,6 +720,7 @@
     {
       "name": "talk-time",
       "summary": "Measures who talked in an Episode from its transcripts and shows it on the past-session page.",
+      "classVideo": "Not in the video. It is worked out after the class.",
       "paths": [
         "apps/api/db/queries/episode_talk_time.sql",
         "apps/api/internal/adapters/postgres/episode_talk_time.go",
@@ -717,6 +734,7 @@
     {
       "name": "scheduled-episodes",
       "summary": "Keeps the plan for a future Episode in a Space: when it is expected and who is expected. It never starts an Episode or admits anyone.",
+      "classVideo": "Not in the video. It is a plan for a class.",
       "paths": [
         "apps/api/db/migrations/20261125120000_scheduled_episodes.sql",
         "apps/api/db/queries/scheduled_episodes.sql",
@@ -732,6 +750,7 @@
     {
       "name": "invite-codes",
       "summary": "Creates and accepts public Invite codes for joining a Space.",
+      "classVideo": "Not in the video. It happens before someone is in the class.",
       "paths": [
         "apps/api/internal/httpapi/caller_country.go",
         "apps/api/internal/httpapi/caller_country_test.go",
@@ -759,6 +778,7 @@
     {
       "name": "presenting",
       "summary": "Puts a file on the call Stage as a Document everyone can follow, with the renderer producing page images and Sync carrying presenter state.",
+      "classVideo": "Shows the page everyone saw, at the zoom and place the presenter had it.",
       "paths": [
         "apps/api/db/migrations/20261125230000_presenting.sql",
         "apps/api/db/migrations/20261125231000_presenting_publication.sql",
@@ -809,6 +829,7 @@
     {
       "name": "problem-reports",
       "summary": "Captures and routes diagnostic reports submitted by Participants.",
+      "classVideo": "Not in the video. A report is between one person and Chalk.",
       "paths": [
         "apps/api/internal/adapters/discordreports",
         "apps/api/internal/httpapi/problem_report_outcomes.go",
@@ -822,16 +843,19 @@
     {
       "name": "notifications",
       "summary": "Relays PostgreSQL notification signals to Sync subscribers for cross-node fanout.",
+      "classVideo": "Not in the video. Nobody sees it in a class.",
       "paths": ["apps/sync/lib/chalk_sync/fanout", "apps/sync/test/chalk_sync/fanout"]
     },
     {
       "name": "embedding",
       "summary": "Embeds a Space and connects host applications to the Dashboard.",
+      "classVideo": "Not in the video. It is the page around the class.",
       "paths": ["apps/web/src/components/landing/EmbedSection.tsx", "apps/web/src/routes/dashboard.connect.tsx", "sdks/typescript/react-native/src/frame", "sdks/typescript/react/src/components/chalk", "sdks/typescript/react/src/components/chalk-ui"]
     },
     {
       "name": "shared",
       "summary": "Provides plumbing and assets used across multiple features.",
+      "classVideo": "Not in the video on its own. The features that use it say what shows.",
       "paths": [
         ".attw.json",
         ".dependency-cruiser.cjs",
@@ -1224,6 +1248,7 @@
     {
       "name": "agents",
       "summary": "Lets an Agent participant show versioned declarative cards in an Episode, receive targeted responses, and exchange private messages with a person through Sync; the web and React Native call UIs render them and the SDK exposes them as tools for a managed voice agent.",
+      "classVideo": "Shows cards sent to everyone, beside the lesson. Cards for one person and people's answers stay out.",
       "paths": [
         "apps/api/db/migrations/20261206170000_sync_agent_cards.sql",
         "apps/api/internal/httpapi/admission_agent_replay_test.go",
@@ -1246,6 +1271,7 @@
     {
       "name": "agent-participant",
       "summary": "Lets an AI agent join an Episode as an ordinary participant from a Node process.",
+      "classVideo": "Shows and plays the Agent as it does any other person.",
       "paths": ["sdks/typescript/client/docs/node.md", "sdks/typescript/client/src/node", "sdks/typescript/client/src/node.ts", "sdks/typescript/client/src/space-client/agent-activity.ts"]
     }
   ]

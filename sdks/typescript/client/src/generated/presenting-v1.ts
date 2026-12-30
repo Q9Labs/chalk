@@ -3,6 +3,11 @@ export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description The page point in the middle of the presenter's view, in 65,535ths of the page. 0 and 65535 also mean that the view reaches that edge. */
+    readonly View: {
+      readonly x: number;
+      readonly y: number;
+    };
     readonly Document: {
       /** Format: uuid */
       readonly document_id: string;
@@ -10,6 +15,8 @@ export interface components {
       readonly presenter_id: string;
       readonly page: number;
       readonly zoom: number;
+      /** @description The part of a zoomed page the presenter looks at, or null while it is the start of the page. A Sync that sends this key also takes it in SetState. */
+      readonly view?: components["schemas"]["View"] | null;
       readonly started_at_ms: number;
     };
     readonly State: {
@@ -29,6 +36,7 @@ export interface components {
       readonly document_id: string;
       readonly page?: number;
       readonly zoom?: number;
+      readonly view?: components["schemas"]["View"];
     };
     readonly Stop: {
       /** @constant */
@@ -112,6 +120,24 @@ export const presentingV1 = {
   },
 } as const;
 export const presentingDefinitions = {
+  View: {
+    description: "The page point in the middle of the presenter's view, in 65,535ths of the page. 0 and 65535 also mean that the view reaches that edge.",
+    type: "object",
+    additionalProperties: false,
+    required: ["x", "y"],
+    properties: {
+      x: {
+        type: "integer",
+        minimum: 0,
+        maximum: 65535,
+      },
+      y: {
+        type: "integer",
+        minimum: 0,
+        maximum: 65535,
+      },
+    },
+  },
   Document: {
     type: "object",
     additionalProperties: false,
@@ -134,6 +160,17 @@ export const presentingDefinitions = {
         type: "integer",
         minimum: 25,
         maximum: 400,
+      },
+      view: {
+        description: "The part of a zoomed page the presenter looks at, or null while it is the start of the page. A Sync that sends this key also takes it in SetState.",
+        oneOf: [
+          {
+            $ref: "#/$defs/View",
+          },
+          {
+            type: "null",
+          },
+        ],
       },
       started_at_ms: {
         type: "integer",
@@ -197,6 +234,9 @@ export const presentingDefinitions = {
         type: "integer",
         minimum: 25,
         maximum: 400,
+      },
+      view: {
+        $ref: "#/$defs/View",
       },
     },
   },

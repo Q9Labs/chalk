@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
 import { presentingFormatIdsFor, presentingFormatsFor } from "../presenting/files";
 import type { PresentingReplica } from "../presenting/replica";
-import type { PresentingCommandResult, PresentingDocumentManifest, PresentingSlice } from "../presenting/types";
+import type { PresentingCommandResult, PresentingDocumentManifest, PresentingSlice, PresentingView } from "../presenting/types";
 import * as apiUrls from "../api-urls";
 import { withRequestContext } from "../session";
 import { SpaceStore } from "./store";
@@ -16,6 +16,8 @@ export type PresentingControllerEffects = {
   readonly present: (attachmentId: string, onStage?: boolean) => ClientEffect<PresentingCommandResult & { readonly documentId: string }>;
   readonly setPage: (documentId: string, page: number) => ClientEffect<PresentingCommandResult>;
   readonly setZoom: (documentId: string, zoom: number) => ClientEffect<PresentingCommandResult>;
+  /** Says which part of a zoomed page the presenter looks at, so that everyone who follows them sees it too. */
+  readonly setView: (documentId: string, view: PresentingView) => ClientEffect<PresentingCommandResult>;
   readonly stop: (documentId: string) => ClientEffect<PresentingCommandResult>;
   readonly manifest: (documentId: string) => ClientEffect<PresentingDocumentManifest>;
   readonly zoomUrl: (documentId: string, page: number) => ClientEffect<string>;
@@ -72,6 +74,7 @@ class PresentingControllerRuntime implements PresentingControllerEffects {
 
   setPage = (documentId: string, page: number): ClientEffect<PresentingCommandResult> => this.#syncCommand((replica) => replica.setPage(documentId, page));
   setZoom = (documentId: string, zoom: number): ClientEffect<PresentingCommandResult> => this.#syncCommand((replica) => replica.setZoom(documentId, zoom));
+  setView = (documentId: string, view: PresentingView): ClientEffect<PresentingCommandResult> => this.#syncCommand((replica) => replica.setView(documentId, view));
   stop = (documentId: string): ClientEffect<PresentingCommandResult> => this.#syncCommand((replica) => replica.stop(documentId));
 
   manifest = (documentId: string): ClientEffect<PresentingDocumentManifest> => foreign(() => this.#fetchManifest(documentId)).pipe(Effect.mapError(normalizeClientError));

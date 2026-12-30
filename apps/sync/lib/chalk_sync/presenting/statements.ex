@@ -23,7 +23,7 @@ defmodule ChalkSync.Presenting.Statements do
 
   def documents_sql do
     """
-    select document_id, presenter_id, presenter_generation, page, zoom, started_at_ms
+    select document_id, presenter_id, presenter_generation, page, zoom, started_at_ms, view_x, view_y
     from sync_presenting_documents
     where tenant_id = $1 and space_id = $2 and episode_id = $3
     order by position
@@ -33,8 +33,8 @@ defmodule ChalkSync.Presenting.Statements do
   def insert_document_sql do
     """
     insert into sync_presenting_documents
-      (tenant_id, space_id, episode_id, document_id, presenter_id, presenter_generation, position, page, zoom, started_at_ms)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      (tenant_id, space_id, episode_id, document_id, presenter_id, presenter_generation, position, page, zoom, started_at_ms, view_x, view_y)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
     """
   end
 

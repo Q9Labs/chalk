@@ -1,3 +1,4 @@
+import type { PresentingView } from "@q9labsai/chalk-client";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 
 export type StageLayout = "grid" | "focus";
@@ -12,6 +13,7 @@ export type StageDocument = {
   readonly presenterId: string;
   readonly page: number;
   readonly zoom: number;
+  readonly view?: PresentingView | null;
   readonly startedAtMs: number;
   readonly fileName?: string;
   readonly status?: "preparing" | "ready" | "failed";

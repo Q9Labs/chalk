@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import type { PresentingDocumentManifest } from "@q9labsai/chalk-client";
-import { documentKeyTurnEvent, documentSourceAttachment, downloadDocumentSource } from "./DocumentView";
+import { documentSourceAttachment, downloadDocumentSource } from "./DocumentView";
+import { documentKeyTurnEvent, useArrowKeyTurns } from "./use-arrow-key-turns";
 
 const manifest = { documentId: "doc", attachmentId: "source-attachment", fileName: "deck.pdf", status: "ready", pages: [] } as PresentingDocumentManifest;
 
@@ -16,6 +19,28 @@ it("ignores document page keys from editable controls and handled events", () =>
   expect(documentKeyTurnEvent({ key: "ArrowRight", target: document.body, defaultPrevented: true })).toBe(false);
   expect(documentKeyTurnEvent({ key: "ArrowRight", target: document.body, defaultPrevented: false })).toBe(true);
   textarea.remove();
+});
+
+it("turns from the page that is up now, only for the presenter, and stops when the file goes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const turns: number[] = [];
+  const File = ({ mine, page }: { readonly mine: boolean; readonly page: number }) => createElement("div", { ref: useArrowKeyTurns(mine, page, (next) => turns.push(next)) });
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const show = (mine: boolean, page: number) => act(async () => root.render(createElement(File, { mine, page })));
+  const press = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+
+  await show(true, 1);
+  press("ArrowRight");
+  await show(true, 5);
+  press("ArrowLeft");
+  expect(turns).toEqual([2, 4]);
+
+  await show(false, 5);
+  press("ArrowRight");
+  await show(true, 5);
+  await act(async () => root.unmount());
+  press("ArrowRight");
+  expect(turns).toEqual([2, 4]);
 });
 
 it("resolves a fresh source URL on every download click path and saves a blob", async () => {

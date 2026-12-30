@@ -1,6 +1,6 @@
 import { encodePresentingFrame } from "./codec";
 import type { components } from "../generated/presenting-v1";
-import type { PresentingCommandResult, PresentingDocument, PresentingReplicaSnapshot } from "./types";
+import type { PresentingCommandResult, PresentingDocument, PresentingReplicaSnapshot, PresentingView } from "./types";
 
 type Wire = components["schemas"];
 type Pending = {
@@ -81,6 +81,12 @@ export class PresentingReplica {
   setZoom(documentId: string, zoom: number): Promise<PresentingCommandResult> {
     return this.#command({ kind: "set_state", document_id: documentId, zoom });
   }
+  /** Tells everyone which part of a zoomed page the presenter looks at. A Sync that does not send views would refuse the frame, so it gets none. */
+  setView(documentId: string, view: PresentingView): Promise<PresentingCommandResult> {
+    const documents = this.#snapshot.status === "ready" ? this.#snapshot.documents : [];
+    if (documents.find((document) => document.documentId === documentId)?.view === undefined) return Promise.resolve(unavailable);
+    return this.#command({ kind: "set_state", document_id: documentId, view });
+  }
   stop(documentId: string): Promise<PresentingCommandResult> {
     return this.#command({ kind: "stop", document_id: documentId });
   }
@@ -116,7 +122,7 @@ export class PresentingReplica {
 }
 
 function document(input: Wire["Document"]): PresentingDocument {
-  return { documentId: input.document_id, presenterId: input.presenter_id, page: input.page, zoom: input.zoom, startedAtMs: input.started_at_ms };
+  return { documentId: input.document_id, presenterId: input.presenter_id, page: input.page, zoom: input.zoom, ...(input.view === undefined ? {} : { view: input.view }), startedAtMs: input.started_at_ms };
 }
 
 function uuidV7(timeMs: number): string {

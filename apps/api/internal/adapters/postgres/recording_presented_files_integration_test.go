@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -95,6 +96,7 @@ type shownFile struct {
 	document utilities.ID
 	page     int32
 	started  time.Time
+	view     *recordingpresentation.PageView
 }
 
 // show writes the presented files as Sync does: it replaces every row, whatever changed.
@@ -103,8 +105,15 @@ func (c *presentedCall) show(t *testing.T, files ...shownFile) {
 	time.Sleep(2 * time.Millisecond)
 	execCleanupFixture(t, c.tx, `delete from sync_presenting_documents where episode_id=$1`, c.EpisodeID.Bytes())
 	for index, file := range files {
-		execCleanupFixture(t, c.tx, `insert into sync_presenting_documents(tenant_id,space_id,episode_id,document_id,presenter_id,presenter_generation,position,page,zoom,started_at_ms) values($1,$2,$3,$4,$5,1,$6,$7,100,$8)`,
-			c.TenantID.Bytes(), c.SpaceID.Bytes(), c.EpisodeID.Bytes(), file.document.Bytes(), c.presenter.Bytes(), index+1, file.page, file.started.UnixMilli())
+		zoom, viewX, viewY := int32(recordingpresentation.WholePageZoom), (*int32)(nil), (*int32)(nil)
+		if file.view != nil {
+			zoom = file.view.Zoom
+			if center := file.view.Center; center != nil {
+				viewX, viewY = &center.X, &center.Y
+			}
+		}
+		execCleanupFixture(t, c.tx, `insert into sync_presenting_documents(tenant_id,space_id,episode_id,document_id,presenter_id,presenter_generation,position,page,started_at_ms,zoom,view_x,view_y) values($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11)`,
+			c.TenantID.Bytes(), c.SpaceID.Bytes(), c.EpisodeID.Bytes(), file.document.Bytes(), c.presenter.Bytes(), index+1, file.page, file.started.UnixMilli(), zoom, viewX, viewY)
 	}
 	c.commit(t)
 }
@@ -130,8 +139,9 @@ type frozenPresentedFiles struct {
 	Moments     []struct {
 		AtMS int64 `json:"atMs"`
 		Page *struct {
-			AssetID     string `json:"assetId"`
-			StartedAtMS int64  `json:"startedAtMs"`
+			AssetID     string                          `json:"assetId"`
+			StartedAtMS int64                           `json:"startedAtMs"`
+			View        *recordingpresentation.PageView `json:"view"`
 		} `json:"page"`
 	} `json:"moments"`
 }
@@ -141,7 +151,7 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 	call := newPresentedCall(t)
 	lesson, homework := call.file(t, []int32{1, 2}, []int32{3}), call.file(t, []int32{1}, nil)
 	before := time.Now().Add(-time.Minute)
-	atLesson := func(page int32) shownFile { return shownFile{lesson, page, before} }
+	atLesson := func(page int32) shownFile { return shownFile{document: lesson, page: page, started: before} }
 
 	call.show(t, atLesson(1))
 	if count := call.saved(t); count != 0 {
@@ -155,11 +165,18 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 	}
 	call.show(t, atLesson(2))
 	call.show(t, atLesson(2))
-	call.show(t, atLesson(2), shownFile{homework, 1, time.Now()})
+	zoomed := atLesson(2)
+	zoomed.view = &recordingpresentation.PageView{Zoom: 175}
+	call.show(t, zoomed)
+	scrolled := zoomed
+	scrolled.view = &recordingpresentation.PageView{Zoom: 175, Center: &recordingpresentation.PagePoint{X: 32_768, Y: 65_535}}
+	call.show(t, scrolled)
+	call.show(t, scrolled)
+	call.show(t, atLesson(2), shownFile{document: homework, page: 1, started: time.Now()})
 	call.show(t, atLesson(3))
 	call.show(t)
-	if count := call.saved(t); count != 5 {
-		t.Fatalf("saved %d page turns, want the first page, three turns and the end", count)
+	if count := call.saved(t); count != 7 {
+		t.Fatalf("saved %d changes, want the first page, three turns, a zoom, a scroll and the end", count)
 	}
 	time.Sleep(2 * time.Millisecond)
 	stoppedAt := time.Now().UTC().Truncate(time.Microsecond)
@@ -204,7 +221,8 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 		t.Fatalf("frozen assets %v of kinds %v (%v)", ids, kinds, err)
 	}
 	// The picture of the lesson's third page is gone, so nothing shows from there on.
-	want := append(slices.Clone(pages), "", "")
+	want := []string{pages[0], pages[1], pages[1], pages[1], pages[2], "", ""}
+	views := []*recordingpresentation.PageView{nil, nil, zoomed.view, scrolled.view, nil}
 	if frozen.RecordingID != call.RecordingID.String() || len(frozen.Moments) != len(want) {
 		t.Fatalf("frozen presented files %+v, want %d moments", frozen, len(want))
 	}
@@ -212,7 +230,10 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 		got := ""
 		if moment.Page != nil {
 			got = moment.Page.AssetID
-			if moment.Page.StartedAtMS > moment.AtMS || (index < 2 && moment.Page.StartedAtMS > -59_000) {
+			if !reflect.DeepEqual(moment.Page.View, views[index]) {
+				t.Errorf("moment %d shows the part %+v, want %+v", index, moment.Page.View, views[index])
+			}
+			if moment.Page.StartedAtMS > moment.AtMS || (index < 4 && moment.Page.StartedAtMS > -59_000) {
 				t.Errorf("moment %d at %d started at %d", index, moment.AtMS, moment.Page.StartedAtMS)
 			}
 		}
@@ -222,11 +243,31 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 	}
 }
 
+func TestScrollingLeavesRoomForPageTurns(t *testing.T) {
+	call := newPresentedCall(t)
+	lesson := shownFile{document: call.file(t, []int32{1, 2}, nil), page: 1, started: time.Now().Add(-time.Minute)}
+	call.show(t, lesson)
+	call.attempt(t)
+	call.commit(t)
+	execCleanupFixture(t, call.tx, `update recording_presented_files set revision=15000 where recording_id=$1`, call.RecordingID.Bytes())
+	lesson.view = &recordingpresentation.PageView{Zoom: 175, Center: &recordingpresentation.PagePoint{X: 1, Y: 2}}
+	call.show(t, lesson)
+	if count := call.saved(t); count != 1 {
+		t.Fatalf("saved %d changes, want scrolling to stop at its share", count)
+	}
+	lesson.page = 2
+	call.show(t, lesson)
+	call.show(t)
+	if count := call.saved(t); count != 3 {
+		t.Fatalf("saved %d changes, want the page turn and the end too", count)
+	}
+}
+
 func TestRecordingDeleteErasesPresentedFiles(t *testing.T) {
 	ctx := t.Context()
 	call := newPresentedCall(t)
 	call.attempt(t)
-	call.show(t, shownFile{call.file(t, []int32{1}, nil), 1, time.Now()})
+	call.show(t, shownFile{document: call.file(t, []int32{1}, nil), page: 1, started: time.Now()})
 	if count := call.saved(t); count != 1 {
 		t.Fatalf("saved %d page turns, want 1", count)
 	}

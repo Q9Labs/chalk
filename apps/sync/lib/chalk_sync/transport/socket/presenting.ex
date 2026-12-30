@@ -188,6 +188,7 @@ defmodule ChalkSync.Transport.Socket.Presenting do
             "presenter_id" => document.presenter_id,
             "page" => document.page,
             "zoom" => document.zoom,
+            "view" => document.view,
             "started_at_ms" => document.started_at_ms
           }
         end)
