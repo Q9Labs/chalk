@@ -1532,6 +1532,31 @@ func (q *Queries) FailRecordingJob(ctx context.Context, arg FailRecordingJobPara
 	return i, err
 }
 
+const getCaptureCapacity = `-- name: GetCaptureCapacity :one
+select coalesce(sum(ready_capacity), 0)::integer as slots_total, max(observed_at)::timestamptz as observed_at
+from (
+    select ready_capacity, observed_at from recording_pool_health where role = 'capture'
+    union all
+    select ready_capacity, observed_at
+    from recording_colocated_capture_workers
+    where state = 'active' and ready and admission_open
+      and observed_at > clock_timestamp() - interval '2 minutes'
+) as capacity
+`
+
+type GetCaptureCapacityRow struct {
+	SlotsTotal int32              `json:"slots_total"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+}
+
+// Captures run on the recorder pool and on the workers beside the Chalk SFU nodes. Held slots count both, so the total does too.
+func (q *Queries) GetCaptureCapacity(ctx context.Context) (GetCaptureCapacityRow, error) {
+	row := q.db.QueryRow(ctx, getCaptureCapacity)
+	var i GetCaptureCapacityRow
+	err := row.Scan(&i.SlotsTotal, &i.ObservedAt)
+	return i, err
+}
+
 const getCompletedCaptureRecordingJob = `-- name: GetCompletedCaptureRecordingJob :one
 select jobs.id, jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.kind, jobs.idempotency_key, jobs.payload_schema_version, jobs.state, jobs.priority, jobs.available_at, jobs.attempt_count, jobs.attempt_limit, jobs.lease_token, jobs.lease_owner, jobs.lease_expires_at, jobs.fencing_generation, jobs.error_code, jobs.error_detail, jobs.terminal_at, jobs.updated_at, jobs.created_at, jobs.result_metadata
 from recording_jobs jobs

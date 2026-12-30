@@ -1809,6 +1809,18 @@ limit 1;
 -- name: DrainCaptureStopPublications :exec
 select recording_drain_capture_stop_publications(sqlc.arg(observed_at)::timestamptz, 100);
 
+-- name: GetCaptureCapacity :one
+-- Captures run on the recorder pool and on the workers beside the Chalk SFU nodes. Held slots count both, so the total does too.
+select coalesce(sum(ready_capacity), 0)::integer as slots_total, max(observed_at)::timestamptz as observed_at
+from (
+    select ready_capacity, observed_at from recording_pool_health where role = 'capture'
+    union all
+    select ready_capacity, observed_at
+    from recording_colocated_capture_workers
+    where state = 'active' and ready and admission_open
+      and observed_at > clock_timestamp() - interval '2 minutes'
+) as capacity;
+
 -- name: ListHeldCaptureSlots :many
 select
     job.id,
