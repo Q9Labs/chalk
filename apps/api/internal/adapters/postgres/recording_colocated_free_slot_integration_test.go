@@ -224,3 +224,22 @@ func storeAnEarlierPiece(t *testing.T, pool *pgxpool.Pool, class waitingClass) {
 		runWaitingSQL(t, pool, statement, class.recording.Bytes())
 	}
 }
+
+// A Tenant asks this to learn why its Recording has not started, so a call server's free places must not read as a full pool.
+func TestCapturePoolCountsTheRecordersBesideTheCallServers(t *testing.T) {
+	server := newCallServer(t, 2)
+	want := func(when string, slots int) {
+		t.Helper()
+		pool, err := recordingpipeline.NewService(server.repository).GetCapturePool(t.Context(), server.tenant)
+		if err != nil || pool.SlotsTotal != slots || (pool.ObservedAt == nil) != (slots == 0) {
+			t.Fatalf("%s: %d slots observed at %v (%v), want %d", when, pool.SlotsTotal, pool.ObservedAt, err, slots)
+		}
+	}
+	runWaitingSQL(t, server.pool, `delete from recording_pool_health where role = 'capture'`)
+	want("only the recorder beside a call server", 2)
+	runWaitingSQL(t, server.pool, `insert into recording_pool_health (role, admission_open, ready_capacity, reason, observed_at) values ('capture', true, 3, 'ready', now())`)
+	want("a recorder pool as well", 5)
+	runWaitingSQL(t, server.pool, `delete from recording_pool_health where role = 'capture'`)
+	runWaitingSQL(t, server.pool, `update recording_colocated_capture_workers set observed_at = now() - interval '3 minutes'`)
+	want("a recorder that went silent", 0)
+}

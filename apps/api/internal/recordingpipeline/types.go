@@ -413,6 +413,13 @@ type HeldCaptureSlot struct {
 	LeaseExpiresAt time.Time
 }
 
+// CaptureCapacity is every Capture slot open for claims: the recorder pool's and those beside the Chalk SFU nodes.
+// ObservedAt is nil when nothing has reported.
+type CaptureCapacity struct {
+	SlotsTotal int
+	ObservedAt *time.Time
+}
+
 // CapturePool is a Tenant's view of the shared Capture pool. Slots held for
 // other Tenants are counted only, so no identifier crosses a Tenant boundary.
 type CapturePool struct {
@@ -447,5 +454,6 @@ type Repository interface {
 	CommitArtifact(ctx context.Context, input ArtifactInput) (Artifact, error)
 	UpsertPoolHealth(ctx context.Context, health PoolHealth) (PoolHealth, error)
 	GetPoolHealth(ctx context.Context, role PoolRole) (PoolHealth, error)
+	GetCaptureCapacity(ctx context.Context) (CaptureCapacity, error)
 	ListHeldCaptureSlots(ctx context.Context, limit int) ([]HeldCaptureSlot, error)
 }

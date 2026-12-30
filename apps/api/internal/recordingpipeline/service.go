@@ -2,7 +2,6 @@ package recordingpipeline
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -218,15 +217,11 @@ func (s Service) GetCapturePool(ctx context.Context, tenantID utilities.ID) (Cap
 	if tenantID.IsZero() {
 		return CapturePool{}, ErrInvalidTenantID
 	}
-	pool := CapturePool{Held: []HeldCaptureSlot{}}
-	health, err := s.repository.GetPoolHealth(ctx, PoolRoleCapture)
-	switch {
-	case errors.Is(err, ErrPoolHealthNotFound):
-	case err != nil:
+	capacity, err := s.repository.GetCaptureCapacity(ctx)
+	if err != nil {
 		return CapturePool{}, err
-	default:
-		pool.SlotsTotal, pool.ObservedAt = health.ReadyCapacity, &health.ObservedAt
 	}
+	pool := CapturePool{SlotsTotal: capacity.SlotsTotal, ObservedAt: capacity.ObservedAt, Held: []HeldCaptureSlot{}}
 	held, err := s.repository.ListHeldCaptureSlots(ctx, maximumHeldCaptureSlots)
 	if err != nil {
 		return CapturePool{}, err

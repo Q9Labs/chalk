@@ -219,6 +219,8 @@ type Querier interface {
 	GetAuthorizedPresentingDocument(ctx context.Context, arg GetAuthorizedPresentingDocumentParams) (GetAuthorizedPresentingDocumentRow, error)
 	GetAuthorizedPresentingPage(ctx context.Context, arg GetAuthorizedPresentingPageParams) (GetAuthorizedPresentingPageRow, error)
 	GetAutoSpaceLifecycle(ctx context.Context, arg GetAutoSpaceLifecycleParams) (AutoSpaceLifecycle, error)
+	// Captures run on the recorder pool and on the workers beside the Chalk SFU nodes. Held slots count both, so the total does too.
+	GetCaptureCapacity(ctx context.Context) (GetCaptureCapacityRow, error)
 	GetChatAttachmentByClientID(ctx context.Context, arg GetChatAttachmentByClientIDParams) (GetChatAttachmentByClientIDRow, error)
 	GetChatAttachmentByUploadID(ctx context.Context, arg GetChatAttachmentByUploadIDParams) (GetChatAttachmentByUploadIDRow, error)
 	// A capture that ended without media is settled too: a retry whose answer was lost gets the same terminal job.
