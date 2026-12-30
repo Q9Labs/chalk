@@ -9,9 +9,9 @@ afterEach(() => {
   setSessionSource(() => undefined);
 });
 
-it("keeps a web client's request baggage as it was", () => {
+it("names the SDK version of a web client, which names no host app", () => {
   setSessionSource(() => SESSION);
-  expect(requestContextHeaders().baggage).toBe(`session.id=${SESSION}`);
+  expect(requestContextHeaders().baggage).toBe(`session.id=${SESSION},sdk_version=${CHALK_SDK_VERSION}`);
 });
 
 it("names a native host app and versions on API baggage", () => {
