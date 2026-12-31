@@ -1,5 +1,6 @@
 import { bounds, cycleSeconds, flashSeconds, markerHz, markerSeconds, phraseDelaySeconds, slotSeconds } from "./call-script.mjs";
 import { check, command } from "./runtime.mjs";
+import { boardOpen, boardText, sayInChat } from "./chat-and-board.mjs";
 import { startProofScreenShare } from "./screen-share.mjs";
 
 const startLeadMs = 3000;
@@ -66,6 +67,20 @@ export async function playCall(run, guests, phraseSeconds, restartCommand) {
     script.restart = null;
     console.log("Capture-node restart skipped: CHALK_PROOF_CAPTURE_RESTART_COMMAND is not set");
   }
+
+  console.log("Guest 1 opens the whiteboard and writes; all three guests write in the chat");
+  await pages[0].evaluate(boardOpen);
+  const boardStartMs = Date.now();
+  await run.wait(1500);
+  await pages[0].evaluate(boardText, ["Whiteboard line one", 0]);
+  await pages[0].evaluate(sayInChat, "Chat message from guest one");
+  await run.wait(3000);
+  await pages[0].evaluate(boardText, ["Whiteboard line two", 1]);
+  await pages[1].evaluate(sayInChat, "Chat message from guest two");
+  await run.wait(3000);
+  await pages[2].evaluate(sayInChat, "Chat message from guest three");
+  await run.wait(6000);
+  script.board = { startMs: boardStartMs, endMs: Date.now() };
 
   console.log("Guest 3 holds a tone while the host stops the Recording");
   const standingStartMs = await pages[standingGuest].evaluate((hz) => window.proofHoldTone(hz), markerHz[standingGuest]);
