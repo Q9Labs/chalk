@@ -104,7 +104,8 @@ export async function ownerAccess(request: Request, env: DashboardEnvironment, e
   return ownerResponse(request, env, person, { userId: person.userId, sessionId: person.sessionId, spaceId, episodeId, participantId: result.participant.id, generation: result.participant.generation, joinKey: action.idempotencyKey, name }, result.access, episode);
 }
 async function ownerResponse(request: Request, env: DashboardEnvironment, person: Identity, binding: Omit<OwnerSeat, "expiresAt">, access: OwnerAccessDTO["access"], episode: Episode): Promise<Response> {
-  const seat = { ...binding, expiresAt: Math.min(person.expiresAt, Date.parse(access.media.expires_at), Date.parse(access.sync.expires_at), episode.deadline_at ? Date.parse(episode.deadline_at) : Infinity) };
+  // Not bounded by the Episode's deadline: the host can extend it before the next renewal, and the engine refuses an ended Episode itself.
+  const seat = { ...binding, expiresAt: Math.min(person.expiresAt, Date.parse(access.media.expires_at), Date.parse(access.sync.expires_at)) };
   const response = json({ access, ownerSeat: await seal(seat, env.SESSION_SECRET, "owner-seat"), deadlineCeiling: episodeDeadlineCeiling(episode) } satisfies OwnerAccessDTO);
   await writeOwnerSeat(request, response, env, person, seat);
   return response;
