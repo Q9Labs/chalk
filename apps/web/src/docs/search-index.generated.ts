@@ -31,6 +31,7 @@ export const DOCS_SECTIONS: readonly DocsSection[] = [
   { slug: "react-native", heading: "Install", anchor: "install", excerpt: "Install the SDK with every native module it needs as a peer, at the versions your Expo SDK pins:" },
   { slug: "react-native", heading: "Call view", anchor: "call-view", excerpt: "Chalk draws the whole call: header, stage, dock, sheets, menus and toasts." },
   { slug: "react-native", heading: "After a permission change", anchor: "after-a-permission-change", excerpt: "When the microphone or camera isn't allowed, the call shows a notice with Open Settings." },
+  { slug: "react-native", heading: "Files on the Board", anchor: "files-on-the-board", excerpt: "A PDF or image that someone presents takes the Board's place on the call view, with the ink on it." },
   { slug: "react-native", heading: "Before the call lets you in", anchor: "before-the-call-lets-you-in", excerpt: "ChalkArrival draws the screens before Chalk joins, for a call that asks the host first." },
   { slug: "react-native", heading: "Your own screens", anchor: "your-own-screens", excerpt: "@q9labsai/chalk-react-native/ui gives an app's own screens, such as its Home or name step, the same look as the call." },
   { slug: "react-native", heading: "Native client adapter", anchor: "native-client-adapter", excerpt: "@q9labsai/chalk-react-native/client exports createNativeSpaceClient and NativeSpaceClientOptions." },
