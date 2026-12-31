@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.6.11
+
+This patch release shows files presented on the Board in React Native apps.
+
+### React Native
+
+- A PDF or image presented on the Board shows in the app, with everything written on it. The page follows the presenter's page turns, zoom and scrolling, and anyone can look around for themselves and go back to the presenter. Following the scrolling needs a presenter on 6.6.10 or newer (#2288).
+- A tile that left the call view within a fifth of a second of appearing is now always removed. Before, it could stay behind the other tiles for the rest of the call (#2288).
+
 ## 6.6.10
 
 This patch release brings calls back sooner after a connection goes silent or a media connection closes, and lets students follow where the presenter scrolls.

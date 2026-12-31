@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.11
 
-- `shownPlace`, `leavePresenter`, `boardDocument`, `pageMiddle` and `scrollToMiddle` hold the rules for following a presented file, so the web and the app follow the presenter the same way.
+- `shownPlace`, `leavePresenter`, `boardDocument`, `pageMiddle` and `scrollToMiddle` hold the rules for following a presented file, so the web and the app follow the presenter the same way (#2288).
 
 ## 6.6.10
 
