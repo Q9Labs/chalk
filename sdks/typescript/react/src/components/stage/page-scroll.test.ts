@@ -1,34 +1,12 @@
 // @vitest-environment jsdom
 import type { PresentingView } from "@q9labsai/chalk-client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { middleOf, PageScroll, scrollFor, type PageScrollInput } from "./page-scroll";
+import { PageScroll, type PageScrollInput } from "./page-scroll";
 
 const PAGE_UNITS = 65_535;
-const wide = { room: 700, content: 2_400, pageStart: 72, pageLength: 2_300 };
-const tall = { room: 1_100, content: 2_400, pageStart: 72, pageLength: 2_300 };
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
-
-it("puts the same page point in the middle of a screen with another shape", () => {
-  const middle = middleOf({ ...wide, scroll: 800 });
-  const other = scrollFor(tall, middle);
-  expect(other + tall.room / 2).toBeCloseTo(800 + wide.room / 2, 0);
-  expect(scrollFor(wide, middle)).toBeCloseTo(800, 0);
-});
-
-it("keeps the edges of the page at the edges of every screen", () => {
-  expect(middleOf({ ...wide, scroll: 0 })).toBe(0);
-  expect(scrollFor(tall, 0)).toBe(0);
-  expect(middleOf({ ...wide, scroll: 1_700 })).toBe(PAGE_UNITS);
-  expect(scrollFor(tall, PAGE_UNITS)).toBe(1_300);
-});
-
-it("names the middle of a page that fits, and never scrolls it", () => {
-  const fits = { room: 700, content: 700, pageStart: 0, pageLength: 600 };
-  expect(middleOf({ ...fits, scroll: 0 })).toBe(32_768);
-  expect(scrollFor(fits, 32_768)).toBe(0);
-});
 
 /** A box that shows 1000 × 600 of a 2000 × 2600 page. */
 function box(): HTMLElement {

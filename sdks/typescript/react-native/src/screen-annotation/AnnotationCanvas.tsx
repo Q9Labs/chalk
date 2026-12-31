@@ -16,6 +16,8 @@ export type AnnotationScene = {
   readonly burnedIn?: true;
   readonly marks: readonly ScreenAnnotationMark[];
   readonly revision: number;
+  /** On a shared file: whose pen shows no name, because it is this person's own. Left out, only laser pointers are named. */
+  readonly namePens?: { readonly except?: string };
 };
 export type AnnotationCanvasHandle = {
   readonly presented: (frame: PresentedAnnotationFrame) => void;
@@ -75,6 +77,7 @@ export const AnnotationCanvas = forwardRef<AnnotationCanvasHandle, AnnotationCan
   const nextId = useRef(0);
   const measures = useRef<MeasureJob | null>(null);
   const terminalFailure = useRef<"load" | "process" | null>(null);
+  const sent = useRef<Pick<AnnotationCanvasProps, "scene" | "presence" | "nowMs" | "localTouch"> | null>(null);
 
   function failMeasure(): void {
     const current = measures.current;
@@ -139,15 +142,19 @@ export const AnnotationCanvas = forwardRef<AnnotationCanvasHandle, AnnotationCan
     },
   }));
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Replace the committed layer only when it or the video rect changes.
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Paint what changed: the committed layer with the rect under it, and transient samples, which don't resend that layer.
   useEffect(() => {
-    if (ready) view.current?.injectJavaScript(`window.chalkAnnotationScene?.(${JSON.stringify(scene)});true;`);
-  }, [ready, scene]);
-
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Transient samples don't resend the committed scene.
-  useEffect(() => {
-    if (ready) view.current?.injectJavaScript(`window.chalkAnnotationPresence?.(${JSON.stringify(presence)},${nowMs},${JSON.stringify(localTouch ?? null)});true;`);
-  }, [ready, presence, nowMs, localTouch]);
+    if (!ready) return;
+    const { marks, ...rest } = scene;
+    const before = sent.current;
+    sent.current = { scene, presence, nowMs, localTouch };
+    let update = "";
+    // A moving page changes the rect on every frame, and its marks can be a page of handwriting: they go over only when they change.
+    if (before?.scene.marks !== marks) update += `window.chalkCommittedMarks=${JSON.stringify(marks)};`;
+    if (before?.scene !== scene) update += `window.chalkAnnotationScene?.({...${JSON.stringify(rest)},marks:window.chalkCommittedMarks});`;
+    if (before?.presence !== presence || before.nowMs !== nowMs || before.localTouch !== localTouch) update += `window.chalkAnnotationPresence?.(${JSON.stringify(presence)},${nowMs},${JSON.stringify(localTouch ?? null)});`;
+    view.current?.injectJavaScript(`${update}true;`);
+  }, [ready, scene, presence, nowMs, localTouch]);
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Fail the pending export if the sandbox goes away before returning PNG data.
   useEffect(
@@ -212,6 +219,7 @@ export const AnnotationCanvas = forwardRef<AnnotationCanvasHandle, AnnotationCan
     }
   };
   function reset() {
+    sent.current = null;
     failExport();
     failMeasure();
     setReady(false);

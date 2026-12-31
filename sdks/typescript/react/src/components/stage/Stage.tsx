@@ -8,7 +8,8 @@ import { ChalkSheet } from "../chalk-ui";
 import { useStageDimensions } from "./useStageDimensions";
 import { ParticipantTile } from "../participant-tile/ParticipantTile";
 import { DEFAULT_GRID_OPTIONS, DEFAULT_SPOTLIGHT_OPTIONS, EMPTY_GEOMETRY, fitGrid, fitSpotlight, floatClearanceBelow, frameStyle, primaryClearance, type StageBox, type StageFrame, type StageGeometry, MORE_TILE_ID } from "./stage-layout";
-import { buildStageItems, choosePrimary, floatingSpeakerId, gridOrder, speakingParticipantId, isBoardItem, isContentItem, stabilizeOrder, type ContentItem, type StageItem, type StageLayout } from "./stage-items";
+import { buildStageItems } from "./build-stage-items";
+import { choosePrimary, floatingSpeakerId, gridOrder, speakingParticipantId, isBoardItem, isContentItem, stabilizeOrder, type ContentItem, type StageItem, type StageLayout } from "./stage-items";
 import { StageMotion } from "./StageMotion";
 import { StageContentTile, StageContentTileSurface } from "./StageContentTile";
 

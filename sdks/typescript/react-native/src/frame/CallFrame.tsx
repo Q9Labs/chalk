@@ -10,7 +10,7 @@ import { MoreSheet } from "../dock/MoreSheet";
 import { haptics } from "../haptics/haptics";
 import { CallDetailsSheet } from "../header/CallDetailsSheet";
 import { Header } from "../header/Header";
-import { useCan, useConnection, useMedia, useWhiteboard } from "../hooks/space-hooks";
+import { useCan, useConnection, useMedia, usePresenting, useWhiteboard } from "../hooks/space-hooks";
 import { timings } from "../motion/motion";
 import { ToastStack, useToasts } from "../primitives/toast/ToastStack";
 import { ChatNotices } from "../sheets/people-chat/ChatNotices";
@@ -138,8 +138,7 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
     if (devScenario.menu === "leave") setLeaveMenuOpen(true);
   }, [devScenario]);
 
-  const sharedBoard = useWhiteboard().engine.presenting;
-  const boardVisible = useStageView().boardOpen ?? sharedBoard;
+  const boardVisible = useBoardVisible();
   const chrome = useLandscapeChrome({ fades: layout.arrangement === "landscape" && sheet === null && !layered, boardVisible, annotationControls });
   const chromeOpacity = useSharedValue(1);
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [animation] Animate committed chrome visibility on the native UI runtime.
@@ -204,6 +203,13 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
       <ChatNotices chatVisible={sheet === "chat"} onOpenChat={() => setSheet("chat")} sheetOpen={sheet === "people" || sheet === "chat"} />
     </View>
   );
+}
+
+/** A file on the Board counts too: it is turned and zoomed by touch, so it must not lie under the tap that shows the controls. */
+function useBoardVisible(): boolean {
+  const sharedBoard = useWhiteboard().engine.presenting;
+  const boardOpen = useStageView().boardOpen ?? sharedBoard;
+  return usePresenting().documents.length > 0 || boardOpen;
 }
 
 function frameStyle(frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) {

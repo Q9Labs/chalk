@@ -32,27 +32,6 @@ export type ContentItem = Extract<StageItem, { readonly kind: "screen-share" | "
 
 export const documentItemId = (documentId: string): string => `document:${documentId}`;
 
-/** The file on the Board: the one most recently put there. */
-export function boardDocument(documents: readonly StageDocument[]): StageDocument | undefined {
-  let newest: StageDocument | undefined;
-  for (const document of documents) if (!newest || document.startedAtMs >= newest.startedAtMs) newest = document;
-  return newest;
-}
-
-/** The Board is one Stage item: a file on it shows in place of the blank board, and removing the file brings the drawing back. */
-export function buildStageItems(participants: readonly Participant[], whiteboardOpen: boolean, documents: readonly StageDocument[] = []): StageItem[] {
-  const items: StageItem[] = participants.map((participant) => ({ kind: "participant", id: participant.id, participant }));
-  for (const participant of participants) {
-    if (participant.isScreenSharing) {
-      items.push({ kind: "screen-share", id: screenShareItemId(participant.id), participant });
-    }
-  }
-  const document = boardDocument(documents);
-  if (document) items.push({ kind: "document", id: documentItemId(document.documentId), document });
-  else if (whiteboardOpen) items.push({ kind: "whiteboard", id: WHITEBOARD_ITEM_ID });
-  return items;
-}
-
 /** The items drawn on the Board surface: the blank board and a file on it. */
 export function isBoardItem(item: StageItem): boolean {
   return item.kind === "whiteboard" || item.kind === "document";

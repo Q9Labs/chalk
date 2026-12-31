@@ -22,6 +22,8 @@ export type TileSheetProps = {
 };
 
 type SheetModel = {
+  /** A file covers the board, so there is no view of the board to follow. */
+  readonly fileShown: boolean;
   readonly boardOpen: boolean;
   readonly name: string;
   readonly isSelf: boolean;
@@ -33,7 +35,7 @@ type SheetModel = {
   readonly canRemove: boolean;
 };
 
-const closed: SheetModel = { boardOpen: false, name: "", isSelf: false, cameraOn: false, back: false, otherCamera: null, muted: false, canMute: false, canRemove: false };
+const closed: SheetModel = { fileShown: false, boardOpen: false, name: "", isSelf: false, cameraOn: false, back: false, otherCamera: null, muted: false, canMute: false, canRemove: false };
 
 /**
  * The phone's tile sheet (`#tsheet` with `tileSheetHTML`): pin, your camera and mirror, and the
@@ -50,6 +52,7 @@ export function TileSheet({ participantId, open, onClose }: TileSheetProps): Rea
         const person = snapshot.participants.roster.find((participant) => participant.participantId === participantId);
         const isSelf = snapshot.self.participantId === participantId;
         return {
+          fileShown: snapshot.presenting.documents.length > 0,
           boardOpen: snapshot.whiteboard.engine.presenting,
           name: person?.displayName ?? snapshot.self.displayName ?? "",
           isSelf,
@@ -82,7 +85,7 @@ export function TileSheet({ participantId, open, onClose }: TileSheetProps): Rea
         </ChalkText>
       </View>
       <SheetGroup>
-        {(view.boardOpen ?? person.boardOpen) && viewsAvailable && !person.isSelf ? (
+        {!person.fileShown && (view.boardOpen ?? person.boardOpen) && viewsAvailable && !person.isSelf ? (
           <SheetRow
             icon="pin"
             label={view.following === participantId ? "Stop following" : "Follow"}

@@ -1,8 +1,8 @@
 import { setVideoTileVisibility, type SpaceSnapshot } from "@q9labsai/chalk-client";
 import { useEffect, useMemo, useRef } from "react";
 import { PixelRatio } from "react-native";
-import type { SharedContent } from "./ContentTile";
 import type { StageItem } from "./layout";
+import type { SharedContent } from "./shared-content";
 import { useSpaceSelector } from "./space-selector";
 
 /** Each remote video publication as "participant, source, publication" lines, so the selector compares one string. */
@@ -19,7 +19,7 @@ function selectRemoteVideo(snapshot: SpaceSnapshot): string {
 
 /**
  * Reports which remote cameras and screens have a tile on the stage, so the media client pulls only that video.
- * People past the "+N" tile, and a screen behind the board, are reported hidden.
+ * People past the "+N" tile, and a screen behind the board or a file, are reported hidden.
  */
 export function useStageVideoTiles(items: readonly StageItem[], content: SharedContent | null): void {
   const remoteVideo = useSpaceSelector(selectRemoteVideo);

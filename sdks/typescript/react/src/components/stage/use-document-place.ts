@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
-import type { PresentingView } from "@q9labsai/chalk-client";
+import { leavePresenter, shownPlace, type AwayPlace, type PresentingView } from "@q9labsai/chalk-client";
 import { useSpaceClient } from "../../bindings/hooks";
-import { leave, shownView, type AwayView } from "./document-follow";
 import { usePageScroll } from "./page-scroll";
 import type { StageDocument } from "./stage-items";
 
@@ -20,10 +19,10 @@ export interface DocumentPlace {
 export function useDocumentPlace(document: StageDocument, mine: boolean, pageCount: number): DocumentPlace {
   const client = useSpaceClient();
   const { documentId, page: presenterPage, zoom: presenterZoom } = document;
-  const [away, setAway] = useState<AwayView>(null);
-  const shown = shownView({ page: presenterPage, zoom: presenterZoom }, mine ? null : away);
+  const [away, setAway] = useState<AwayPlace>(null);
+  const shown = shownPlace({ page: presenterPage, zoom: presenterZoom }, mine ? null : away);
 
-  const goAway = useCallback((change: Parameters<typeof leave>[2]) => setAway((current) => leave({ page: presenterPage, zoom: presenterZoom }, current, change)), [presenterPage, presenterZoom]);
+  const goAway = useCallback((change: Parameters<typeof leavePresenter>[2]) => setAway((current) => leavePresenter({ page: presenterPage, zoom: presenterZoom }, current, change)), [presenterPage, presenterZoom]);
   const turn = useCallback(
     (next: number) => {
       const page = Math.max(1, Math.min(pageCount, next));

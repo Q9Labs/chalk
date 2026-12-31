@@ -1,4 +1,4 @@
-import type { SpaceSnapshot } from "@q9labsai/chalk-client";
+import { boardDocument, type SpaceSnapshot } from "@q9labsai/chalk-client";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -9,16 +9,17 @@ import { useDevScenario } from "../dev-scenario";
 import { useDeviceLayout } from "../frame/device-layout";
 import { useMeasuredRef } from "../frame/measurement";
 import { MovingFrame, type Frame } from "../motion/MovingFrame";
-import { tileEntering, tileLeaving } from "../motion/presence";
+import { tileLeaving, useTileEntering } from "../motion/presence";
 import { ChalkText } from "../primitives/ChalkText";
 import { ShareAnnotationControls, useAnnotationPeople } from "../screen-annotation/AnnotationDock";
 import type { ShareAnnotationPiPControls } from "../screen-annotation/ShareAnnotationPiP";
 import type { StageAnnotation } from "../screen-annotation/model";
 import { useTheme } from "../theme/theme";
 import { elevations, fontFamilies, radii, fontSizes } from "../theme/tokens";
-import { ContentTile, type SharedContent } from "./ContentTile";
+import { ContentTile } from "./ContentTile";
 import { nextStageOrder, stageLayout, type StageItem, type StageOrder } from "./layout";
 import { ParticipantTile } from "./ParticipantTile";
+import { nextSharedLead, noSharedLead, sharedContent, type SharedContent } from "./shared-content";
 import { shallowEqual, useSpaceSelector } from "./space-selector";
 import { useStageView } from "./stage-view";
 import { TileSheet } from "./TileSheet";
@@ -40,6 +41,8 @@ type Structure = {
   readonly speaker: string | null;
   readonly sharer: string | null;
   readonly board: boolean;
+  /** The file on the Board. */
+  readonly file: string | null;
   readonly ownShare: string | null;
 };
 
@@ -58,12 +61,13 @@ function selectStructure(snapshot: SpaceSnapshot): Structure {
     ownShare: localShare.state === "enabled" ? (ownShare ?? null) : null,
     sharer: roster.find((person) => person.participantId !== selfId && person.media.screenShare === "active")?.participantId ?? null,
     board: snapshot.whiteboard.engine.presenting,
+    file: boardDocument(snapshot.presenting.documents)?.documentId ?? null,
   };
 }
 
 /**
- * The stage: Spotlight or Grid, smart placement of everyone present, and the shared screen or
- * board. Tiles are keyed by participant and moved with `MovingFrame`, so a video view is never
+ * The stage: Spotlight or Grid, smart placement of everyone present, and the shared screen,
+ * board or file. Tiles are keyed by participant and moved with `MovingFrame`, so a video view is never
  * remounted by a move, a layout switch or a sheet; only tiles on the stage subscribe to video.
  */
 export const Stage = memo(function Stage({ annotation, frame, onOpenPeople, shareAnnotationPiP }: StageProps): React.JSX.Element {
@@ -96,8 +100,10 @@ export const Stage = memo(function Stage({ annotation, frame, onOpenPeople, shar
   }, [structure.board, view.setBoardOpen, view.setFollowing]);
 
   const boardVisible = view.boardOpen ?? structure.board;
-  const { sharer } = structure;
-  const content = useMemo<SharedContent | null>(() => (boardVisible ? { kind: "board" } : sharer !== null ? { kind: "screen", sharerId: sharer } : null), [boardVisible, sharer]);
+  const [lead, setLead] = useState(noSharedLead);
+  const nextLead = nextSharedLead(lead, structure.file, structure.sharer);
+  if (nextLead !== lead) setLead(nextLead);
+  const content = useMemo(() => sharedContent(nextLead, boardVisible), [boardVisible, nextLead]);
   const pinned = view.pinned !== null && present.includes(view.pinned) ? view.pinned : null;
   const items = useMemo(
     () =>
@@ -109,22 +115,24 @@ export const Stage = memo(function Stage({ annotation, frame, onOpenPeople, shar
         order: next.order,
         spot: next.spot,
         pinned,
-        content: content ? { kind: content.kind, aspect: content.kind === "board" ? null : (shareAspect ?? 16 / 9) } : null,
+        // A file is laid out as the board it lies on: it fills the tile, whatever the shape of its pages.
+        content: content ? (content.kind === "screen" ? { kind: "screen", aspect: shareAspect ?? 16 / 9 } : { kind: "board", aspect: null }) : null,
       }),
     [arrangement, content, frame, next, pinned, shareAspect, view.layout],
   );
   useStageVideoTiles(items, content);
 
+  const boardShown = content?.kind === "board";
   const followTile = useCallback(
     (id: string) => {
-      if (!boardVisible || !viewsAvailable || id === structure.selfId) {
+      if (!boardShown || !viewsAvailable || id === structure.selfId) {
         setSheet({ id, open: true });
         return;
       }
       view.showContent();
       view.setFollowing(view.following === id ? null : id);
     },
-    [boardVisible, viewsAvailable, structure.selfId, view],
+    [boardShown, viewsAvailable, structure.selfId, view],
   );
   const openTile = useCallback((id: string) => setSheet({ id, open: true }), []);
   const closeTile = useCallback(() => setSheet((current) => ({ ...current, open: false })), []);
@@ -177,9 +185,10 @@ type StageTileProps = {
 function StageTile({ annotation, item, content, pinned, mirror, peopleCount, onOpenTile, onOpenPeople, onShowContent, following, onTileOptions }: StageTileProps): React.JSX.Element | null {
   const { scheme } = useTheme();
   const float = item.kind === "person" && item.float;
+  const entering = useTileEntering();
   return (
     <MovingFrame frame={item.frame} style={float ? [styles.float, { boxShadow: elevations[scheme].floatTile }] : null}>
-      <Animated.View entering={tileEntering} exiting={tileLeaving} style={styles.fill}>
+      <Animated.View exiting={tileLeaving} onLayout={entering.onLayout} style={[styles.fill, entering.style]}>
         {item.kind === "person" ? (
           <ParticipantTile float={float} height={item.frame.height} id={item.id} mirror={mirror} onOpen={onOpenTile} onOptions={onTileOptions} following={following === item.id} pinned={pinned === item.id} width={item.frame.width} />
         ) : item.kind === "content" && content ? (

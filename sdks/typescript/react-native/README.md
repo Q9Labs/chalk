@@ -72,6 +72,14 @@ export function ResumableCall({ client, resumed, saveResume, onLeave, onRejoin }
 
 Clear the stored call once you read it, so a later launch doesn't rejoin.
 
+### Files on the Board
+
+A PDF or image that someone presents takes the Board's place on the call view, with the ink on it. The app needs no setup for it.
+
+People follow the presenter's page, zoom and scrolling. Turning the page, pinching, dragging a zoomed page or double-tapping changes only that person's view, until they press "Back to" the presenter. When the person holding the phone is the presenter, their page turns move everyone.
+
+Drawing on a file, presenting one and taking one down are not in the app yet; the web call has all three.
+
 ### Screen sharing
 
 More offers Share screen to anyone allowed to publish a screen, on Android and on a physical iPhone or iPad.

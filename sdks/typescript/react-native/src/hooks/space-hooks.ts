@@ -42,6 +42,10 @@ export function useWhiteboard(): SpaceSnapshot["whiteboard"] {
   return useSpaceSlice("whiteboard");
 }
 
+export function usePresenting(): SpaceSnapshot["presenting"] {
+  return useSpaceSlice("presenting");
+}
+
 export function useCan(capability: Capability): boolean {
   return useSelf().can(capability);
 }

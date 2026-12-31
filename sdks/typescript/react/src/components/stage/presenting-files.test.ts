@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import type { ChatUploadFile, SpaceClient } from "@q9labsai/chalk-client";
+import { boardDocument, type ChatUploadFile, type SpaceClient } from "@q9labsai/chalk-client";
 import { prepareChatAttachmentBatch } from "../composite/chat-upload-file";
 import { presentableAccept, presentableFilesHint, presentableMimeTypes, presentFiles, presentingFileProblem, splitPresentingFiles } from "./presenting-files";
-import { boardDocument, type StageDocument } from "./stage-items";
+import type { StageDocument } from "./stage-items";
 
 function file(name: string, type = "application/pdf", byteLength = 1024): ChatUploadFile {
   return new File([new Uint8Array(byteLength)], name, { type }) as ChatUploadFile;

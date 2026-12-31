@@ -7,7 +7,8 @@ import { useIsMobile } from "@q9labsai/chalk-whiteboard/media-query";
 import type { ParticipantDevice } from "@q9labsai/chalk-client";
 import { toVideoParticipants } from "../../selectors/space-selectors";
 import { Stage } from "../stage/Stage";
-import { buildStageItems, type StageItem } from "../stage/stage-items";
+import { buildStageItems } from "../stage/build-stage-items";
+import type { StageItem } from "../stage/stage-items";
 
 export type TileFocus = { readonly appState?: "active" | "inactive" | "background"; readonly windowed?: boolean; readonly steppedAway?: "reading" | "notes" | "break"; readonly allowed?: boolean };
 export interface Participant {

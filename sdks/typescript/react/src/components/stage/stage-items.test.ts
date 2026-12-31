@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { buildStageItems, choosePrimary, type PrimaryContext } from "./stage-items";
+import { buildStageItems } from "./build-stage-items";
+import { choosePrimary, type PrimaryContext } from "./stage-items";
 
 const context: PrimaryContext = { layout: "focus", pinnedId: null, lastSpeakerId: null, seenAt: new Map() };
 
