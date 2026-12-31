@@ -2,20 +2,27 @@ import { OpusDecoder } from "opus-decoder";
 import { readOggSpeech, type Span } from "./ogg-speech-audio.js";
 import type { ProviderResult, ProviderWord } from "./provider-types.js";
 import { CHUNK_SAMPLES, DETECTOR_RATE, SpeechDetector } from "./speech-detector.js";
+import { heldNotes, voicePitch } from "./steady-voice.js";
 
 const TICKS_PER_SAMPLE = 48_000 / DETECTOR_RATE;
 const CHUNK_SECONDS = CHUNK_SAMPLES / DETECTOR_RATE;
 // Sound this close to a talking chunk is kept too, so a word's soft start and end stay.
 const MARGIN_CHUNKS = 10;
-// From strict to generous. A day of real classes decides which one becomes the rule.
-const THRESHOLDS = [50, 30, 15] as const;
+// From strict to generous. The last two also keep held notes, so recitation survives. A day of real classes decides.
+const RULES: ReadonlyArray<{ name: string; talking: number; note?: number }> = [
+  { name: "50", talking: 0.5 },
+  { name: "30", talking: 0.3 },
+  { name: "15", talking: 0.15 },
+  { name: "15_note90", talking: 0.15, note: 0.9 },
+  { name: "15_note80", talking: 0.15, note: 0.8 },
+];
 const MAX_LISTED_WORDS = 12;
 
 let detector: SpeechDetector | undefined;
 
 /**
  * Says what a batch would have cost and lost had only talking been sent, without changing what is sent: the time kept and
- * the words outside it at each threshold, and the scripts the words are in. Counts and times only, never a word.
+ * the words outside it under each rule, and the scripts the words are in. Counts and times only, never a word.
  */
 export async function measureSpeech(audio: Uint8Array, maxSeconds: number, result: ProviderResult): Promise<Record<string, string | number>> {
   const startedAt = performance.now();
@@ -23,16 +30,18 @@ export async function measureSpeech(audio: Uint8Array, maxSeconds: number, resul
   const pcm = await decode(audioPackets, preSkipTicks, playableTicks);
   detector ??= SpeechDetector.load();
   const probabilities = detector.probabilities(pcm);
+  const pitch = voicePitch(pcm);
   const words = result.words ?? [];
   const sentMs = Math.round(playableTicks / 48);
   const fields: Record<string, string | number> = { sent_ms: sentMs, words: words.length, ...wordsByScript(words) };
-  for (const threshold of THRESHOLDS) {
-    const kept = keptChunks(probabilities, threshold / 100);
+  for (const { name, talking, note } of RULES) {
+    const notes = note === undefined ? undefined : heldNotes(pitch, note);
+    const kept = withMargin(probabilities.map((probability, index) => (probability >= talking || notes?.[index] === 1 ? 1 : 0)));
     const lost = words.filter((word) => kept[Math.floor(packedSeconds((word.startSeconds + word.endSeconds) / 2, spans) / CHUNK_SECONDS)] !== 1);
-    fields[`kept_ms_${threshold}`] = Math.min(sentMs, Math.round(kept.reduce((sum, keep) => sum + keep, 0) * CHUNK_SECONDS * 1_000));
-    fields[`lost_words_${threshold}`] = lost.length;
+    fields[`kept_ms_${name}`] = Math.min(sentMs, Math.round(kept.reduce((sum, keep) => sum + keep, 0) * CHUNK_SECONDS * 1_000));
+    fields[`lost_words_${name}`] = lost.length;
     // Where they are in the microphone's sound, so a lost word can be looked up in the finished transcript.
-    fields[`lost_at_ms_${threshold}`] = lost
+    fields[`lost_at_ms_${name}`] = lost
       .slice(0, MAX_LISTED_WORDS)
       .map((word) => Math.round(word.startSeconds * 1_000))
       .join(" ");
@@ -53,11 +62,11 @@ async function decode(packets: Uint8Array[], preSkipTicks: number, playableTicks
   }
 }
 
-/** 1 for each chunk within the margin of one that reaches the threshold. */
-function keptChunks(probabilities: Float32Array, threshold: number): Uint8Array {
-  const kept = new Uint8Array(probabilities.length);
-  probabilities.forEach((probability, index) => {
-    if (probability >= threshold) kept.fill(1, Math.max(0, index - MARGIN_CHUNKS), index + MARGIN_CHUNKS + 1);
+/** 1 for each chunk within the margin of one that is wanted. */
+function withMargin(wanted: Float32Array): Uint8Array {
+  const kept = new Uint8Array(wanted.length);
+  wanted.forEach((want, index) => {
+    if (want === 1) kept.fill(1, Math.max(0, index - MARGIN_CHUNKS), index + MARGIN_CHUNKS + 1);
   });
   return kept;
 }

@@ -16,7 +16,7 @@ function heard(...words: Array<[start: number, word: string]>): ProviderResult {
 describe("measuring what sending only talking would save", () => {
   it("keeps the talking, drops the noise and says where words would be lost, without naming them", async () => {
     const fields = await measureSpeech(talkingThenNoise, 60, heard([2, "secret"], [3, "سلام"], [6.5, "thanks"]));
-    expect(fields).toMatchObject({ words: 3, latin_words: 2, arabic_words: 1, devanagari_words: 0, lost_words_50: 1, lost_at_ms_50: "6500" });
+    expect(fields).toMatchObject({ words: 3, latin_words: 2, arabic_words: 1, devanagari_words: 0, lost_words_50: 1, lost_at_ms_50: "6500", lost_words_15_note80: 1 });
     expect(fields.sent_ms).toBeGreaterThan(8_000);
     expect(fields.kept_ms_50).toBeGreaterThan(3_000);
     expect(fields.kept_ms_50).toBeLessThan(4_800);
@@ -27,6 +27,8 @@ describe("measuring what sending only talking would save", () => {
     // The batch holds 0.84 to 2.16 s and 4.34 to 5.66 s of the microphone's sound; its frame repeated is a hum, not talking.
     const fields = await measureSpeech(directOgg(), 60, heard([1, "a"], [5, "b"]));
     expect(fields).toMatchObject({ sent_ms: 2_640, kept_ms_50: 0, lost_words_50: 2, lost_at_ms_50: "1000 5000" });
+    // A hum is a held note, so the rules made for recitation keep it.
+    expect(fields).toMatchObject({ lost_words_15_note90: 0, lost_words_15_note80: 0 });
   });
 
   it("only logs a measurement that failed, and leaves it out when the function is nearly out of time", async () => {
