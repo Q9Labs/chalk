@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 6.6.11
 
-- A PDF or image presented on the Board shows in the app, with everything written on it. Before, app users saw an empty Board. The page follows the presenter's page turns, zoom and scrolling. Anyone can turn the page, pinch, drag or double-tap to look for themselves, and "Back to" the presenter follows again. Drawing on the file, presenting one and taking one down still need the web app.
-- A tile that left the call view within a fifth of a second of appearing could stay behind the other tiles for the rest of the call. It is now always removed.
+- A PDF or image presented on the Board shows in the app, with everything written on it. Before, app users saw an empty Board. The page follows the presenter's page turns, zoom and scrolling. Anyone can turn the page, pinch, drag or double-tap to look for themselves, and "Back to" the presenter follows again. Drawing on the file, presenting one and taking one down still need the web app (#2288).
+- A tile that left the call view within a fifth of a second of appearing could stay behind the other tiles for the rest of the call. It is now always removed (#2288).
 
 ## 6.6.10
 
