@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `shownPlace`, `leavePresenter`, `boardDocument`, `pageMiddle` and `scrollToMiddle` hold the rules for following a presented file, so the web and the app follow the presenter the same way.
+
 ## 6.6.10
 
 - A call whose Sync connection goes silent replaces it after 10 to 15 seconds instead of 60. The microphone and camera stay on when sound and picture never stopped (#2279).

@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
-import { boardDocument, documentItemId, type StageDocument } from "../stage/stage-items";
+import { boardDocument } from "@q9labsai/chalk-client";
+import { documentItemId, type StageDocument } from "../stage/stage-items";
 
 export interface SpaceViewControlBarActionOptions {
   readonly choosePresentFiles: () => Promise<void>;

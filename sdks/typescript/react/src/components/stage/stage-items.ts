@@ -1,4 +1,4 @@
-import type { PresentingView } from "@q9labsai/chalk-client";
+import { boardDocument, type PresentingView } from "@q9labsai/chalk-client";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 
 export type StageLayout = "grid" | "focus";
@@ -31,13 +31,6 @@ export type StageItem =
 export type ContentItem = Extract<StageItem, { readonly kind: "screen-share" | "whiteboard" | "document" }>;
 
 export const documentItemId = (documentId: string): string => `document:${documentId}`;
-
-/** The file on the Board: the one most recently put there. */
-export function boardDocument(documents: readonly StageDocument[]): StageDocument | undefined {
-  let newest: StageDocument | undefined;
-  for (const document of documents) if (!newest || document.startedAtMs >= newest.startedAtMs) newest = document;
-  return newest;
-}
 
 /** The Board is one Stage item: a file on it shows in place of the blank board, and removing the file brings the drawing back. */
 export function buildStageItems(participants: readonly Participant[], whiteboardOpen: boolean, documents: readonly StageDocument[] = []): StageItem[] {

@@ -105,6 +105,8 @@ export const fixed = {
   /** QR codes stay black on white in both themes so every camera reads them. */
   qrLight: "#FFFFFF",
   qrDark: "#000000",
+  /** A page of a shared file is paper in both themes, behind pictures with see-through parts too. */
+  paper: "#FFFFFF",
   shadow: "#000000",
   transparent: "transparent",
   /** The selected segment of a compact segmented control. */

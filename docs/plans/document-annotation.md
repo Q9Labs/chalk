@@ -21,5 +21,5 @@ The drawing model, tools and toolbar are screen annotation's. A Document page is
 ## Open work
 
 1. Recordings do not render Documents yet; the recording renderer skips Document Stage items. Once Documents are recorded, their marks should follow through a sidecar timeline like screen annotation's.
-2. Native clients (React Native) do not show Document marks yet.
+2. React Native shows Documents and their marks, but cannot draw on them, present one or take one down yet.
 3. Side-strip thumbnails show the page without marks.

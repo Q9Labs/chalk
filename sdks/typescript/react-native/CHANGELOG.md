@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A PDF or image presented on the Board shows in the app, with everything written on it. Before, app users saw an empty Board. The page follows the presenter's page turns, zoom and scrolling. Anyone can turn the page, pinch, drag or double-tap to look for themselves, and "Back to" the presenter follows again. Drawing on the file, presenting one and taking one down still need the web app.
+- A tile that left the call view within a fifth of a second of appearing could stay behind the other tiles for the rest of the call. It is now always removed.
+
 ## 6.6.10
 
 - A call whose Sync connection goes silent replaces it after 10 to 15 seconds instead of 60. The microphone and camera stay on when sound and picture never stopped (#2279).

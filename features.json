@@ -809,6 +809,7 @@
         "sdks/typescript/client/src/presenting",
         "sdks/typescript/client/src/space-client/presenting-controller.test.ts",
         "sdks/typescript/client/src/space-client/presenting-controller.ts",
+        "sdks/typescript/react-native/src/presenting",
         "sdks/typescript/react/src/components/stage/DocumentView.tsx",
         "sdks/typescript/react/src/components/stage/presenting-files.ts",
         "scripts/codegen/presenting-files.mjs",

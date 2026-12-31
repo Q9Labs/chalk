@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import type { PresentingView } from "@q9labsai/chalk-client";
+import { pageMiddle, scrollToMiddle, type PageAxis, type PresentingView } from "@q9labsai/chalk-client";
 
-/** A page point counts in 65,535ths of the page, as the ink on it does. */
-const PAGE_UNITS = 65_535;
 const START: PresentingView = { x: 0, y: 0 };
 /** A scroll position can be read back up to a pixel away from where it was put. */
 const SAME_PX = 1;
@@ -10,36 +8,6 @@ const SAME_PX = 1;
 const REPORT_MS = 400;
 /** The part of the way left that one frame of a glide covers. */
 const GLIDE = 0.2;
-
-export interface ScrollAxis {
-  readonly scroll: number;
-  /** The visible length. */
-  readonly room: number;
-  /** The length of everything that scrolls, and where the page lies in it. */
-  readonly content: number;
-  readonly pageStart: number;
-  readonly pageLength: number;
-}
-
-/**
- * The page point in the middle of the visible part. Screens differ in shape, so an edge that shows is reported as that
- * edge: a presenter at the top of the page has everyone at the top.
- */
-export function middleOf({ scroll, room, content, pageStart, pageLength }: ScrollAxis): number {
-  const end = content - room;
-  if (end <= SAME_PX) return Math.round(PAGE_UNITS / 2);
-  if (scroll <= SAME_PX) return 0;
-  if (scroll >= end - SAME_PX) return PAGE_UNITS;
-  return Math.min(PAGE_UNITS, Math.max(0, Math.round(((scroll + room / 2 - pageStart) / pageLength) * PAGE_UNITS)));
-}
-
-/** The scroll position that puts `middle` in the middle, as far as the page reaches. */
-export function scrollFor({ room, content, pageStart, pageLength }: Omit<ScrollAxis, "scroll">, middle: number): number {
-  const end = Math.max(0, content - room);
-  if (middle <= 0) return 0;
-  if (middle >= PAGE_UNITS) return end;
-  return Math.min(end, Math.max(0, pageStart + (middle / PAGE_UNITS) * pageLength - room / 2));
-}
 
 export interface PageScrollInput {
   readonly page: number;
@@ -113,7 +81,7 @@ export class PageScroll {
     this.#left = element.scrollLeft;
     this.#top = element.scrollTop;
     const { x, y } = axes(element);
-    this.#middle = { x: middleOf(x), y: middleOf(y) };
+    this.#middle = { x: pageMiddle(x), y: pageMiddle(y) };
     this.#input.onMove?.();
     this.#report();
   };
@@ -150,8 +118,8 @@ export class PageScroll {
     if (!element) return false;
     const { x, y } = axes(element);
     const middle = this.#middle ?? START;
-    const left = scrollFor(x, middle.x) - x.scroll;
-    const top = scrollFor(y, middle.y) - y.scroll;
+    const left = scrollToMiddle(x, middle.x) - x.scroll;
+    const top = scrollToMiddle(y, middle.y) - y.scroll;
     const last = part === 1 || (Math.abs(left) <= SAME_PX && Math.abs(top) <= SAME_PX);
     element.scrollLeft = x.scroll + left * (last ? 1 : part);
     element.scrollTop = y.scroll + top * (last ? 1 : part);
@@ -181,7 +149,7 @@ function samePlace(one: PresentingView | null, other: PresentingView | null): bo
   return a.x === b.x && a.y === b.y;
 }
 
-function axes(element: HTMLElement): { readonly x: ScrollAxis; readonly y: ScrollAxis } {
+function axes(element: HTMLElement): { readonly x: PageAxis; readonly y: PageAxis } {
   const page = element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element;
   return {
     x: { scroll: element.scrollLeft, room: element.clientWidth, content: element.scrollWidth, pageStart: page.offsetLeft, pageLength: page.offsetWidth },

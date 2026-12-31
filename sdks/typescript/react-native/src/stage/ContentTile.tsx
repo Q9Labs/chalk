@@ -17,13 +17,13 @@ import { AnnotationVideoView } from "../screen-annotation/AnnotationVideoView";
 import { AnnotationDock, useAnnotationPeople } from "../screen-annotation/AnnotationDock";
 import { matchLayer, type StageAnnotation } from "../screen-annotation/model";
 import { useNativeAnnotationSource } from "../screen-annotation/use-native-annotation-source";
+import { PresentedFile } from "../presenting/PresentedFile";
 import { useTheme } from "../theme/theme";
 import { radii } from "../theme/tokens";
 import { closeNativeBoard } from "../whiteboard/board-presentation";
+import type { SharedContent } from "./shared-content";
 import { useStageView } from "./stage-view";
 import { useSpaceSelector } from "./space-selector";
-
-export type SharedContent = { readonly kind: "screen"; readonly sharerId: string } | { readonly kind: "board" };
 
 export type ContentTileProps = {
   readonly annotation?: StageAnnotation;
@@ -35,14 +35,20 @@ export type ContentTileProps = {
   readonly onShowInSpotlight: () => void;
 };
 
-/** The shared screen or board as one stage tile (`.tile.content`), kept mounted while it moves. */
+/** The shared screen, board or file as one stage tile (`.tile.content`), kept mounted while it moves. */
 export const ContentTile = memo(function ContentTile({ annotation, content, inner, mini, onShowInSpotlight }: ContentTileProps): React.JSX.Element {
   const { colors } = useTheme();
   const tileStyle = [styles.tile, { backgroundColor: colors.tile }];
   const tileRef = useMeasuredRef<View>("tile.content", tileStyle);
   return (
     <View ref={tileRef} style={tileStyle} testID="tile.content">
-      {content.kind === "screen" ? <ScreenShare annotation={annotation} inner={inner} mini={mini} onShowInSpotlight={onShowInSpotlight} sharerId={content.sharerId} /> : <Board mini={mini} onShowInSpotlight={onShowInSpotlight} />}
+      {content.kind === "screen" ? (
+        <ScreenShare annotation={annotation} inner={inner} mini={mini} onShowInSpotlight={onShowInSpotlight} sharerId={content.sharerId} />
+      ) : content.kind === "file" ? (
+        <PresentedFile documentId={content.documentId} height={inner.height} mini={mini} onShowInSpotlight={onShowInSpotlight} width={inner.width} />
+      ) : (
+        <Board mini={mini} onShowInSpotlight={onShowInSpotlight} />
+      )}
     </View>
   );
 });
