@@ -7,7 +7,7 @@ export { ParticipantGrid } from "./participant-grid/ParticipantGrid";
 export type { Participant, ParticipantGridProps } from "./participant-grid/ParticipantGrid";
 export { Stage } from "./stage/Stage";
 export type { StageProps } from "./stage/Stage";
-export { buildStageItems } from "./stage/stage-items";
+export { buildStageItems } from "./stage/build-stage-items";
 export type { StageItem, StageLayout } from "./stage/stage-items";
 export { RecordingSpaceView } from "./space-view/RecordingSpaceView";
 export type { RecordingMediaRenderContext, RecordingSpaceViewProps } from "./space-view/RecordingSpaceView";
