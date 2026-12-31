@@ -101,6 +101,54 @@ it.each([false, true])("refreshes this tab's seat after a sibling join, recoveri
   ]);
 });
 
+it("keeps renewing an owner's seat past the deadline it was sealed under, once the call was extended", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-22T14:58:00Z"));
+  const env = testEnv();
+  const tenantId = Schema.decodeUnknownSync(TenantIdSchema)(ids.tenantId);
+  const participantId = "44444444-4444-4444-8444-444444444444";
+  const identity: Identity = { provider: "google", userId: "owner", sessionId: "session", name: "Owner", email: "owner@example.test", avatarUrl: null, expiresAt: Date.parse("2026-10-22T20:00:00Z") };
+  let deadline = "2026-10-22T15:00:00Z";
+  const api = await Effect.runPromise(
+    createChalkEffectClient({
+      baseUrl: env.CHALK_API_ORIGIN,
+      fetch: async (input, init) => {
+        if (new Request(input, init).method === "GET")
+          return Response.json({
+            id: ids.episodeId,
+            tenant_id: tenantId,
+            space_id: ids.spaceId,
+            status: "active",
+            config_snapshot: { maximum_episode_duration_seconds: 86400 },
+            metadata: {},
+            created_at: "2026-10-22T14:00:00Z",
+            started_at: "2026-10-22T14:00:00Z",
+            updated_at: "2026-10-22T14:00:00Z",
+            deadline_at: deadline,
+            deadline_generation: 1,
+          });
+        const expires_at = new Date(Date.now() + 300_000).toISOString();
+        return Response.json(
+          {
+            subject: { tenant_id: tenantId, space_id: ids.spaceId, episode_id: ids.episodeId, participant_id: participantId, participant_generation: 1 },
+            sync: { token: "sync", expires_at },
+            media: { token: "media", expires_at, provider: mediaProvider, client_payload: { connectionId: "connection" } },
+          },
+          { status: 201 },
+        );
+      },
+    }),
+  );
+  const engine = { api, tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: "https://api.example.test/mcp" };
+  const request = await requestWithSeats(env, identity, { ...ids, participantId, siblingId: "55555555-5555-4555-8555-555555555555" });
+  const refresh = { action: "refresh-access", spaceId: ids.spaceId, joinKey: participantId, currentMediaToken: "media" } as const;
+  const { ownerSeat } = (await (await ownerAccess(request, env, engine, identity, refresh)).json()) as { ownerSeat: string };
+
+  // The host adds time after that renewal, and the next one falls after the old deadline.
+  deadline = "2026-10-22T15:30:00Z";
+  clock.mockReturnValue(Date.parse("2026-10-22T15:02:00Z"));
+  expect((await ownerAccess(request, env, engine, identity, { ...refresh, ownerSeat })).status).toBe(200);
+});
+
 const ids = { tenantId: "11111111-1111-4111-8111-111111111111", spaceId: "22222222-2222-4222-8222-222222222222", episodeId: "33333333-3333-4333-8333-333333333333" } as const;
 // The previous release derived this version 5 seat for the same owner, Space, Episode and join key.
 const previousSeat = "a7171b1f-41ff-5db7-bf34-8f2252159a14";
