@@ -198,7 +198,9 @@ A loudness level can't tell talking from a fan or a street, so noise is
 submitted and paid for too. To see what sending only talking would save, the
 dispatcher runs Silero VAD over each Ogg batch after its transcript is stored
 and logs `speech_shadow`: the time submitted, the time a person is talking at
-three thresholds, and how many of MAI's words fall outside it and when. The log
+three thresholds, and how many of MAI's words fall outside it and when. Silero
+misses most of a melodic Quran recitation, so two more rules (`15_note90` and
+`15_note80`) also keep any note held for 160 ms at the pitch of a voice. The log
 holds no words, nothing submitted changes, and a failed measurement only logs
 `speech_shadow_failed`.
 
