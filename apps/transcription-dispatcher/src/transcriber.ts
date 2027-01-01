@@ -86,13 +86,18 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
 }
 
 // After the customer's words are stored, so neither its time nor its failure can cost a transcript.
-export async function logSpeech(jobId: string, audio: Uint8Array, result: ProviderResult, context: DispatcherContext, { measureSpeech, config }: DispatcherDependencies, logger: DispatcherLogger): Promise<void> {
-  if (measureSpeech === undefined || context.getRemainingTimeInMillis() < config.timeoutReserveMs) return;
-  try {
-    logger.info("speech_shadow", { job_id: jobId, ...(await measureSpeech(audio, config.provider.maxAudioSeconds, result)) });
-  } catch (error) {
-    logger.warn("speech_shadow_failed", { job_id: jobId, reason: failureReason(error) });
-  }
+export async function logSpeech(jobId: string, audio: Uint8Array, result: ProviderResult, context: DispatcherContext, { measureSpeech, tryCheaperModel, config }: DispatcherDependencies, logger: DispatcherLogger): Promise<void> {
+  const log = async (event: string, measure: () => Promise<Record<string, string | number> | undefined> | undefined) => {
+    if (context.getRemainingTimeInMillis() < config.timeoutReserveMs) return;
+    try {
+      const fields = await measure();
+      if (fields !== undefined) logger.info(event, { job_id: jobId, ...fields });
+    } catch (error) {
+      logger.warn(`${event}_failed`, { job_id: jobId, reason: failureReason(error) });
+    }
+  };
+  await log("speech_shadow", () => measureSpeech?.(audio, config.provider.maxAudioSeconds, result));
+  await log("model_trial", () => tryCheaperModel?.(jobId, audio, result));
 }
 
 function measuredAudioMs(assignment: TranscriptionAssignment): number {

@@ -110,6 +110,8 @@ export interface DispatcherDependencies {
   fetch: typeof fetch;
   /** Measures a finished batch for the log; its outcome never touches the job (see speech-shadow.ts). */
   measureSpeech?: (audio: Uint8Array, maxSeconds: number, result: ProviderResult) => Promise<Record<string, string | number>>;
+  /** Compares a cheaper model on a sample of finished batches, for the log only (see model-trial.ts). */
+  tryCheaperModel?: (jobId: string, audio: Uint8Array, result: ProviderResult) => Promise<Record<string, string | number> | undefined>;
   logger?: DispatcherLogger;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
