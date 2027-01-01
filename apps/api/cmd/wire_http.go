@@ -18,6 +18,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/scheduledepisodes"
 )
 
+// idleTimeout is longer than the 90 seconds cloudflared keeps an unused connection for, so cloudflared is
+// always the side that closes it. When the API closed first, a request sent at that moment got a 502.
+const idleTimeout = 2 * time.Minute
+
 func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Server, error) {
 	var reportSender problemreports.Sender
 	if reportAdapter != nil {
@@ -73,7 +77,7 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 		ReadTimeout:       15 * time.Second,
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    1 << 20,
 	}, nil
 }
