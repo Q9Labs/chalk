@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { inviteCredential } from "./invite-credential.mjs";
+import { keyExpiry } from "./key-expiry.mjs";
 
 /** Part of the dashboard end-to-end journey. */
 export async function knockChecks(h, s) {
@@ -64,7 +65,7 @@ export async function keyChecks(h, s) {
   const { post } = h;
   const { ada, session } = s;
 
-  const keyResponse = await post(ada, "/dashboard-api/developer", { action: "create-key", name: "Test", scopes: ["spaces:read"], expiresAt: "2027-01-01T00:00:00Z", idempotencyKey: crypto.randomUUID() }, session.csrfToken);
+  const keyResponse = await post(ada, "/dashboard-api/developer", { action: "create-key", name: "Test", scopes: ["spaces:read"], expiresAt: keyExpiry(), idempotencyKey: crypto.randomUUID() }, session.csrfToken);
   assert.equal(keyResponse.status, 200, await keyResponse.clone().text());
   const createdKey = await keyResponse.json();
   const keyId = createdKey.id;
@@ -82,7 +83,7 @@ export async function keyChecks(h, s) {
 export async function webhookChecks(h, s) {
   const { unsupportedBodies, sql, post } = h;
   const { ada, session } = s;
-  assert.equal((await post(ada, "/dashboard-api/developer", { action: "create-key", name: "Escalation", scopes: ["tenants:write"], expiresAt: "2027-01-01T00:00:00Z", idempotencyKey: crypto.randomUUID() }, session.csrfToken)).status, 400);
+  assert.equal((await post(ada, "/dashboard-api/developer", { action: "create-key", name: "Escalation", scopes: ["tenants:write"], expiresAt: keyExpiry(), idempotencyKey: crypto.randomUUID() }, session.csrfToken)).status, 400);
   const hookResponse = await post(ada, "/dashboard-api/developer", { action: "create-webhook", name: "Test", url: "https://example.com/hook?token=fixture-webhook-url-credential", enabled: true, eventTypes: ["episode.ended"], idempotencyKey: crypto.randomUUID() }, session.csrfToken);
   assert.equal(hookResponse.status, 200, await hookResponse.clone().text());
   const hook = (await hookResponse.json()).webhook;
