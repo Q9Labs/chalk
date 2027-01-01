@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { keyExpiry } from "./key-expiry.mjs";
 
 /** Part of the dashboard end-to-end journey. */
 export async function historyChecks(h, s) {
@@ -195,7 +196,7 @@ values(gen_random_uuid(),'${freshRecordingId}','${firstTenant}',0,1,0,1000,0,100
       },
     ]),
     ...["transcript-document", "delete-transcript"].map((action) => ["past-session", { action, spaceId: foreign.spaceId, episodeId: foreign.episodeId, transcriptId: foreign.transcriptId }]),
-    ["developer", { action: "rotate-key", keyId: foreign.keyId, expiresAt: "2027-01-01T00:00:00Z", idempotencyKey: crypto.randomUUID() }],
+    ["developer", { action: "rotate-key", keyId: foreign.keyId, expiresAt: keyExpiry(), idempotencyKey: crypto.randomUUID() }],
     ["developer", { action: "revoke-key", keyId: foreign.keyId }],
     ["developer", { action: "update-webhook", webhookId: foreign.webhookId, name: "Test", url: "https://example.test/hook", enabled: true, eventTypes: ["episode.ended"], revision: 1, idempotencyKey: crypto.randomUUID() }],
     ["developer", { action: "delete-webhook", webhookId: foreign.webhookId, revision: 1, idempotencyKey: crypto.randomUUID() }],

@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { keyExpiry } from "./key-expiry.mjs";
 
 /** Part of the dashboard end-to-end journey. */
 export async function homeChecks(h, s) {
@@ -59,7 +60,7 @@ export async function endChecks(h, s) {
   assert.equal(expired.status, 401);
   assert.equal((await expired.json()).error.code, "sign_in_required");
   const sensitiveOffset = requests.length;
-  assert.equal((await post(ada, "/dashboard-api/developer", { action: "create-key", name: "Test", scopes: ["spaces:read"], expiresAt: "2027-01-01T00:00:00Z", idempotencyKey: crypto.randomUUID() }, session.csrfToken)).status, 401);
+  assert.equal((await post(ada, "/dashboard-api/developer", { action: "create-key", name: "Test", scopes: ["spaces:read"], expiresAt: keyExpiry(), idempotencyKey: crypto.randomUUID() }, session.csrfToken)).status, 401);
   assert.equal(requests.length, sensitiveOffset);
   assert.equal((await post(ada, "/auth/sign-out", {}, session.csrfToken)).status, 200);
   assert.equal((await ada.request("/auth/session")).status, 401);
