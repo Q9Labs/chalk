@@ -7,8 +7,8 @@ const IN_SAMPLE = "00000014-0000-4000-8000-000000000000";
 const OUT_OF_SAMPLE = "00000015-0000-4000-8000-000000000000";
 const sentence = "Okay, so today we're going to read the next page together and then you will answer all of the questions about it".split(" ");
 
-function heard(words: string[]): ProviderResult {
-  return { text: words.join(" "), segments: [], words: words.map((word, index) => ({ startSeconds: index, endSeconds: index + 0.5, word })), provider: "openrouter", model: "model", versionContract: "v1" };
+function heard(words: string[], language = "en"): ProviderResult {
+  return { text: words.join(" "), language, segments: [], provider: "openrouter", model: "model", versionContract: "v1" };
 }
 
 function openRouter(reply: () => Response) {
@@ -30,10 +30,11 @@ describe("trying a cheaper model on batches that are already transcribed", () =>
     expect(requests).toEqual([expect.objectContaining({ model: "cohere/transcribe-2-nano", language: "en", provider: { zdr: true, data_collection: "deny" } })]);
   });
 
-  it("sends nothing for a batch outside the sample, with other scripts or with few words", async () => {
+  it("sends nothing for a batch outside the sample, in another language or script, or with few words", async () => {
     const { requests, options } = openRouter(() => Response.json({}));
     expect(await tryCheaperModel(OUT_OF_SAMPLE, new Uint8Array(), heard(sentence), options)).toBeUndefined();
     expect(await tryCheaperModel(IN_SAMPLE, new Uint8Array(), heard([...sentence, "سلام"]), options)).toBeUndefined();
+    expect(await tryCheaperModel(IN_SAMPLE, new Uint8Array(), heard(sentence, "es"), options)).toBeUndefined();
     expect(await tryCheaperModel(IN_SAMPLE, new Uint8Array(), heard(sentence.slice(0, 5)), options)).toBeUndefined();
     expect(requests).toEqual([]);
   });
