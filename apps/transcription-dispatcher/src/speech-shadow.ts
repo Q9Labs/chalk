@@ -6,15 +6,26 @@ import { heldNotes, voicePitch } from "./steady-voice.js";
 
 const TICKS_PER_SAMPLE = 48_000 / DETECTOR_RATE;
 const CHUNK_SECONDS = CHUNK_SAMPLES / DETECTOR_RATE;
-// Sound this close to a talking chunk is kept too, so a word's soft start and end stay.
+// Sound this close to a wanted chunk is kept too, so a word's soft start and end stay.
 const MARGIN_CHUNKS = 10;
-// From strict to generous. The last two also keep held notes, so recitation survives. A day of real classes decides.
-const RULES: ReadonlyArray<{ name: string; talking: number; note?: number }> = [
-  { name: "50", talking: 0.5 },
-  { name: "30", talking: 0.3 },
-  { name: "15", talking: 0.15 },
-  { name: "15_note90", talking: 0.15, note: 0.9 },
+const WIDE_MARGIN_CHUNKS = 31;
+/** A chunk is wanted for sounding like talking, for a held note (recitation), or for being nearly as loud as the talking around it. */
+interface Rule {
+  name: string;
+  talking: number;
+  note: number;
+  /** How many dB below the batch's talking still count as loud. */
+  loud?: number;
+  margin?: number;
+}
+// The first lost 0.24% of a day's words, mostly whole lines of Arabic. The others each loosen one thing, to see which one keeps those.
+const RULES: readonly Rule[] = [
   { name: "15_note80", talking: 0.15, note: 0.8 },
+  { name: "05_note80", talking: 0.05, note: 0.8 },
+  { name: "15_note60", talking: 0.15, note: 0.6 },
+  { name: "loud15", talking: 0.15, note: 0.8, loud: 15 },
+  { name: "loud25", talking: 0.15, note: 0.8, loud: 25 },
+  { name: "wide", talking: 0.05, note: 0.6, margin: WIDE_MARGIN_CHUNKS },
 ];
 const MAX_LISTED_WORDS = 12;
 
@@ -31,20 +42,31 @@ export async function measureSpeech(audio: Uint8Array, maxSeconds: number, resul
   detector ??= SpeechDetector.load();
   const probabilities = detector.probabilities(pcm);
   const pitch = voicePitch(pcm);
+  const levels = loudness(pcm);
+  const talkingLevel = median(levels.filter((_, index) => probabilities[index]! >= 0.5));
   const words = result.words ?? [];
   const sentMs = Math.round(playableTicks / 48);
   const fields: Record<string, string | number> = { sent_ms: sentMs, words: words.length, ...wordsByScript(words) };
-  for (const { name, talking, note } of RULES) {
-    const notes = note === undefined ? undefined : heldNotes(pitch, note);
-    const kept = withMargin(probabilities.map((probability, index) => (probability >= talking || notes?.[index] === 1 ? 1 : 0)));
-    const lost = words.filter((word) => kept[Math.floor(packedSeconds((word.startSeconds + word.endSeconds) / 2, spans) / CHUNK_SECONDS)] !== 1);
+  const chunkOf = (word: ProviderWord) => Math.floor(packedSeconds((word.startSeconds + word.endSeconds) / 2, spans) / CHUNK_SECONDS);
+  for (const { name, talking, note, loud, margin } of RULES) {
+    const notes = heldNotes(pitch, note);
+    const floor = loud === undefined || talkingLevel === undefined ? Infinity : talkingLevel - loud;
+    const kept = withMargin(
+      probabilities.map((probability, index) => (probability >= talking || notes[index] === 1 || levels[index]! >= floor ? 1 : 0)),
+      margin ?? MARGIN_CHUNKS,
+    );
+    const lost = words.filter((word) => kept[chunkOf(word)] !== 1);
     fields[`kept_ms_${name}`] = Math.min(sentMs, Math.round(kept.reduce((sum, keep) => sum + keep, 0) * CHUNK_SECONDS * 1_000));
     fields[`lost_words_${name}`] = lost.length;
-    // Where they are in the microphone's sound, so a lost word can be looked up in the finished transcript.
-    fields[`lost_at_ms_${name}`] = lost
-      .slice(0, MAX_LISTED_WORDS)
-      .map((word) => Math.round(word.startSeconds * 1_000))
-      .join(" ");
+    if (name !== RULES[0]!.name) continue;
+    // Where they are in the microphone's sound, so a lost word can be looked up in the finished transcript, and why the
+    // rule missed each: its chance of being talking, its pitch, and its level against the batch's talking, in dB.
+    const listed = lost.slice(0, MAX_LISTED_WORDS);
+    const each = (value: (chunk: number, word: ProviderWord) => number | string) => listed.map((word) => value(chunkOf(word), word)).join(" ");
+    fields.lost_at_ms = each((_, word) => Math.round(word.startSeconds * 1_000));
+    fields.lost_talking = each((chunk) => probabilities[chunk]?.toFixed(2) ?? "-");
+    fields.lost_pitch = each((chunk) => pitch[chunk]?.toFixed(2) ?? "-");
+    fields.lost_level = each((chunk) => (talkingLevel === undefined ? "-" : Math.round(levels[chunk]! - talkingLevel)));
   }
   return { ...fields, took_ms: Math.round(performance.now() - startedAt) };
 }
@@ -62,11 +84,25 @@ async function decode(packets: Uint8Array[], preSkipTicks: number, playableTicks
   }
 }
 
+/** Each chunk's level in dB. */
+function loudness(pcm: Float32Array): Float32Array {
+  const levels = new Float32Array(Math.ceil(pcm.length / CHUNK_SAMPLES));
+  for (let chunk = 0; chunk < levels.length; chunk++) {
+    const samples = pcm.subarray(chunk * CHUNK_SAMPLES, (chunk + 1) * CHUNK_SAMPLES);
+    levels[chunk] = 10 * Math.log10(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length + 1e-10);
+  }
+  return levels;
+}
+
+function median(values: Float32Array): number | undefined {
+  return Float32Array.from(values).sort()[Math.floor(values.length / 2)];
+}
+
 /** 1 for each chunk within the margin of one that is wanted. */
-function withMargin(wanted: Float32Array): Uint8Array {
+function withMargin(wanted: Float32Array, margin: number): Uint8Array {
   const kept = new Uint8Array(wanted.length);
   wanted.forEach((want, index) => {
-    if (want === 1) kept.fill(1, Math.max(0, index - MARGIN_CHUNKS), index + MARGIN_CHUNKS + 1);
+    if (want === 1) kept.fill(1, Math.max(0, index - margin), index + margin + 1);
   });
   return kept;
 }

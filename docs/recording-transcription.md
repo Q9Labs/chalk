@@ -197,12 +197,20 @@ the sum of OpenRouter's `usage.cost` in USD.
 A loudness level can't tell talking from a fan or a street, so noise is
 submitted and paid for too. To see what sending only talking would save, the
 dispatcher runs Silero VAD over each Ogg batch after its transcript is stored
-and logs `speech_shadow`: the time submitted, the time a person is talking at
-three thresholds, and how many of MAI's words fall outside it and when. Silero
-misses most of a melodic Quran recitation, so two more rules (`15_note90` and
-`15_note80`) also keep any note held for 160 ms at the pitch of a voice. The log
-holds no words, nothing submitted changes, and a failed measurement only logs
-`speech_shadow_failed`.
+and logs `speech_shadow`: the time submitted, the time each rule would keep, and
+how many of MAI's words fall outside it. Silero misses most of a melodic Quran
+recitation, so every rule also keeps any note held for 160 ms at the pitch of a
+voice. On 1 January 2027 that rule (`15_note80`) kept 55% of the sound and lost
+0.24% of the words, mostly Arabic, so the other rules are looser: `05` and
+`note60` lower a threshold, `loud15` and `loud25` keep sound within 15 or 25 dB
+of the batch's talking, and `wide` keeps a second around it all. For the words
+`15_note80` loses, the log says when they are, how much they sound like talking,
+their pitch and their level. The log holds no words, nothing submitted changes,
+and a failed measurement only logs `speech_shadow_failed`.
+
+One in twenty batches that MAI heard as English also goes to Cohere Transcribe 2
+Nano, at under a third of MAI's price, with the same no-storage routing.
+`model_trial` logs how many words differ from MAI's. The transcript stays MAI's.
 
 ## Boot check
 
