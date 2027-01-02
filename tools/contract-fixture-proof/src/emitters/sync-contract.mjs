@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JsonSourceDiagnostic, LocationPreservingJsonParser } from "../json-parser.mjs";
+import { capabilityNamespace, validateCapabilities } from "./sync-capabilities.mjs";
 
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(sourceDirectory, "../../../..");
@@ -280,43 +281,7 @@ function validateSyncContractDocument(value) {
     throw new Error("Invalid sync v1 contract: state digest must declare the approved v1 SHA-256 encoding");
   }
 
-  const expectedCapabilities = [
-    "publishAudio",
-    "publishVideo",
-    "publishScreen",
-    "subscribe",
-    "raiseHand",
-    "renameSelf",
-    "sendChat",
-    "sendReaction",
-    "drawWhiteboard",
-    "manageWhiteboard",
-    "manageAdmission",
-    "assignRoles",
-    "muteOthers",
-    "stopVideoOthers",
-    "stopScreenOthers",
-    "requestMediaOthers",
-    "removeParticipant",
-    "manageRecording",
-    "startEpisode",
-    "extendEpisode",
-    "endEpisode",
-    "manageMembers",
-    "clearSpaceContent",
-    "focus.view",
-    "focus.manage",
-    "focus.exempt",
-  ];
-  const capabilities = requireArrayProperty(value, "capabilities", "capabilities are required");
-  if (JSON.stringify(capabilities) !== JSON.stringify(expectedCapabilities)) {
-    throw new Error("Invalid sync v1 contract: capability namespace must be the closed contract set");
-  }
-  // A reserved capability stays valid in a stored role, but nothing checks it.
-  const reservedCapabilities = requireArrayProperty(value, "reservedCapabilities", "reserved capabilities are required");
-  if (reservedCapabilities.some((capability) => !capabilities.includes(capability))) {
-    throw new Error("Invalid sync v1 contract: reserved capabilities must be in the capability namespace");
-  }
+  validateCapabilities(requireArrayProperty(value, "capabilities", "capabilities are required"), requireArrayProperty(value, "reservedCapabilities", "reserved capabilities are required"));
   const policy = requireObjectProperty(value, "policy", "policy is required");
   if (JSON.stringify(policy.defaultRoles) !== JSON.stringify(["owner", "collaborator", "observer"])) {
     throw new Error("Invalid sync v1 contract: default roles must be owner, collaborator, and observer");
@@ -330,7 +295,7 @@ function validateSyncContractDocument(value) {
   }
   for (const [role, roleCapabilities] of Object.entries(defaultRoleCapabilities)) {
     assertArray(roleCapabilities, `default role ${role} capabilities must be an array`);
-    if (roleCapabilities.some((capability) => typeof capability !== "string" || !expectedCapabilities.includes(capability))) {
+    if (roleCapabilities.some((capability) => typeof capability !== "string" || !capabilityNamespace.includes(capability))) {
       throw new Error(`Invalid sync v1 contract: default role ${role} contains an unknown capability`);
     }
   }
