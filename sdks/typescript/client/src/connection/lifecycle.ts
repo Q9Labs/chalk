@@ -27,7 +27,7 @@ import { callEndReason, createOutageClock, makeJoinAttempt, makeLeaveCause, tele
 import type { TelemetrySink } from "../telemetry/types";
 import { diagnosticEvent, transportEvent } from "../telemetry/events";
 import type { TransportDiagnostic } from "../transport-diagnostics";
-import { BACKGROUND_RETRY_MAX_MS, boundedInteger, MEDIA_RECOVERY_TIMEOUT_MS, recoveryDelay, recoveryPlan, SEAT_HOLD_MS, type RecoveryKind, type RecoveryPlan } from "./recovery-plan";
+import { accessExpired, BACKGROUND_RETRY_MAX_MS, boundedInteger, MEDIA_RECOVERY_TIMEOUT_MS, recoveryDelay, recoveryPlan, refreshRetryDelay, SEAT_HOLD_MS, type RecoveryKind, type RecoveryPlan } from "./recovery-plan";
 import { ConnectionError, type ConnectionFailure, type ConnectionState, type LeaveInitiator } from "./types";
 type SyncRecoveryAttempt = {
   client: ConnectionSyncClient | null;
@@ -39,7 +39,6 @@ type MediaRecoveryAttempt = {
 };
 // Sync's provider worker allows 35s for durable cleanup; leave time for its acknowledgement too.
 const LEAVE_TIMEOUT_MS = 40000;
-const REFRESH_RETRY_MS = 5000;
 const RECONNECT_GRACE_MS = 250;
 type EpisodeControl = NonNullable<V1EpisodeSnapshot["control"]>;
 export type ConnectionLifecycleCapability = {
@@ -319,10 +318,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
                       if (failure.code === "access.invalid") return yield* failForSnapshot(accessFailure(failure));
                       model.refreshFailures = Math.min(model.refreshFailures + 1, 5);
                       const expiresIn = yield* access.millisecondsUntilExpiry;
-                      const expired = expiresIn !== null && expiresIn <= 0;
-                      if (expired && !mediaCarriesCall()) return yield* failForSnapshot(lifecycleFailure("access_unavailable", true, "Your access expired before it could be renewed. Check your network and rejoin.", failure));
-                      const retryIn = Math.min(BACKGROUND_RETRY_MAX_MS, REFRESH_RETRY_MS * 2 ** (model.refreshFailures - 1));
-                      yield* scheduleRefresh(expiresIn === null || expired ? retryIn : Math.min(retryIn, expiresIn));
+                      if (accessExpired(expiresIn) && !mediaCarriesCall()) return yield* failForSnapshot(lifecycleFailure("access_unavailable", true, "Your access expired before it could be renewed. Check your network and rejoin.", failure));
+                      yield* scheduleRefresh(refreshRetryDelay(model.refreshFailures, expiresIn));
                       return;
                     }
                     model.refreshFailures = 0;
@@ -741,14 +738,16 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         Effect.suspend(() => (plan.kind === "sync" ? episodeEndedNow(episodeHasEnded, access.currentUnsafe(), platform.getEpisodeStatus) : Effect.succeed(false))).pipe(
           Effect.map((ended) => (ended ? Effect.suspend(() => (model.epoch === epoch && active(model) ? finishEpisodeEnded() : Effect.void)) : recoveryExhausted(plan, epoch, attempts))),
         );
+      /** Sync that used up its recovery budget ends nothing when it is back after all, or while working media carries the call. */
+      const syncCanWait = (): boolean => {
+        if (phaseOf("sync") !== "live") return mediaCarriesCall();
+        model.recoveryQueued = "media";
+        return true;
+      };
       const recoveryExhausted = (plan: RecoveryPlan, epoch: number, attempts: number): Effect.Effect<void> =>
         Effect.gen(function* () {
           if (model.epoch !== epoch || !active(model)) return;
-          if (plan.kind === "sync" && model.sync?.getSnapshot().connection.phase === "live") {
-            model.recoveryQueued = "media";
-            return;
-          }
-          if (plan.kind === "sync" && mediaCarriesCall()) return;
+          if (plan.kind === "sync" && syncCanWait()) return;
           const code = plan.kind === "media" ? "media_recovery_exhausted" : "sync_recovery_exhausted";
           const transport = model.sync?.getSnapshot().connection.recoveryDiagnostic ?? null;
           diagnostics.recordRecoveryExhausted({ state: model.state, epoch, code, attempts, transport, media: mediaFailure, grantedMedia: grantedMedia() });

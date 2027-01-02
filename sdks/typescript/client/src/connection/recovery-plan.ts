@@ -8,6 +8,7 @@ export const SEAT_HOLD_MS = 125000;
 // Short enough that a call is back well inside its 120 s seat once Sync or the API answers again.
 export const BACKGROUND_RETRY_MAX_MS = 15000;
 const MAX_RECOVERY_ATTEMPTS = 3;
+const REFRESH_RETRY_MS = 5000;
 
 export type RecoveryKind = "sync" | "media";
 
@@ -35,6 +36,14 @@ export function recoveryDelay(plan: RecoveryPlan, attempt: number): number {
   const mediaMinimum = [1000, 2000, 4000][attempt - 1] ?? 6000;
   // Sync drops every client at once, so its retries spread ±30% instead of redialing in lockstep.
   return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay * (0.7 + 0.6 * Math.random());
+}
+
+export const accessExpired = (expiresInMs: number | null): boolean => expiresInMs !== null && expiresInMs <= 0;
+
+/** The wait after the nth refresh of the access grant failed in a row. Access that still works is tried once more as it runs out. */
+export function refreshRetryDelay(failures: number, expiresInMs: number | null): number {
+  const retryIn = Math.min(BACKGROUND_RETRY_MAX_MS, REFRESH_RETRY_MS * 2 ** (failures - 1));
+  return expiresInMs === null || accessExpired(expiresInMs) ? retryIn : Math.min(retryIn, expiresInMs);
 }
 
 export function boundedInteger(value: number | undefined, fallback: number, minimum: number, maximum: number): number {

@@ -96,11 +96,13 @@ it("keeps the microphone on after an outage that outlasts the access grant", asy
     const media = platform.media.getSnapshot();
     platform.media.emit({ ...media, connection: { ...media.connection, phase }, callStats: callStats as ConnectionMediaSnapshot["callStats"] });
   };
-  const restart = vi.fn(async () => {
+  let restarts = 0;
+  const restart = async () => {
+    restarts += 1;
     emitMedia("recovering");
     await Promise.resolve();
     emitMedia("live");
-  });
+  };
   const media = platform.dependencies.createMediaClient(undefined as never);
   const client = createSpaceClientForPlatform(
     {
@@ -154,12 +156,12 @@ it("keeps the microphone on after an outage that outlasts the access grant", asy
     platform.emitSync({ ...platform.sync.getSnapshot(), connection: { phase: "connecting" } });
     await pass(36);
     expect(client.getSnapshot().connection.status).toBe("reconnecting");
-    expect(restart).not.toHaveBeenCalled();
+    expect(restarts).toBe(0);
     targets.length = 0;
     down = false;
     await redial();
     await pass(4);
-    expect(restart).toHaveBeenCalledTimes(1);
+    expect(restarts).toBe(1);
     expect(client.getSnapshot().connection.status).toBe("live");
     expect(targets).not.toContain(false);
   } finally {

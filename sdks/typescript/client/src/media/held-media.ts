@@ -24,19 +24,24 @@ export function createHeldMedia(now: () => number): HeldMedia {
   let seen: unknown;
   let renewing = false;
   const awake = (at: number) => at >= seenAt && at - seenAt <= AWAKE_WINDOW_MS;
+  const follow = (live: boolean) => {
+    if (!live) {
+      if (!renewing) from = null;
+      return;
+    }
+    // The new connection's first window is a whole one away, so the wait for it starts here.
+    if (renewing && awake(now())) seenAt = now();
+    renewing = false;
+  };
   return {
     observe: ({ callStats, connection }) => {
       const window = callStats?.at(-1);
-      if (connection.phase !== "live" && !renewing) from = null;
-      if (connection.phase === "live" && renewing) {
-        renewing = false;
-        // The new connection's first window is a whole one away, so the wait for it starts here.
-        if (awake(now())) seenAt = now();
-      }
+      const live = connection.phase === "live";
+      follow(live);
       if (window === undefined || window === seen) return;
       seen = window;
       const at = now();
-      if (connection.phase === "live" && (from === null || !awake(at) || window.window_ms > AWAKE_WINDOW_MS)) from = at;
+      if (live && (from === null || !awake(at) || window.window_ms > AWAKE_WINDOW_MS)) from = at;
       seenAt = at;
     },
     renewing: () => {

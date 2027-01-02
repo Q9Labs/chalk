@@ -22,9 +22,9 @@ AttemptRestartSync	sdks/typescript/client/src/connection/lifecycle.ts	if ((attem
 AttemptFatal	sdks/typescript/client/src/connection/lifecycle.ts	enqueueBackground(Effect.suspend(() => (model.epoch === epoch && active(model) ? failForSnapshot(failure) : Effect.void)));
 AttemptSucceeds	sdks/typescript/client/src/connection/lifecycle.ts	enqueueBackground(finishRecovery(outcome.attempt, epoch, plan.kind));
 AttemptExhausted	sdks/typescript/client/src/connection/lifecycle.ts	if (remaining <= 0) return null;
-ProcessExh	sdks/typescript/client/src/connection/lifecycle.ts	if (plan.kind === "sync" && model.sync?.getSnapshot().connection.phase === "live") {
+ProcessExh	sdks/typescript/client/src/connection/lifecycle.ts	if (phaseOf("sync") !== "live") return mediaCarriesCall();
 ProcessExh	sdks/typescript/client/src/connection/lifecycle.ts	model.recoveryQueued = "media";
-ProcessExh	sdks/typescript/client/src/connection/lifecycle.ts	if (plan.kind === "sync" && mediaCarriesCall()) return;
+ProcessExh	sdks/typescript/client/src/connection/lifecycle.ts	if (plan.kind === "sync" && syncCanWait()) return;
 ProcessExh	sdks/typescript/client/src/connection/lifecycle.ts	yield* failForSnapshot(lifecycleFailure(code, true, "Connection lost. Rejoin to continue."));
 AfterExh	sdks/typescript/client/src/connection/lifecycle.ts	if (model.recoveryQueued !== plan.kind) continue;
 ProcessFin	sdks/typescript/client/src/connection/lifecycle.ts	if (model.epoch !== epoch || !active(model)) return;
@@ -38,8 +38,8 @@ ProcessSnapS	sdks/typescript/client/src/connection/lifecycle.ts	if (removed) mod
 ProcessSnapS	sdks/typescript/client/src/connection/lifecycle.ts	if (reason === "participant_inactive" || reason === "participant_removed" || reason === "access_rejected") return lifecycleFailure("invalid_access", false, "Participant access is no longer valid");
 ProcessSnapM	sdks/typescript/client/src/connection/lifecycle.ts	if (mediaNeedsRecovery(snapshot)) yield* recover("media");
 ProcessRefr	sdks/typescript/client/src/connection/lifecycle.ts	if (failure.code === "access.invalid") return yield* failForSnapshot(accessFailure(failure));
-ProcessRefr	sdks/typescript/client/src/connection/lifecycle.ts	if (expired && !mediaCarriesCall()) return yield* failForSnapshot(lifecycleFailure("access_unavailable", true,
-ProcessRefr	sdks/typescript/client/src/connection/lifecycle.ts	yield* scheduleRefresh(expiresIn === null || expired ? retryIn : Math.min(retryIn, expiresIn));
+ProcessRefr	sdks/typescript/client/src/connection/lifecycle.ts	if (accessExpired(expiresIn) && !mediaCarriesCall()) return yield* failForSnapshot(lifecycleFailure("access_unavailable", true,
+ProcessRefr	sdks/typescript/client/src/connection/lifecycle.ts	yield* scheduleRefresh(refreshRetryDelay(model.refreshFailures, expiresIn));
 Carried	sdks/typescript/client/src/connection/lifecycle.ts	if (phaseOf("media") === "live") return true;
 Carried	sdks/typescript/client/src/connection/lifecycle.ts	return mediaLostAt !== null && now < recoveryExpiry(mediaLostAt + MEDIA_RECOVERY_TIMEOUT_MS, now);
 MediaRunsLate	sdks/typescript/client/src/connection/lifecycle.ts	mediaLostAt = snapshot.connection.phase === "live" ? null : (mediaLostAt ?? platform.clock.now());
