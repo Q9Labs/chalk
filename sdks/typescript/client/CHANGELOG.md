@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The built SDK imports each `effect` module it uses by path instead of loading the library's index, so a React Native app no longer ships all of it. Chalk's own app went from 10.7 MB to 5.1 MB of JavaScript (Android, minified). The exports and types stay the same.
+
 ## 6.6.11
 
 - `shownPlace`, `leavePresenter`, `boardDocument`, `pageMiddle` and `scrollToMiddle` hold the rules for following a presented file, so the web and the app follow the presenter the same way (#2288).
