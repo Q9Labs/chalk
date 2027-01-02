@@ -160,7 +160,7 @@ func cleanupRetryHandler(service CleanupWorkerService, auth WorkloadAuthorizer) 
 			writeError(w, http.StatusBadRequest, "request.invalid", "Invalid cleanup job id")
 			return
 		}
-		dueAt := time.Now()
+		var dueAt time.Time
 		if body.RetryAt != "" {
 			dueAt, err = time.Parse(time.RFC3339Nano, body.RetryAt)
 			if err != nil {

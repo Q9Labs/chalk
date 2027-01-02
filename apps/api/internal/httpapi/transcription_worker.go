@@ -85,7 +85,7 @@ func workerRetryHandler(service TranscriptWorkerService, auth WorkloadAuthorizer
 			writeError(w, http.StatusBadRequest, "request.invalid", "Invalid retry request")
 			return
 		}
-		available := time.Now()
+		var available time.Time
 		if body.RetryAt != "" {
 			available, err = time.Parse(time.RFC3339Nano, body.RetryAt)
 			if err != nil {

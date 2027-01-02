@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -66,11 +67,11 @@ func (r TranscriptRepository) ClaimCleanup(ctx context.Context, input transcript
 			return transcripts.CleanupJob{}, "", err
 		}
 	}
-	token, err := leaseToken()
+	token, err := jobqueue.NewToken()
 	if err != nil {
 		return transcripts.CleanupJob{}, "", err
 	}
-	row, err := q.ClaimTranscriptionCleanupJob(ctx, sqlc.ClaimTranscriptionCleanupJobParams{LeaseTokenHash: leaseHash(token), LeaseOwner: text(&input.Owner), LeaseExpiresAt: pgtype.Timestamptz{Time: input.Now.Add(input.LeaseDuration), Valid: true}, Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
+	row, err := q.ClaimTranscriptionCleanupJob(ctx, sqlc.ClaimTranscriptionCleanupJobParams{LeaseTokenHash: jobqueue.HashToken(token), LeaseOwner: text(&input.Owner), LeaseExpiresAt: pgtype.Timestamptz{Time: input.Now.Add(input.LeaseDuration), Valid: true}, Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(ctx); err != nil {
 			return transcripts.CleanupJob{}, "", err
@@ -105,7 +106,7 @@ func (r TranscriptRepository) CleanupKey(ctx context.Context, input transcripts.
 }
 
 func constantLeaseHash(expected []byte, token string) bool {
-	actual := leaseHash(token)
+	actual := jobqueue.HashToken(token)
 	return len(expected) == len(actual) && subtle.ConstantTimeCompare(expected, actual) == 1
 }
 
@@ -122,7 +123,7 @@ func (r TranscriptRepository) CompleteCleanup(ctx context.Context, input transcr
 	if err := lockCleanupSourceTx(ctx, q, input.JobID); err != nil {
 		return transcripts.CleanupJob{}, err
 	}
-	row, err := q.CompleteTranscriptionCleanupJob(ctx, sqlc.CompleteTranscriptionCleanupJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: leaseHash(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
+	row, err := q.CompleteTranscriptionCleanupJob(ctx, sqlc.CompleteTranscriptionCleanupJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: jobqueue.HashToken(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return transcripts.CleanupJob{}, transcripts.ErrStaleLease
 	}
@@ -174,7 +175,15 @@ func (r TranscriptRepository) RetryCleanup(ctx context.Context, input transcript
 	if !ok {
 		return transcripts.CleanupJob{}, transcripts.ErrArtifactRepository
 	}
-	row, err := q.RetryTranscriptionCleanupJob(ctx, sqlc.RetryTranscriptionCleanupJobParams{Terminal: input.Terminal, DueAt: pgtype.Timestamptz{Time: input.DueAt, Valid: true}, ErrorCode: text(&input.ErrorCode), ErrorDetail: text(&input.ErrorDetail), ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: leaseHash(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
+	job, err := q.GetTranscriptionCleanupJob(ctx, uuid(input.JobID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return transcripts.CleanupJob{}, transcripts.ErrStaleLease
+	}
+	if err != nil {
+		return transcripts.CleanupJob{}, err
+	}
+	decision := transcripts.CleanupBackoff.Decide(input.Now, jobqueue.Failure{Attempt: input.Attempt, Limit: int(job.AttemptLimit), Permanent: input.Terminal, RetryAt: input.DueAt})
+	row, err := q.RetryTranscriptionCleanupJob(ctx, sqlc.RetryTranscriptionCleanupJobParams{Terminal: decision.GiveUp, DueAt: pgtype.Timestamptz{Time: decision.RetryAt, Valid: true}, ErrorCode: text(&input.ErrorCode), ErrorDetail: text(&input.ErrorDetail), ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: jobqueue.HashToken(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return transcripts.CleanupJob{}, transcripts.ErrStaleLease
 	}

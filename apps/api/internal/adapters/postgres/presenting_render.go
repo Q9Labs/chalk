@@ -200,47 +200,6 @@ func (r PresentingRepository) CompleteRenderJob(ctx context.Context, lease prese
 	return nil
 }
 
-func (r PresentingRepository) FailRenderJob(ctx context.Context, lease presenting.RenderLease, failure presenting.RenderFailure) error {
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin presenting render failure: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	q := r.queries.WithTx(tx)
-	if err := lockPresentingRenderDocument(ctx, q, lease); err != nil {
-		return err
-	}
-	var rows int64
-	if failure.Code == "infrastructure" {
-		rows, err = q.RequeuePresentingRenderJob(ctx, sqlc.RequeuePresentingRenderJobParams{
-			ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
-			TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
-		})
-		if err == nil && rows == 1 {
-			return tx.Commit(ctx)
-		}
-	} else {
-		rows, err = q.FailPresentingRenderJob(ctx, sqlc.FailPresentingRenderJobParams{
-			ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
-			TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
-		})
-	}
-	if err != nil {
-		return fmt.Errorf("fail presenting render job: %w", err)
-	}
-	if rows != 1 {
-		return presenting.ErrLeaseLost
-	}
-	_, err = q.FailPresentingDocument(ctx, sqlc.FailPresentingDocumentParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), FailureCode: pgtype.Text{String: failure.Code, Valid: true}, FailureMessage: pgtype.Text{String: failure.Message, Valid: true}})
-	if err != nil {
-		return fmt.Errorf("fail presenting document: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit presenting render failure: %w", err)
-	}
-	return nil
-}
-
 func publishPresentingPage(ctx context.Context, q *sqlc.Queries, lease presenting.RenderLease, page int) error {
 	imageKey, err := presentingRenderUploadKey(ctx, q, lease, page, "image")
 	if err != nil {

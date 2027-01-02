@@ -81,6 +81,7 @@ type LeaseInput struct {
 
 type RetryInput struct {
 	LeaseInput
+	// AvailableAt is when the worker asked to try again. Leave it zero to use ArtifactBackoff.
 	AvailableAt time.Time
 	ErrorCode   string
 	ErrorDetail string

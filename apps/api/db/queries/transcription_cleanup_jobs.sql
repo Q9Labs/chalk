@@ -75,8 +75,9 @@ where id = sqlc.arg(id) and state = 'leased' and attempt_count = sqlc.arg(attemp
 returning *;
 
 -- name: RetryTranscriptionCleanupJob :one
+-- terminal is the finished decision to give up, made by the Go jobqueue package with the attempt limit in hand.
 update transcription_cleanup_jobs
-set state = case when sqlc.arg(terminal)::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
+set state = case when sqlc.arg(terminal)::boolean then 'dead_letter' else 'retryable' end,
     due_at = sqlc.arg(due_at), error_code = sqlc.arg(error_code), error_detail = sqlc.narg(error_detail),
     lease_token_hash = null, lease_owner = null, lease_expires_at = null, updated_at = now()
 where id = sqlc.arg(id) and state = 'leased' and attempt_count = sqlc.arg(attempt)

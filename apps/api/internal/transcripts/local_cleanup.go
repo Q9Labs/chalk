@@ -14,7 +14,6 @@ import (
 const (
 	localCleanupLeaseDuration = 5 * time.Minute
 	localCleanupMaxClaims     = 50
-	localCleanupRetryDelay    = 5 * time.Minute
 	LocalCleanupInterval      = time.Hour
 	// About 80 pieces each, so one hourly pass stays a few seconds of small transactions.
 	localCleanupMaxForgottenRecordings = 50
@@ -90,7 +89,6 @@ func (w LocalCleanupWorker) Run(ctx context.Context) (result LocalCleanupResult,
 			result.Failed++
 			_, retryErr := w.service.RetryCleanup(ctx, CleanupRetryInput{
 				CleanupLeaseInput: lease,
-				DueAt:             now.Add(localCleanupRetryDelay),
 				ErrorCode:         "recording_source_cleanup_failed",
 				ErrorDetail:       "recording source cleanup failed",
 			})

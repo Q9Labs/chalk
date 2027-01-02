@@ -85,7 +85,7 @@ func TestPresentingLateRenderCallbackAfterDocumentDeleteReturnsLeaseLostIntegrat
 	if err := repository.CompleteRenderJob(ctx, lease); !errors.Is(err, presenting.ErrLeaseLost) {
 		t.Fatalf("late completion error = %v; want lease lost", err)
 	}
-	if err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "late"}); !errors.Is(err, presenting.ErrLeaseLost) {
+	if err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "late"}, time.Now().UTC()); !errors.Is(err, presenting.ErrLeaseLost) {
 		t.Fatalf("late failure error = %v; want lease lost", err)
 	}
 }

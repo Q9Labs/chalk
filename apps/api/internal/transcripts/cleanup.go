@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -59,6 +60,7 @@ type CleanupLeaseInput struct {
 
 type CleanupRetryInput struct {
 	CleanupLeaseInput
+	// DueAt is when the worker asked to try again. Leave it zero to use CleanupBackoff.
 	DueAt       time.Time
 	ErrorCode   string
 	ErrorDetail string
@@ -114,7 +116,7 @@ func (s Service) ClaimCleanup(ctx context.Context, input CleanupClaimInput) (Cle
 	if s.cleanup == nil {
 		return CleanupJob{}, "", ErrArtifactRepository
 	}
-	if input.Owner == "" || input.LeaseDuration <= 0 || input.LeaseDuration > 15*time.Minute {
+	if !(jobqueue.Lease{Owner: input.Owner, Duration: input.LeaseDuration}).Valid() {
 		return CleanupJob{}, "", ErrInvalidLease
 	}
 	if input.Now.IsZero() {

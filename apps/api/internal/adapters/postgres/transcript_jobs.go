@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -29,13 +30,13 @@ func (r TranscriptRepository) Claim(ctx context.Context, input transcripts.Claim
 		return transcripts.Assignment{}, err
 	}
 
-	token, err := leaseToken()
+	token, err := jobqueue.NewToken()
 	if err != nil {
 		return transcripts.Assignment{}, err
 	}
 	now := input.Now
 	expiry := now.Add(input.LeaseDuration)
-	job, err := q.ClaimArtifactJob(ctx, sqlc.ClaimArtifactJobParams{LeaseTokenHash: leaseHash(token), LeaseOwner: text(&input.Owner), LeaseExpiresAt: pgtype.Timestamptz{Time: expiry, Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true}})
+	job, err := q.ClaimArtifactJob(ctx, sqlc.ClaimArtifactJobParams{LeaseTokenHash: jobqueue.HashToken(token), LeaseOwner: text(&input.Owner), LeaseExpiresAt: pgtype.Timestamptz{Time: expiry, Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := commitRecoveredTranscriptJobsTx(ctx, tx, recoveredJobs); err != nil {
 			return transcripts.Assignment{}, err
@@ -55,7 +56,7 @@ func (r TranscriptRepository) Claim(ctx context.Context, input transcripts.Claim
 	}
 	transcript, err := q.MarkTranscriptionTranscribing(ctx, sqlc.MarkTranscriptionTranscribingParams{TenantID: job.TenantID, ID: job.TranscriptID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, err := q.CancelArtifactJob(ctx, sqlc.CancelArtifactJobParams{ID: job.ID, Attempt: job.AttemptCount, LeaseOwner: text(&input.Owner), LeaseTokenHash: leaseHash(token), ErrorCode: text(stringPtr("transcript_not_claimable")), ErrorDetail: text(stringPtr("transcript is deleted or terminal")), Now: pgtype.Timestamptz{Time: now, Valid: true}}); err != nil {
+		if _, err := q.CancelArtifactJob(ctx, sqlc.CancelArtifactJobParams{ID: job.ID, Attempt: job.AttemptCount, LeaseOwner: text(&input.Owner), LeaseTokenHash: jobqueue.HashToken(token), ErrorCode: text(stringPtr("transcript_not_claimable")), ErrorDetail: text(stringPtr("transcript is deleted or terminal")), Now: pgtype.Timestamptz{Time: now, Valid: true}}); err != nil {
 			return transcripts.Assignment{}, fmt.Errorf("cancel unclaimable artifact job: %w", err)
 		}
 		if err := commitRecoveredTranscriptJobsTx(ctx, tx, recoveredJobs); err != nil {
@@ -104,7 +105,12 @@ func (r TranscriptRepository) Retry(ctx context.Context, input transcripts.Retry
 	q := sqlc.New(tx)
 	transactionRepository := NewTranscriptRepository(q)
 	_, err = transactionRepository.mutateLease(ctx, input.LeaseInput, func(q transcriptArtifactQuerier, hash []byte) (sqlc.ArtifactJob, error) {
-		return q.RetryArtifactJob(ctx, sqlc.RetryArtifactJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: hash, AvailableAt: pgtype.Timestamptz{Time: input.AvailableAt, Valid: true}, ErrorCode: text(&input.ErrorCode), ErrorDetail: text(&input.ErrorDetail), Terminal: input.Terminal, Deferred: input.Deferred, Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
+		job, err := q.GetArtifactJob(ctx, uuid(input.JobID))
+		if err != nil {
+			return sqlc.ArtifactJob{}, err
+		}
+		decision := transcripts.ArtifactBackoff.Decide(input.Now, jobqueue.Failure{Attempt: input.Attempt, Limit: int(job.AttemptLimit), Permanent: input.Terminal, RetryAt: input.AvailableAt})
+		return q.RetryArtifactJob(ctx, sqlc.RetryArtifactJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: hash, AvailableAt: pgtype.Timestamptz{Time: decision.RetryAt, Valid: true}, ErrorCode: text(&input.ErrorCode), ErrorDetail: text(&input.ErrorDetail), Terminal: decision.GiveUp, Deferred: input.Deferred, Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
 	})
 	if err != nil {
 		return transcripts.Job{}, err

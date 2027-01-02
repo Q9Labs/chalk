@@ -1540,33 +1540,35 @@ func (q *Queries) PublishPresentingServable(ctx context.Context, servable bool) 
 
 const requeuePresentingRenderJob = `-- name: RequeuePresentingRenderJob :execrows
 update presenting_render_jobs
-set status = 'queued', lease_token = null, lease_owner = null, lease_expires_at = null, available_at = now(), error_code = $1, error_message = $2, updated_at = now()
-where tenant_id = $3
-    and space_id = $4
-    and document_id = $5
-    and job_id = $6
-    and attempt_count = $7
+set status = 'queued', lease_token = null, lease_owner = null, lease_expires_at = null, available_at = $1, error_code = $2, error_message = $3, updated_at = now()
+where tenant_id = $4
+    and space_id = $5
+    and document_id = $6
+    and job_id = $7
+    and attempt_count = $8
     and attempt_count < attempt_limit
-    and lease_owner = $8
-    and lease_token = $9
+    and lease_owner = $9
+    and lease_token = $10
     and lease_expires_at > now()
     and status = 'leased'
 `
 
 type RequeuePresentingRenderJobParams struct {
-	ErrorCode    pgtype.Text `json:"error_code"`
-	ErrorMessage pgtype.Text `json:"error_message"`
-	TenantID     pgtype.UUID `json:"tenant_id"`
-	SpaceID      pgtype.UUID `json:"space_id"`
-	DocumentID   pgtype.UUID `json:"document_id"`
-	JobID        pgtype.UUID `json:"job_id"`
-	AttemptCount int32       `json:"attempt_count"`
-	LeaseOwner   pgtype.Text `json:"lease_owner"`
-	LeaseToken   pgtype.UUID `json:"lease_token"`
+	AvailableAt  pgtype.Timestamptz `json:"available_at"`
+	ErrorCode    pgtype.Text        `json:"error_code"`
+	ErrorMessage pgtype.Text        `json:"error_message"`
+	TenantID     pgtype.UUID        `json:"tenant_id"`
+	SpaceID      pgtype.UUID        `json:"space_id"`
+	DocumentID   pgtype.UUID        `json:"document_id"`
+	JobID        pgtype.UUID        `json:"job_id"`
+	AttemptCount int32              `json:"attempt_count"`
+	LeaseOwner   pgtype.Text        `json:"lease_owner"`
+	LeaseToken   pgtype.UUID        `json:"lease_token"`
 }
 
 func (q *Queries) RequeuePresentingRenderJob(ctx context.Context, arg RequeuePresentingRenderJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, requeuePresentingRenderJob,
+		arg.AvailableAt,
 		arg.ErrorCode,
 		arg.ErrorMessage,
 		arg.TenantID,

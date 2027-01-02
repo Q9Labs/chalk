@@ -203,7 +203,7 @@ func TestPresentingSweepAndFailRenderJobDoNotDeadlockIntegration(t *testing.T) {
 		go func() {
 			defer workers.Done()
 			<-start
-			err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "corrupt in concurrency test"})
+			err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "corrupt in concurrency test"}, time.Now().UTC())
 			if errors.Is(err, presenting.ErrLeaseLost) {
 				err = nil
 			}

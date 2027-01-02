@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -69,7 +70,7 @@ func (s Service) ClaimFinalizer(ctx context.Context, input FinalizerClaimInput) 
 	if s.finalizer == nil {
 		return FinalizerAssignment{}, ErrArtifactRepository
 	}
-	if input.Owner == "" || input.LeaseDuration <= 0 || input.LeaseDuration > 15*time.Minute {
+	if !(jobqueue.Lease{Owner: input.Owner, Duration: input.LeaseDuration}).Valid() {
 		return FinalizerAssignment{}, ErrInvalidLease
 	}
 	if input.Now.IsZero() {

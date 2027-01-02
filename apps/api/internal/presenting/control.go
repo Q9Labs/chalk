@@ -52,7 +52,7 @@ func (s Service) ClaimRender(ctx context.Context, capability RenderCapability) (
 	if err != nil {
 		return ControlAssignment{}, false, fmt.Errorf("generate presenting render lease: %w", err)
 	}
-	claimed, err := s.repository.ClaimRenderJob(ctx, capability.JobID, capability.Attempt, now, now.Add(RenderLeaseDuration), token, "document-renderer")
+	claimed, err := s.repository.ClaimRenderJob(ctx, capability.JobID, capability.Attempt, now, renderLease.ExpiresAt(now), token, renderLease.Owner)
 	if err != nil {
 		return ControlAssignment{}, false, err
 	}
@@ -94,7 +94,7 @@ func capabilityMatchesJob(capability RenderCapability, job RenderJob) bool {
 func claimedLease(job RenderJob, now time.Time) (time.Time, time.Duration) {
 	leaseExpiry := job.LeaseExpiry
 	if leaseExpiry.IsZero() {
-		leaseExpiry = now.Add(RenderLeaseDuration)
+		leaseExpiry = renderLease.ExpiresAt(now)
 	}
 	return leaseExpiry, time.Until(leaseExpiry)
 }
@@ -164,7 +164,7 @@ func (s Service) signUpload(ctx context.Context, key string, ttl time.Duration) 
 }
 
 func (s Service) HeartbeatRender(ctx context.Context, lease RenderLease) error {
-	return s.repository.HeartbeatRenderJob(ctx, lease, s.now().UTC().Add(RenderLeaseDuration))
+	return s.repository.HeartbeatRenderJob(ctx, lease, renderLease.ExpiresAt(s.now().UTC()))
 }
 
 func (s Service) ReconcileRenderJobs(ctx context.Context, limit int) (int, int, error) {
@@ -215,7 +215,7 @@ func (s Service) CompleteRender(ctx context.Context, lease RenderLease) error {
 }
 
 func (s Service) FailRender(ctx context.Context, lease RenderLease, failure RenderFailure) error {
-	return s.repository.FailRenderJob(ctx, lease, failure)
+	return s.repository.FailRenderJob(ctx, lease, failure, s.now().UTC())
 }
 
 func (s Service) CompleteZoomRender(ctx context.Context, lease RenderLease) error {

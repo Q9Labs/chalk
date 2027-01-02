@@ -222,7 +222,7 @@ func finalizerRetryHandler(service TranscriptFinalizerWorkerService, auth Worklo
 			writeError(w, http.StatusBadRequest, "request.invalid", "Invalid finalizer job id")
 			return
 		}
-		dueAt := time.Now()
+		var dueAt time.Time
 		if body.RetryAt != "" {
 			dueAt, err = time.Parse(time.RFC3339Nano, body.RetryAt)
 			if err != nil {

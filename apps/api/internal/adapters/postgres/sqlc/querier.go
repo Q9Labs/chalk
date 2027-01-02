@@ -681,11 +681,13 @@ type Querier interface {
 	ResolveAdmissionIdentity(ctx context.Context, arg ResolveAdmissionIdentityParams) (ResolveAdmissionIdentityRow, error)
 	RestoreTenantSpace(ctx context.Context, arg RestoreTenantSpaceParams) (Space, error)
 	RetireRecordingCapturePublication(ctx context.Context, arg RetireRecordingCapturePublicationParams) (int64, error)
+	// terminal is the finished decision to give up, made by the Go jobqueue package with the attempt limit in hand.
 	// A deferred retry is the provider refusing for quota (credit, in-flight budget or rate limit), not this
 	// chunk failing, so it gives the attempt back and waits a quarter of the job's age, between one minute and
 	// one hour. It never dead-letters; the transcription source's hard deadline still bounds how long it waits.
 	RetryArtifactJob(ctx context.Context, arg RetryArtifactJobParams) (ArtifactJob, error)
 	RetryAutoSpaceLifecycle(ctx context.Context, arg RetryAutoSpaceLifecycleParams) (AutoSpaceLifecycle, error)
+	// terminal is the finished decision to give up, made by the Go jobqueue package with the attempt limit in hand.
 	RetryTranscriptionCleanupJob(ctx context.Context, arg RetryTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
 	RevokeActiveAPIKey(ctx context.Context, arg RevokeActiveAPIKeyParams) (pgtype.UUID, error)
 	RevokeHelperDevice(ctx context.Context, arg RevokeHelperDeviceParams) error

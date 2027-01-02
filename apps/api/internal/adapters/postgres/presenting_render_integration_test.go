@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -57,7 +58,77 @@ func TestPresentingOnePageRenderLifecycleIntegration(t *testing.T) {
 	}
 }
 
-func TestPresentingInfrastructureFailureRequeuesRenderJobIntegration(t *testing.T) {
+// A renderer outage used to be retried at once, so it spent all four attempts in seconds.
+func TestPresentingRendererOutageSpacesItsAttemptsThenFailsTheDocumentIntegration(t *testing.T) {
+	pool := accountTenantIntegrationPool(t)
+	repository := NewPresentingRepository(pool)
+	fixture := newPresentingFixture(t, pool, "{publishScreen}")
+	ctx := context.Background()
+	document, err := repository.CreateDocument(ctx, fixture.subject, fixture.attachment, newTestID(t))
+	if err != nil {
+		t.Fatalf("create document: %v", err)
+	}
+	now := time.Now().UTC().Add(time.Second)
+	claim := func(attempt int, at time.Time) (presenting.RenderLease, error) {
+		token, _ := utilities.NewID()
+		claimed, err := repository.ClaimRenderJob(ctx, document.InventoryJobID, attempt, at, time.Now().UTC().Add(time.Hour), token, "document-renderer")
+		return claimed.Job.RenderLease, err
+	}
+	offered := func(at time.Time) bool {
+		stale, err := repository.ListStaleRenderJobs(ctx, at, 1000)
+		if err != nil {
+			t.Fatalf("list stale jobs: %v", err)
+		}
+		return slices.ContainsFunc(stale, func(job presenting.RenderJob) bool { return job.JobID == document.InventoryJobID })
+	}
+	read := func() (job, documentStatus, jobCode, documentCode string) {
+		if err := pool.QueryRow(ctx, `select job.status, document.status, coalesce(job.error_code, ''), coalesce(document.failure_code, '')
+			from presenting_render_jobs job join presenting_documents document using (tenant_id, space_id, document_id)
+			where job.job_id = $1`, uuid(document.InventoryJobID)).Scan(&job, &documentStatus, &jobCode, &documentCode); err != nil {
+			t.Fatalf("read job: %v", err)
+		}
+		return job, documentStatus, jobCode, documentCode
+	}
+	outage := presenting.RenderFailure{Code: presenting.InfrastructureFailure, Message: "sandbox unavailable"}
+	for attempt, wait := range map[int]time.Duration{1: 15 * time.Second, 2: 30 * time.Second, 3: time.Minute} {
+		if got := presenting.RenderBackoff.After(attempt); got != wait {
+			t.Fatalf("wait after attempt %d = %s, want %s", attempt, got, wait)
+		}
+	}
+	for attempt := 1; attempt < presenting.RenderAttemptLimit; attempt++ {
+		lease, err := claim(attempt, now)
+		if err != nil {
+			t.Fatalf("claim attempt %d: %v", attempt, err)
+		}
+		if err := repository.FailRenderJob(ctx, lease, outage, now); err != nil {
+			t.Fatalf("report outage on attempt %d: %v", attempt, err)
+		}
+		if job, documentStatus, code, _ := read(); job != "queued" || documentStatus != "preparing" || code != presenting.InfrastructureFailure {
+			t.Fatalf("attempt %d left job=%q document=%q code=%q, want a queued retry", attempt, job, documentStatus, code)
+		}
+		due := now.Add(presenting.RenderBackoff.After(attempt))
+		early := due.Add(-time.Second)
+		if _, err := claim(attempt+1, early); !errors.Is(err, presenting.ErrNoRenderJob) {
+			t.Fatalf("claim before the wait after attempt %d = %v, want no job", attempt, err)
+		}
+		if offered(early) || !offered(due) {
+			t.Fatalf("attempt %d: reconcile offers the job early=%v due=%v, want only when due", attempt, offered(early), offered(due))
+		}
+		now = due
+	}
+	lease, err := claim(presenting.RenderAttemptLimit, now)
+	if err != nil {
+		t.Fatalf("claim the last attempt: %v", err)
+	}
+	if err := repository.FailRenderJob(ctx, lease, outage, now); err != nil {
+		t.Fatalf("report outage on the last attempt: %v", err)
+	}
+	if job, documentStatus, jobCode, documentCode := read(); job != "failed" || documentStatus != "failed" || jobCode != presenting.InfrastructureFailure || documentCode != presenting.InfrastructureFailure {
+		t.Fatalf("last attempt left job=%q (%s) document=%q (%s), want both failed for the outage", job, jobCode, documentStatus, documentCode)
+	}
+}
+
+func TestPresentingRenderLeaseRenewsOnlyWhileHeldIntegration(t *testing.T) {
 	pool := accountTenantIntegrationPool(t)
 	repository := NewPresentingRepository(pool)
 	fixture := newPresentingFixture(t, pool, "{publishScreen}")
@@ -68,27 +139,28 @@ func TestPresentingInfrastructureFailureRequeuesRenderJobIntegration(t *testing.
 	}
 	now := time.Now().UTC()
 	token, _ := utilities.NewID()
-	claimed, err := repository.ClaimRenderJob(ctx, document.InventoryJobID, 1, now, now.Add(time.Minute), token, "document-renderer")
+	claimed, err := repository.ClaimRenderJob(ctx, document.InventoryJobID, 1, now.Add(time.Second), now.Add(time.Minute), token, "document-renderer")
 	if err != nil {
-		t.Fatalf("claim inventory job: %v", err)
+		t.Fatalf("claim: %v", err)
 	}
 	lease := claimed.Job.RenderLease
-	if err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "infrastructure", Message: "sandbox unavailable"}); err != nil {
-		t.Fatalf("report infrastructure failure: %v", err)
+	stolen := lease
+	stolen.LeaseToken = newTestID(t)
+	if err := repository.HeartbeatRenderJob(ctx, stolen, now.Add(time.Hour)); !errors.Is(err, presenting.ErrLeaseLost) {
+		t.Fatalf("renew with another token = %v, want lease lost", err)
 	}
-	var jobStatus, documentStatus, code string
-	if err := pool.QueryRow(ctx, `select status, error_code from presenting_render_jobs where tenant_id=$1 and space_id=$2 and document_id=$3 and job_id=$4`, uuid(lease.TenantID), uuid(lease.SpaceID), uuid(lease.DocumentID), uuid(lease.JobID)).Scan(&jobStatus, &code); err != nil {
-		t.Fatalf("read requeued job: %v", err)
+	if err := repository.HeartbeatRenderJob(ctx, lease, now.Add(4*time.Minute)); err != nil {
+		t.Fatalf("renew a held lease: %v", err)
 	}
-	if err := pool.QueryRow(ctx, `select status from presenting_documents where tenant_id=$1 and space_id=$2 and document_id=$3`, uuid(lease.TenantID), uuid(lease.SpaceID), uuid(lease.DocumentID)).Scan(&documentStatus); err != nil {
-		t.Fatalf("read document: %v", err)
+	if _, err := repository.ClaimRenderJob(ctx, document.InventoryJobID, 2, now.Add(2*time.Minute), now.Add(time.Hour), newTestID(t), "document-renderer"); !errors.Is(err, presenting.ErrNoRenderJob) {
+		t.Fatalf("claim a renewed job = %v, want no job", err)
 	}
-	if jobStatus != "queued" || documentStatus != "preparing" || code != "infrastructure" {
-		t.Fatalf("infrastructure failure left job=%q document=%q code=%q", jobStatus, documentStatus, code)
+	mustExec(t, pool, `update presenting_render_jobs set lease_expires_at = now() - interval '1 second' where job_id = $1`, uuid(document.InventoryJobID))
+	if err := repository.HeartbeatRenderJob(ctx, lease, now.Add(time.Hour)); !errors.Is(err, presenting.ErrLeaseLost) {
+		t.Fatalf("renew an expired lease = %v, want lease lost", err)
 	}
-	retryToken, _ := utilities.NewID()
-	if _, err := repository.ClaimRenderJob(ctx, document.InventoryJobID, 2, time.Now().UTC(), time.Now().UTC().Add(time.Minute), retryToken, "document-renderer"); err != nil {
-		t.Fatalf("claim infrastructure retry: %v", err)
+	if _, err := repository.ClaimRenderJob(ctx, document.InventoryJobID, 2, now.Add(time.Second), now.Add(time.Hour), newTestID(t), "document-renderer"); err != nil {
+		t.Fatalf("claim after the lease expired: %v", err)
 	}
 }
 
@@ -109,7 +181,7 @@ func TestPresentingFailureCannotOverwriteSweptTimeoutIntegration(t *testing.T) {
 	}
 	lease := claimed.Job.RenderLease
 	mustExec(t, pool, `update presenting_render_jobs set status='failed', error_code='timeout', error_message='Render worker lease expired at the attempt limit', completed_at=now(), updated_at=now() where tenant_id=$1 and space_id=$2 and document_id=$3 and job_id=$4`, uuid(lease.TenantID), uuid(lease.SpaceID), uuid(lease.DocumentID), uuid(lease.JobID))
-	err = repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "late parser report"})
+	err = repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "late parser report"}, time.Now().UTC())
 	if !errors.Is(err, presenting.ErrLeaseLost) {
 		t.Fatalf("late failure error = %v", err)
 	}
@@ -147,7 +219,7 @@ func TestPresentingExpiredLeaseCannotCompleteOrFailRenderJobIntegration(t *testi
 			}
 			lease := claimed.Job.RenderLease
 			if tc.fail {
-				err = repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "corrupt source"})
+				err = repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "corrupt source"}, time.Now().UTC())
 			} else {
 				err = repository.CompleteRenderJob(ctx, lease)
 			}

@@ -933,6 +933,7 @@
         "apps/api/internal/mediaplane",
         "apps/api/internal/mediapublications",
         "apps/api/internal/memberships",
+        "apps/api/internal/jobqueue",
         "apps/api/internal/objectcleanup",
         "apps/api/internal/objectstorage",
         "apps/api/internal/observability",

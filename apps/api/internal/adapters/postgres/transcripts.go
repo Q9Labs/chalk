@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/pagination"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -248,7 +249,7 @@ func (r TranscriptRepository) mutateLease(ctx context.Context, input transcripts
 	if !leaseMatches(job, input.Attempt, input.LeaseOwner, input.LeaseToken, input.Now) {
 		return transcripts.Job{}, transcripts.ErrStaleLease
 	}
-	row, err := mutate(q, leaseHash(input.LeaseToken))
+	row, err := mutate(q, jobqueue.HashToken(input.LeaseToken))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return transcripts.Job{}, transcripts.ErrStaleLease
 	}

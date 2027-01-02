@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -73,10 +74,7 @@ func prepareRequestInput(input *RequestInput) error {
 }
 
 func prepareClaimInput(input *ClaimInput) error {
-	if input.Owner == "" || len(input.Owner) > 128 {
-		return ErrInvalidLease
-	}
-	if input.LeaseDuration <= 0 || input.LeaseDuration > 15*time.Minute {
+	if !(jobqueue.Lease{Owner: input.Owner, Duration: input.LeaseDuration}).Valid() {
 		return ErrInvalidLease
 	}
 	if input.Now.IsZero() {
