@@ -39,7 +39,7 @@ test("the daily check's Export fails when the Recording loses the last 4 s of th
   try {
     const [file, endTone, probe] = recording(directory, { sound: 18 });
     const url = "data:video/mp4;base64," + (await readFile(file, "base64"));
-    const run = { directory, endTone, tenantPath: "", recordingId: "recording", apiRequest: async (_method, path) => (path.endsWith("/download-url") ? { url } : { export: { status: "ready" } }) };
+    const run = { directory, endTone, tenantPath: "", recordingId: "recording", signal: new AbortController().signal, apiRequest: async (_method, path) => (path.endsWith("/download-url") ? { url } : { export: { status: "ready" } }) };
     const execute = async (program, args) => (program === "ffprobe" ? JSON.stringify(probe) : args[0] === "-list" ? "Font: Any\n  glyphs: /any.ttf" : "");
     await assert.rejects(exportProof(run, execute), /ends (39|40)\d\d ms before the call, beyond 2000 ms/);
   } finally {
