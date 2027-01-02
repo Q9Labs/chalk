@@ -113,8 +113,8 @@ func TestEpisodeReadsBehindATableLockGiveUpAndKeepTheirConnections(t *testing.T)
 		started := time.Now()
 		for _, err := range readAll(read) {
 			var refused *pgconn.PgError
-			if !errors.As(err, &refused) || refused.Code != "55P03" {
-				t.Errorf("a read behind the lock = %v, want a lock timeout", err)
+			if !errors.Is(err, episodes.ErrLockWait) || !errors.As(err, &refused) || refused.Code != "55P03" {
+				t.Errorf("a read behind the lock = %v, want a retryable lock timeout", err)
 			}
 		}
 		if waited := time.Since(started); waited > 1500*time.Millisecond {

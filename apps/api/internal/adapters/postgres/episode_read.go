@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/episodes"
 )
 
 const episodeReadTimeout = 2 * time.Second
@@ -23,7 +24,11 @@ func (r EpisodeLifecycleRepository) read(ctx context.Context, work func(context.
 	defer conn.Release()
 	ctx, cancel := context.WithTimeout(ctx, episodeReadTimeout)
 	defer cancel()
-	return work(ctx, sqlc.New(lockLimitedReader{conn}))
+	err = work(ctx, sqlc.New(lockLimitedReader{conn}))
+	if lockWaitTimeout(err) {
+		return fmt.Errorf("%w: %w", episodes.ErrLockWait, err)
+	}
+	return err
 }
 
 // lockLimitedReader sends a lock timeout ahead of each query in the same trip. Postgres runs the two as one
