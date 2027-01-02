@@ -15,8 +15,7 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository do
   @impl true
   def connect(%Identity{} = identity) do
     Store.transaction(identity, fn connection ->
-      with {:ok, authority} <- Store.authority(connection, identity),
-           {:ok, scene} <- Store.current_scene(connection, identity) do
+      with {:ok, authority, scene} <- Store.locked_scene(connection, identity) do
         {:ok, Map.merge(authority, scene)}
       end
     end)
@@ -76,9 +75,8 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository do
     fingerprint = Store.fingerprint(operation)
 
     Store.transaction(identity, fn connection ->
-      with {:ok, authority} <- Store.authority(connection, identity),
+      with {:ok, authority, scene} <- Store.locked_scene(connection, identity),
            :ok <- Store.require_capability(authority, "manageWhiteboard"),
-           {:ok, scene} <- Store.current_scene(connection, identity),
            :ok <- Store.current_scene?(scene, operation.scene_id),
            :missing <- Store.receipt(connection, identity, operation.operation_id, fingerprint),
            new_scene_id = UUID.generate(),
@@ -151,9 +149,8 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository do
   @impl true
   def set_draw_policy(%Identity{} = identity, operation) do
     Store.transaction(identity, fn connection ->
-      with {:ok, authority} <- Store.authority(connection, identity),
+      with {:ok, authority, scene} <- Store.locked_scene(connection, identity),
            :ok <- Store.require_capability(authority, "manageWhiteboard"),
-           {:ok, scene} <- Store.current_scene(connection, identity),
            {:ok, outcome} <- Mutations.apply_draw_policy(connection, identity, operation) do
         {:ok, Store.commit(operation.operation_id, outcome, scene.scene_id, scene.revision)}
       end
@@ -219,8 +216,7 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository do
   @impl true
   def snapshot(%Identity{} = identity) do
     Store.transaction(identity, fn connection ->
-      with {:ok, authority} <- Store.authority(connection, identity),
-           {:ok, scene} <- Store.current_scene(connection, identity),
+      with {:ok, authority, scene} <- Store.locked_scene(connection, identity),
            {:ok, elements} <- Reads.snapshot_elements(connection, identity, scene.scene_id) do
         {:ok, Map.merge(scene, %{elements: elements, can_draw: authority.can_draw})}
       end
@@ -230,8 +226,7 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository do
   @impl true
   def read_after(%Identity{} = identity, scene_id, revision) do
     Store.transaction(identity, fn connection ->
-      with {:ok, _authority} <- Store.authority(connection, identity),
-           {:ok, scene} <- Store.current_scene(connection, identity),
+      with {:ok, _authority, scene} <- Store.locked_scene(connection, identity),
            :ok <- Store.current_scene?(scene, scene_id) do
         Reads.read_after_rows(connection, identity, scene_id, revision)
       end
