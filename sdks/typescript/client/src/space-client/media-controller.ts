@@ -149,8 +149,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #unsubscribeRequests: (() => void) | null = null;
   #unsubscribeSync: (() => void) | null = null;
   #unsubscribeConnection: (() => void) | null = null;
-  #unsubscribeScreenEnded: (() => void) | null = null;
-  #unsubscribeSeatLost: (() => void) | null = null;
+  #unsubscribeNotices: readonly (() => void)[] = [];
   #unsubscribePorts: (() => void) | null = null;
   #microphoneWatch: { readonly track: MediaStreamTrack; readonly unsubscribe: () => void } | null = null;
   readonly #projection: MediaProjectionMonitor;
@@ -180,9 +179,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
       changed: () => this.#publish(),
     });
     this.#unsubscribeConnection = connection.subscribe(() => this.#handleConnectionChange());
-    this.#unsubscribeScreenEnded = connection.subscribeScreenEnded(() => this.#handleScreenEnded());
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
-    this.#unsubscribeSeatLost = connection.subscribeSeatLost(() => this.#turnOffForLostSeat());
+    this.#unsubscribeNotices = [connection.subscribeScreenEnded(() => this.#handleScreenEnded()), connection.subscribeSeatLost(() => this.#turnOffForLostSeat()), connection.subscribeMediaRenewal(() => this.#held.renewing())];
   }
   configure(
     intent: Readonly<{
@@ -386,16 +384,14 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#cancelCaptures();
     for (const unsubscribe of [this.#unsubscribeMedia, this.#unsubscribeRequests, this.#unsubscribePause, this.#unsubscribeSync]) unsubscribe?.();
     this.#unsubscribeConnection?.();
-    this.#unsubscribeScreenEnded?.();
-    this.#unsubscribeSeatLost?.();
+    for (const unsubscribe of this.#unsubscribeNotices) unsubscribe();
     this.#unsubscribePorts?.();
     this.#unsubscribeMedia = null;
     this.#unsubscribeRequests = null;
     this.#unsubscribePause = null;
     this.#unsubscribeSync = null;
     this.#unsubscribeConnection = null;
-    this.#unsubscribeScreenEnded = null;
-    this.#unsubscribeSeatLost = null;
+    this.#unsubscribeNotices = [];
     this.#unsubscribePorts = null;
     this.#ports = null;
     this.#playback.dispose();

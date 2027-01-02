@@ -7,8 +7,10 @@
 real-recovery        | 1 1 0 0 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-leave           | 1 1 0 0 1 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-terminal        | 0 1 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
-real-grant           | 0 0 0 1 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
+real-grant           | 0 1 0 3 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-recovery-ends   | 1 1 0 0 0 | TRUE  | syncWins | stops | failsOnExpiry | none | RecoveryEnds | pass
+# An outage that takes Sync and access together, and then media for good.
+real-outage          | 1 0 0 2 0 | TRUE  | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-leave-ends      | 1 1 0 0 1 | TRUE  | syncWins | stops | failsOnExpiry | none | LeaveEndsCall | pass
 # A lost seat: Sync ends it while a recovery runs, with Leave in play, and with a Sync that never returns.
 real-lost-seat       | 1 0 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
@@ -22,7 +24,7 @@ break-sync_downgrade   | 1 1 0 0 0 | TRUE  | overwrite | stops        | failsOnE
 # F2: a recovery attempt keeps going while Leave waits for its acknowledgement.
 break-leave_keeps_going | 1 1 0 0 1 | FALSE | syncWins  | keepsRunning | failsOnExpiry | none | NoRestartWhileLeaving | violated
 # F3: the refresh keeps failing after the grant ran out and the Connection stays live.
-break-grant_stays_live | 0 0 0 1 0 | FALSE | syncWins  | stops        | staysLive     | none | ExpiredGrantNotLive   | violated
+break-grant_stays_live | 0 1 0 2 0 | FALSE | syncWins  | stops        | staysLive     | none | ExpiredGrantNotLive   | violated
 
 # Broken variants of the code: each must break the rule it is listed for.
 break-removed_not_final | 0 1 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | removed_not_final | RemovalReported | violated
@@ -37,3 +39,7 @@ break-guesses_lapsed | 0 0 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | gu
 break-rejoin_unfenced | 1 0 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | rejoin_unfenced | OldSeatCannotEndRejoin | violated
 break-rejoin_ignores_leave | 0 0 1 0 1 | FALSE | syncWins | stops | failsOnExpiry | rejoin_ignores_leave | LeaveNotUndone | violated
 break-leave_ignored | 0 0 1 0 1 | FALSE | syncWins | stops | failsOnExpiry | leave_ignored | LeaveEndsCall | violated
+# The verdicts on an outage: the code from before media carried a call, and one that holds a call nothing carries.
+break-sync_loss_ends_held | 1 0 0 0 0 | FALSE | syncWins | stops | failsOnExpiry | sync_loss_ends_held | HeldCallSurvives | violated
+break-expiry_ends_held | 0 0 0 2 0 | FALSE | syncWins | stops | failsOnExpiry | expiry_ends_held | HeldCallSurvives | violated
+break-held_forever | 1 0 0 0 0 | TRUE | syncWins | stops | failsOnExpiry | held_forever | RecoveryEnds | violated

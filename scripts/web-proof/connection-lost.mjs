@@ -39,7 +39,10 @@ const aliases = {
   "@q9labsai/recording-presentation": "packages/recording-presentation/src/index.ts",
   "@q9labsai/chalk-whiteboard/media-query": "packages/whiteboard/src/media-query.ts",
   "@q9labsai/chalk-whiteboard/react": "packages/whiteboard/src/react/index.ts",
+  "@q9labsai/chalk-whiteboard/surface": "packages/whiteboard/src/surface.ts",
+  "@q9labsai/chalk-whiteboard/annotation": "packages/whiteboard/src/annotation/index.ts",
   "@q9labsai/chalk-whiteboard": "packages/whiteboard/src/index.ts",
+  "@q9labsai/chalk-screen-annotation": "packages/screen-annotation/src/index.ts",
   "@q9labsai/facehash/react": "packages/facehash/src/react.ts",
   "@q9labsai/facehash": "packages/facehash/src/index.ts",
 };
@@ -110,6 +113,8 @@ try {
       // Start transport loss deterministically; offline alone can leave an
       // established WebSocket alive until its heartbeat timeout.
       for (const socket of sockets) socket.destroy();
+      // Live media would carry the call through a lost Sync, so the whole network goes.
+      await page.evaluate(() => window.failMedia());
       const disconnectedAt = Date.now();
       await page.waitForFunction(() => window.proof.client.getSnapshot().connection.lastError?.code === "connection.sync_recovery_exhausted", null, { timeout: budgets.timeoutMs });
       assert.ok(Date.now() - disconnectedAt >= budgets.syncMs, "Sync exhausted before its real recovery budget");
@@ -127,7 +132,8 @@ try {
       assert.ok(giveUp[0].recovery.transport.socketCloses.every((close) => Number.isInteger(close.code) && typeof close.wasClean === "boolean"));
       assert.equal(typeof giveUp[0].recovery.lastHeartbeatReplyAgoMs, "number");
       assert.equal(giveUp[0].recovery.visibilityState, "visible");
-      assert.equal(await page.getByText("Remote participant", { exact: true }).count(), 0);
+      // The call's tiles leave the page a moment after the status page shows.
+      await page.getByText("Remote participant", { exact: true }).waitFor({ state: "detached" });
       await page.evaluate((label) => {
         const tag = document.createElement("div");
         tag.textContent = label;

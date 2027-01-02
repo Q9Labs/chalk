@@ -27,9 +27,8 @@ import { callEndReason, createOutageClock, makeJoinAttempt, makeLeaveCause, tele
 import type { TelemetrySink } from "../telemetry/types";
 import { diagnosticEvent, transportEvent } from "../telemetry/events";
 import type { TransportDiagnostic } from "../transport-diagnostics";
+import { BACKGROUND_RETRY_MAX_MS, boundedInteger, MEDIA_RECOVERY_TIMEOUT_MS, recoveryDelay, recoveryPlan, SEAT_HOLD_MS, type RecoveryKind, type RecoveryPlan } from "./recovery-plan";
 import { ConnectionError, type ConnectionFailure, type ConnectionState, type LeaveInitiator } from "./types";
-// SFU negotiation can take 35s; the lifecycle waiting budget must not cancel its ownership.
-const MEDIA_RECOVERY_TIMEOUT_MS = 60000;
 type SyncRecoveryAttempt = {
   client: ConnectionSyncClient | null;
   expiresAt: number | null;
@@ -40,20 +39,9 @@ type MediaRecoveryAttempt = {
 };
 // Sync's provider worker allows 35s for durable cleanup; leave time for its acknowledgement too.
 const LEAVE_TIMEOUT_MS = 40000;
-// The seat lease outlives its last renewal by 120 s plus a 1 s sweep (presence.ex), so Sync recovery outlasts the held seat.
-const SEAT_HOLD_MS = 125000;
-const MAX_RECOVERY_ATTEMPTS = 3;
 const REFRESH_RETRY_MS = 5000;
 const RECONNECT_GRACE_MS = 250;
-const BACKGROUND_RETRY_MAX_MS = 60000;
-type RecoveryKind = "sync" | "media";
 type EpisodeControl = NonNullable<V1EpisodeSnapshot["control"]>;
-type RecoveryPlan = {
-  readonly kind: RecoveryKind;
-  readonly deadline: number;
-  readonly attempts: number | null;
-  readonly delays: readonly number[];
-};
 export type ConnectionLifecycleCapability = {
   readonly snapshotRef: SubscriptionRef.SubscriptionRef<ConnectionLifecycleSnapshot>;
   readonly changes: typeof SubscriptionRef.changes<ConnectionLifecycleSnapshot>;
@@ -62,6 +50,8 @@ export type ConnectionLifecycleCapability = {
   readonly subscribePorts: (listener: (ports: ConnectionPorts | null) => void) => () => void;
   readonly subscribeScreenEnded: (listener: () => void) => () => void;
   readonly subscribeSeatLost: (listener: () => void) => () => void;
+  /** Runs just before a renewed access grant replaces the media connection. */
+  readonly subscribeMediaRenewal: (listener: () => void) => () => void;
   readonly getDiagnostics: () => readonly ConnectionDiagnostic[];
   readonly getJoinTrace: () => readonly ConnectionJoinTraceEvent[];
   /** Where controllers say what happened to the call. Absent when the platform has no outbox. */
@@ -189,6 +179,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const portListeners = new Set<(ports: ConnectionPorts | null) => void>();
       const screenEndedListeners = new Set<() => void>();
       const seatLostListeners = new Set<() => void>();
+      const mediaRenewalListeners = new Set<() => void>();
       let joinDeferred: Deferred.Deferred<void, ConnectionLifecycleFailure> | null = null;
       let activeJoin: Fiber.Fiber<void, ConnectionLifecycleFailure> | null = null;
       let initialCapture: InitialCapture | null = null;
@@ -197,6 +188,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       let fallbackIdentifier = 0;
       let emittedPorts: ConnectionPorts | null = null;
       let foregroundRecoveryDeadline = 0;
+      let mediaLostAt: number | null = null; // when media last stopped being live; null while it is live
       let pendingEpisodeEnd: Deferred.Deferred<void> | null = null;
       let rejectionCheck: { readonly epoch: number; readonly binding: string | undefined; failure: ConnectionLifecycleFailure } | null = null;
       const model: Model = {
@@ -327,9 +319,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
                       if (failure.code === "access.invalid") return yield* failForSnapshot(accessFailure(failure));
                       model.refreshFailures = Math.min(model.refreshFailures + 1, 5);
                       const expiresIn = yield* access.millisecondsUntilExpiry;
-                      if (expiresIn !== null && expiresIn <= 0) return yield* failForSnapshot(lifecycleFailure("access_unavailable", true, "Your access expired before it could be renewed. Check your network and rejoin.", failure));
+                      const expired = expiresIn !== null && expiresIn <= 0;
+                      if (expired && !mediaCarriesCall()) return yield* failForSnapshot(lifecycleFailure("access_unavailable", true, "Your access expired before it could be renewed. Check your network and rejoin.", failure));
                       const retryIn = Math.min(BACKGROUND_RETRY_MAX_MS, REFRESH_RETRY_MS * 2 ** (model.refreshFailures - 1));
-                      yield* scheduleRefresh(expiresIn === null ? retryIn : Math.min(retryIn, expiresIn));
+                      yield* scheduleRefresh(expiresIn === null || expired ? retryIn : Math.min(retryIn, expiresIn));
                       return;
                     }
                     model.refreshFailures = 0;
@@ -427,7 +420,12 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         });
       const bindMedia = (scope: Scope.Closeable, media: ConnectionMediaClient): Effect.Effect<void> =>
         bindResource(scope, "mediaBindingCleanup", () => {
-          const unsubscribe = media.subscribe(() => enqueueBackground(handleMediaSnapshot(media, mediaState.observe(media.getSnapshot()))));
+          mediaLostAt = null;
+          const unsubscribe = media.subscribe(() => {
+            const snapshot = mediaState.observe(media.getSnapshot());
+            mediaLostAt = snapshot.connection.phase === "live" ? null : (mediaLostAt ?? platform.clock.now());
+            enqueueBackground(handleMediaSnapshot(media, snapshot));
+          });
           return () => {
             unsubscribe();
             media.stop();
@@ -710,9 +708,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           }
           yield* enqueue(Effect.suspend(() => (model.epoch === epoch && active(model) ? transition("reconnecting") : Effect.void)));
           let cycle = 0;
+          let heldByMedia = false; // Sync had its whole recovery budget, and media has kept the call since
           const syncAttempt: SyncRecoveryAttempt = { client: null, expiresAt: null, started: true };
           while (model.epoch === epoch && active(model)) {
-            const plan = yield* recoveryPlan(model.recoveryQueued ?? kind);
+            const plan: RecoveryPlan = recoveryPlan(model.recoveryQueued ?? kind, yield* Clock.currentTimeMillis, options.recovery, heldByMedia);
             let attempts = 0;
             const outcome = yield* attemptRecovery(plan, mediaAttempt, syncAttempt, () => attempts++).pipe(
               Effect.match({
@@ -730,6 +729,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
               return;
             }
             yield* enqueue(yield* recoveryEnd(plan, epoch, attempts));
+            heldByMedia = plan.kind === "sync" && model.recoveryQueued === "sync";
             if (model.recoveryQueued !== plan.kind) continue;
             const delay = Math.min(BACKGROUND_RETRY_MAX_MS, 250 * 2 ** cycle);
             cycle = Math.min(cycle + 1, 8);
@@ -748,6 +748,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             model.recoveryQueued = "media";
             return;
           }
+          if (plan.kind === "sync" && mediaCarriesCall()) return;
           const code = plan.kind === "media" ? "media_recovery_exhausted" : "sync_recovery_exhausted";
           const transport = model.sync?.getSnapshot().connection.recoveryDiagnostic ?? null;
           diagnostics.recordRecoveryExhausted({ state: model.state, epoch, code, attempts, transport, media: mediaFailure, grantedMedia: grantedMedia() });
@@ -758,15 +759,6 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.failure = toFailure(lifecycleFailure(code, true, "Connection interrupted. Reconnecting in the background."));
           yield* publish();
         });
-      const recoveryPlan = (kind: RecoveryKind): Effect.Effect<RecoveryPlan> =>
-        Clock.currentTimeMillis.pipe(
-          Effect.map((now) => ({
-            kind,
-            deadline: now + boundedInteger(options.recovery?.budgetMs, kind === "sync" ? SEAT_HOLD_MS : MEDIA_RECOVERY_TIMEOUT_MS, 1, SEAT_HOLD_MS),
-            attempts: kind === "sync" ? boundedInteger(options.recovery?.maxAttempts, MAX_RECOVERY_ATTEMPTS, 1, 10) : null,
-            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [250, 500, 1000, 2000],
-          })),
-        );
       const attemptRecovery = (plan: RecoveryPlan, mediaAttempt: MediaRecoveryAttempt, syncAttempt: SyncRecoveryAttempt, onAttempt: () => void): Effect.Effect<number | null, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           for (let attempt = 1; plan.attempts === null || attempt <= plan.attempts; attempt += 1) {
@@ -796,13 +788,6 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           const failure = results.find((failure) => failure !== null);
           if (failure) return yield* Effect.fail(failure);
         });
-      const recoveryDelay = (plan: RecoveryPlan, attempt: number): number => {
-        const delay = plan.delays[Math.min(attempt - 1, plan.delays.length - 1)] ?? 0;
-        const finiteDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
-        const mediaMinimum = [1000, 2000, 4000][attempt - 1] ?? 6000;
-        // Sync drops every client at once, so its retries spread ±30% instead of redialing in lockstep.
-        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay * (0.7 + 0.6 * Math.random());
-      };
       const mediaState = createMediaStateReporter(onTransportDiagnostic);
       const readSnapshots = () => {
         model.syncSnapshot = model.sync?.getSnapshot() ?? null;
@@ -890,6 +875,15 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         );
       /** A foreground return extends a recovery window; a hidden page restarts it from now. */
       const recoveryExpiry = (expiresAt: number, now: number): number => (typeof document !== "undefined" && document.visibilityState === "hidden" ? now + MEDIA_RECOVERY_TIMEOUT_MS : Math.max(expiresAt, foregroundRecoveryDeadline));
+      /**
+       * Whether losing Sync or access alone leaves the call standing: people still hear and see each other. Media that just
+       * dropped counts until its own recovery window ends, so a short blip during an outage does not end the call.
+       */
+      const mediaCarriesCall = (): boolean => {
+        if (phaseOf("media") === "live") return true;
+        const now = platform.clock.now();
+        return mediaLostAt !== null && now < recoveryExpiry(mediaLostAt + MEDIA_RECOVERY_TIMEOUT_MS, now);
+      };
       const syncAttemptExpired = (attempt: SyncRecoveryAttempt, sync: ConnectionSyncClient, now: number): boolean => {
         if (attempt.client !== sync) {
           attempt.client = sync;
@@ -1164,6 +1158,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           const epoch = model.epoch;
           if (!media || !scope || !active(model)) return;
           mediaAttempt.expiresAt = (yield* Clock.currentTimeMillis) + MEDIA_RECOVERY_TIMEOUT_MS;
+          notifyObservers(mediaRenewalListeners);
           yield* Effect.forkIn(
             foreign(
               () =>
@@ -1262,6 +1257,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         subscribeSeatLost: (listener) => {
           seatLostListeners.add(listener);
           return () => seatLostListeners.delete(listener);
+        },
+        subscribeMediaRenewal: (listener) => {
+          mediaRenewalListeners.add(listener);
+          return () => mediaRenewalListeners.delete(listener);
         },
         getDiagnostics: () => diagnostics.snapshot(),
         getJoinTrace: () => diagnostics.joinTrace(),
@@ -1414,11 +1413,6 @@ function failureFromCause(cause: unknown, code: LifecycleFailureCode, message: s
   // Only the person can undo a refusal, so recovery must not run it again.
   if (cause instanceof DOMException && cause.name === "NotAllowedError") return lifecycleFailure("permission_denied", false, "Media permission was denied", cause);
   return lifecycleFailure(code, true, message, cause);
-}
-function boundedInteger(value: number | undefined, fallback: number, minimum: number, maximum: number): number {
-  const result = value ?? fallback;
-  if (!Number.isSafeInteger(result) || result < minimum || result > maximum) throw new TypeError(`Expected an integer between ${minimum} and ${maximum}`);
-  return result;
 }
 function syncTerminalFailure(snapshot: V1EpisodeSnapshot): ConnectionLifecycleFailure {
   const reason = snapshot.connection.terminalReason;

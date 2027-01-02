@@ -1,6 +1,6 @@
 ---
 name: client-recovery-formal
-description: 'Model-check the SDK connection lifecycle with TLA+: join, Sync and media recovery, access refresh, terminal frames and Leave. Use when a change touches sdks/typescript/client/src/connection/lifecycle.ts (recover, recoveryPlan, finishRecovery, performLeave, refreshAccess, settleTerminalSnapshot), access/manager.ts or the Sync client phases in sync/v1-client.ts, when CI''s "Client connection recovery model" check fails, or to prove a reconnect ordering bug.'
+description: 'Model-check the SDK connection lifecycle with TLA+: join, Sync and media recovery, access refresh, terminal frames and Leave. Use when a change touches sdks/typescript/client/src/connection/lifecycle.ts (recover, recoveryPlan, recoveryExhausted, mediaCarriesCall, finishRecovery, performLeave, refreshAccess, settleTerminalSnapshot), access/manager.ts or the Sync client phases in sync/v1-client.ts, when CI''s "Client connection recovery model" check fails, or to prove a reconnect ordering bug.'
 ---
 
 # Client connection and recovery model
@@ -14,7 +14,7 @@ tools/formal/client-recovery/run.sh
 To see whether a change touches the model, diff the covered paths from the sync commit, the last commit at which the model was confirmed to match the code:
 
 ```sh
-git diff --stat cb63aa3cc2606b1a25dca59916ce144c8aedd559 -- $(node tools/formal/select-models.mjs --paths client-recovery)
+git diff --stat 47c7b000cd4ce85df6d869116f2d1022f5a17737 -- $(node tools/formal/select-models.mjs --paths client-recovery)
 ```
 
 Read any changed function against the model action that names it.

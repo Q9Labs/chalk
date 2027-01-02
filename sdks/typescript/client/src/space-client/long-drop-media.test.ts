@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ConnectionSyncClient } from "../connection/dependencies";
 import type { ConnectionMediaSnapshot } from "../media/plane";
 import { stream, track } from "./capture.test.helpers";
+import { ManualClock } from "../../tests/helpers/manual-clock";
 import { createCoreTestPlatform, opaqueAccessGrant } from "./core.test.helpers";
 import { createSpaceClientForPlatform } from "./space-client";
 
@@ -78,4 +79,90 @@ it.each<[string, Drop]>([
   ["nothing measured the media connection", { windows: [], unmeasuredMs: 70_000 }],
 ])("turns the microphone off when %s", async (_case, drop) => {
   expect(await microphoneAfterLongDrop(drop)).toBe(false);
+});
+
+// A tunnel outage takes Sync and the API together and leaves the sound alone. It outlasts the access grant, so the first
+// renewed grant replaces the media connection, which is the client's own swap and not a person who went away.
+it("keeps the microphone on after an outage that outlasts the access grant", async () => {
+  const manual = new ManualClock();
+  const clock = { now: () => Math.floor(now + manual.now()), setTimeout: (callback: () => void, ms: number) => manual.setTimeout(callback, ms), clearTimeout: (handle: unknown) => manual.clearTimeout(handle) };
+  const platform = createCoreTestPlatform();
+  const targets: boolean[] = [];
+  let lastContact = 0;
+  let down = false;
+  let connection = 1;
+  let redial = async () => {};
+  const emitMedia = (phase: ConnectionMediaSnapshot["connection"]["phase"], callStats?: readonly { readonly window_ms: number }[]) => {
+    const media = platform.media.getSnapshot();
+    platform.media.emit({ ...media, connection: { ...media.connection, phase }, callStats: callStats as ConnectionMediaSnapshot["callStats"] });
+  };
+  const restart = vi.fn(async () => {
+    emitMedia("recovering");
+    await Promise.resolve();
+    emitMedia("live");
+  });
+  const media = platform.dependencies.createMediaClient(undefined as never);
+  const client = createSpaceClientForPlatform(
+    {
+      space: "space-1",
+      getAccess: async ({ replaceMediaConnection }) => {
+        if (down) throw new Error("The access service is unreachable");
+        if (replaceMediaConnection) connection += 1;
+        const grant = opaqueAccessGrant(1, String(connection), `connection-${connection}`);
+        const expires_at = new Date(clock.now() + 300_000).toISOString();
+        return { ...grant, sync: { ...grant.sync, expires_at }, media: { ...grant.media, expires_at } };
+      },
+    },
+    {
+      ...platform,
+      dependencies: {
+        ...platform.dependencies,
+        clock,
+        mediaDevices: { ...platform.dependencies.mediaDevices, getUserMedia: async () => stream([track("audio")]) },
+        createMediaClient: () => ({ ...media, restart }),
+        createSyncClient: ({ token }) => {
+          redial = async () => {
+            await token();
+            platform.emitSync({ ...platform.sync.getSnapshot(), connection: { phase: "live" } });
+          };
+          return {
+            ...platform.sync,
+            restartTransport: () => undefined,
+            setMicrophoneEnabled: async (enabled) => {
+              targets.push(enabled);
+              return { operationId: "microphone", name: "set_microphone_enabled", serverOutcome: "satisfied", mediaPlaneOutcome: "satisfied" };
+            },
+            offReasonNegotiated: () => true,
+            link: { proof: () => ({ wall: lastContact, mono: 0, suspends: 0 }), longSince: () => true },
+          };
+        },
+      },
+    },
+  );
+  const pass = async (windows: number) => {
+    for (let second = 0; second < windows * 10; second += 1) {
+      manual.advance(1000);
+      if (second % 10 === 9 && platform.media.getSnapshot().connection.phase === "live") emitMedia("live", [{ window_ms: WINDOW_MS }]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+  try {
+    await client.join({ microphone: true, camera: false });
+    await pass(2);
+    lastContact = clock.now();
+    down = true;
+    platform.emitSync({ ...platform.sync.getSnapshot(), connection: { phase: "connecting" } });
+    await pass(36);
+    expect(client.getSnapshot().connection.status).toBe("reconnecting");
+    expect(restart).not.toHaveBeenCalled();
+    targets.length = 0;
+    down = false;
+    await redial();
+    await pass(4);
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(client.getSnapshot().connection.status).toBe("live");
+    expect(targets).not.toContain(false);
+  } finally {
+    client.dispose();
+  }
 });
