@@ -15,10 +15,10 @@ func TestASeatCountsTheChangesOfItsSubscribeCapability(t *testing.T) {
 		capabilities []string
 		want         int64
 	}{
-		{[]string{"publishAudio", "subscribe"}, 0},
-		{[]string{"publishAudio"}, 1},
-		{[]string{"publishAudio", "publishVideo"}, 1},
-		{[]string{"publishAudio", "subscribe"}, 2},
+		{[]string{"publishAudio"}, 0},
+		{[]string{"publishAudio", "subscribe"}, 1},
+		{[]string{"publishVideo", "subscribe"}, 1},
+		{[]string{"publishVideo"}, 2},
 	} {
 		if _, err := seat.pool.Exec(seat.ctx, `update participants set capabilities = $2 where id = $1`, seat.input.ParticipantID.Bytes(), step.capabilities); err != nil {
 			t.Fatal(err)
