@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/provideroperations"
@@ -104,6 +105,10 @@ type nestedTransactor struct{ pgx.Tx }
 
 func (t nestedTransactor) BeginTx(ctx context.Context, _ pgx.TxOptions) (pgx.Tx, error) {
 	return t.Begin(ctx)
+}
+
+func (nestedTransactor) Acquire(context.Context) (*pgxpool.Conn, error) {
+	return nil, errors.New("a connection from the pool cannot see the outer transaction")
 }
 
 // A failed empty-Episode end used to exclude its Episode from every later
