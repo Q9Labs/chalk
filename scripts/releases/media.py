@@ -89,6 +89,14 @@ def check_configuration(args):
             'dispatcher infrastructure configuration changed; this media release path cannot migrate root inputs; apply a separately reviewed infrastructure migration before updating the supported configuration checksum')
 
 
+def is_published(provider, bucket, key, sha):
+    try:
+        recorder_release.verify_object(provider, bucket, key, sha)
+    except RuntimeError:
+        return False
+    return True
+
+
 def build_archives(args):
     provider, config = settings(args)
     args.directory.mkdir(parents=True, exist_ok=True)
@@ -99,8 +107,9 @@ def build_archives(args):
         checksum = fingerprint(role)
         old = previous.get(role, {})
         values = env_values(provider.parameter(config['runtime']['parameter_prefix'] + '/recorder/' + role + '.env')['Value'])
-        if old.get('input_sha256') == checksum and old.get('archive_key') and previous.get('recorder_source_bucket') == bucket:
-            recorder_release.verify_object(provider, previous['recorder_source_bucket'], old['archive_key'], old['archive_sha256'])
+        unchanged = old.get('input_sha256') == checksum and old.get('archive_key') and previous.get('recorder_source_bucket') == bucket
+        # Nightly archives expire, so an unchanged one may be gone. Then it is built again.
+        if unchanged and is_published(provider, bucket, old['archive_key'], old['archive_sha256']):
             result[role] = dict(old, base_snapshot_id=values['CHALK_RECORDER_FLEET_IMAGE_ID'])
             result['recorder_source_bucket'] = previous['recorder_source_bucket']
             continue
@@ -115,8 +124,9 @@ def materialize_archives(provider, media, bucket):
     for role in ('capture', 'render'):
         member = media[role]
         key, sha = member['archive_key'], member['archive_sha256']
-        observed = recorder_release.verify_object(provider, source, key, sha)
-        if source != bucket:
+        # The target keeps its archives, so going back to an old release works after the source expired.
+        if source != bucket and not is_published(provider, bucket, key, sha):
+            observed = recorder_release.verify_object(provider, source, key, sha)
             with tempfile.TemporaryDirectory(prefix='chalk-recorder-promote-') as directory:
                 path = Path(directory) / 'archive.tar.gz'
                 provider.aws('s3api', 'get-object', '--bucket', source, '--key', key,

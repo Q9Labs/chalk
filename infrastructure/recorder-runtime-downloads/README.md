@@ -12,7 +12,7 @@ that environment's bucket, and one signing key that both trust:
 | Distribution (logical ID) | Serves     | Origin                                                 | Why that bucket                                                                                       |
 | ------------------------- | ---------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | `ProductionDownloads`     | Production | `recorder/` in `chalk-production-releases-<account>-…` | Promote copies the exact bundles a production release pins here (`media.py pin_archives`). No expiry. |
-| `Archive`                 | Nightly    | `recorder/` in `chalk-nightly-artifacts-<account>`     | Nightly builds publish here first. `recorder/` objects expire after 45 days.                          |
+| `Archive`                 | Nightly    | `recorder/` in `chalk-nightly-artifacts-<account>`     | Nightly builds publish here first. `recorder/` objects expire after 14 days.                          |
 
 Each environment's `recorder/capture.env` and `recorder/render.env` settings
 name its distribution in `CHALK_RECORDER_FLEET_ARCHIVE_CDN_URL`. The key pair ID
