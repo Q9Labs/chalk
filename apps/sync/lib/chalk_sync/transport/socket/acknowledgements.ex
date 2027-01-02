@@ -18,7 +18,9 @@ defmodule ChalkSync.Transport.Socket.Acknowledgements do
 
   def entered(%{identity: identity} = state) do
     case Stateholder.confirm_admission(identity) do
-      {:ok, %{result: result}} when result in [:applied, :already_applied] ->
+      {:ok, %{result: result} = decision} when result in [:applied, :already_applied] ->
+        # The coordinator delivers the join it confirmed as the next event, like a committed command.
+        if is_map(decision.event), do: Coordinator.publish(identity.episode, decision.event)
         Lifecycle.cancel_timer(state.entry_timer)
 
         {:push, {:text, Frames.encode_with_context(state, ProtocolV1.entered_ack())},

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { installFixture } from "./fixture.mjs";
 import { installAgreementProbe, playProofMedia } from "../web-proof/agreement.mjs";
 import { check, save, waitFor, maskCredentials, mediaPlane, mediaProviders } from "./runtime.mjs";
@@ -13,7 +14,9 @@ import { capturePermissions, engineLaunch, engineType } from "./browser-engines.
 // executablePaths (a browser executable per guest index, for a guest that runs inside its own network namespace) and engine (browser-engines.mjs, default chromium).
 // A run builds each bundle once: the source cannot change under it, and a fleet joins hundreds of calls.
 const bundles = new Map();
-function sdkBundle(entry = "./sdks/typescript/client/src/index.ts", lobby = false) {
+// CHALK_PROOF_CANDIDATE_SDK_ENTRY (see index.mjs) proves a built SDK, such as a published release, instead of the checkout.
+const candidateEntry = process.env.CHALK_PROOF_CANDIDATE_SDK_ENTRY ? resolve(process.env.CHALK_PROOF_CANDIDATE_SDK_ENTRY) : "./sdks/typescript/client/src/index.ts";
+function sdkBundle(entry = candidateEntry, lobby = false) {
   const key = `${lobby}:${entry}`;
   if (!bundles.has(key)) bundles.set(key, buildSdkBundle(entry, { lobby }));
   return bundles.get(key);

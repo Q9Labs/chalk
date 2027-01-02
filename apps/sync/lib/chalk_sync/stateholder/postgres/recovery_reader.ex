@@ -1,8 +1,6 @@
 defmodule ChalkSync.Stateholder.Postgres.RecoveryReader do
   @moduledoc false
 
-  alias ChalkSync.Database
-  alias ChalkSync.Database.TransactionSettings
   alias ChalkSync.Episodes.Reducer
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.Identity
@@ -13,41 +11,9 @@ defmodule ChalkSync.Stateholder.Postgres.RecoveryReader do
   alias ChalkSync.Stateholder.Postgres.SQL.Recovery, as: SQL
   alias ChalkSync.Stateholder.Recovery
 
-  @transaction_timeout_ms TransactionSettings.transaction_timeout_ms()
   @max_replay_events 2_048
   @max_replay_bytes 2 * 1024 * 1024
   @schema_version 1
-
-  def page(%EpisodeKey{} = episode, after_revision, through_revision) do
-    Database.guard(
-      fn ->
-        params = [
-          Scope.uuid(episode.tenant_id),
-          Scope.uuid(episode.episode_id),
-          after_revision,
-          through_revision
-        ]
-
-        case Postgrex.query(
-               Database.connection(episode),
-               SQL.read_recovery_page(),
-               params,
-               timeout: @transaction_timeout_ms
-             ) do
-          {:ok, %{rows: rows}} ->
-            ParticipantDetails.overlay_page(
-              Database.connection(episode),
-              episode,
-              Enum.map(rows, &Control.event_from_row/1)
-            )
-
-          {:error, _reason} ->
-            {:retryable, :dependency_unavailable}
-        end
-      end,
-      {:retryable, :dependency_unavailable}
-    )
-  end
 
   def transaction(connection, %Identity{} = identity, cursor) do
     Postgrex.query!(connection, "set transaction isolation level repeatable read read only", [])
@@ -87,10 +53,19 @@ defmodule ChalkSync.Stateholder.Postgres.RecoveryReader do
 
     with {:ok, control, status} <- read_control(connection, params),
          {:ok, state} <- Control.validate_fold(episode, control) do
-      build_recovery(connection, episode, state, status, cursor, 1)
+      coordinator_recovery(connection, episode, state, status, cursor)
       |> ParticipantDetails.overlay_recovery(connection, episode)
     end
   end
+
+  # The coordinator's head came from this database. At revision 0 it is the genesis state the API
+  # created the Episode with, which no stored digest records, so it replays from the first event.
+  defp coordinator_recovery(connection, episode, state, status, %{revision: 0} = head)
+       when state.revision > 0 and head.state_schema_version == @schema_version,
+       do: replay_recovery(connection, episode, state, status, 0, state.revision, 1)
+
+  defp coordinator_recovery(connection, episode, state, status, cursor),
+    do: build_recovery(connection, episode, state, status, cursor, 1)
 
   defp validate_recovery_identity(connection, identity, "ended") do
     case Postgrex.query!(connection, SQL.read_participant_status(), Scope.participant(identity)).rows do
