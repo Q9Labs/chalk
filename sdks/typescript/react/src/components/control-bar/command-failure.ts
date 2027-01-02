@@ -79,7 +79,7 @@ export const MEDIA_FAILURE_POLICY = {
     retry: false,
   },
   "episode.ended": { copy: { start: () => "This call has ended.", stop: () => "This call has ended.", select: () => "This call has ended.", test: () => "This call has ended.", request: () => "This call has ended.", change: () => "This call has ended." }, retry: false },
-  "episode.participant_limit_reached": specific(() => "This call is full. Try again when somebody leaves."),
+  "episode.participant_limit_reached": specific(() => "This call is full"),
   "media.permission_denied": specific((context) =>
     context.source === "screen"
       ? "Screen sharing is blocked. Allow it for your browser in System Settings."

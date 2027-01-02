@@ -8,7 +8,7 @@ import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Sub
 import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
-import { AccessGrantError, CallFullError, type ParsedAccessGrant } from "../access/grant";
+import { AccessGrantError, type ParsedAccessGrant } from "../access/grant";
 import { accessUnavailableMessage, waitingForRoom, waitingSnapshot, type CapacityWait } from "./room-wait";
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
@@ -1396,10 +1396,10 @@ function toFailure(value: ConnectionLifecycleFailure): ConnectionFailure {
 function startFailure(code: LifecycleFailureCode, message: string): (cause: unknown) => ConnectionLifecycleFailure {
   return (cause) => (accessRejected(cause) ? lifecycleFailure("invalid_access", false, "Access was rejected", cause) : lifecycleFailure(code, true, message, cause));
 }
-function accessFailure(value: ConnectionAccessFailure): ConnectionLifecycleFailure {
-  if (value.cause instanceof CallFullError) return lifecycleFailure("participant_limit_reached", false, "This call is full", value.cause);
-  const rejectedMessage = connectionSuperseded(value) ? "Access was rejected. Another tab or device may be using it. Rejoin explicitly to continue." : "Access was rejected";
-  return lifecycleFailure(value.code === "access.invalid" ? "invalid_access" : "access_unavailable", value.code === "access.unavailable", value.code === "access.invalid" ? rejectedMessage : accessUnavailableMessage(value.cause), value.cause);
+function accessFailure({ code, cause }: ConnectionAccessFailure): ConnectionLifecycleFailure {
+  if (code === "access.unavailable") return lifecycleFailure("access_unavailable", true, accessUnavailableMessage(cause), cause);
+  if (cause instanceof AccessGrantError && cause.reason === "call_full") return lifecycleFailure("participant_limit_reached", false, "This call is full", cause);
+  return lifecycleFailure("invalid_access", false, connectionSuperseded(cause) ? "Access was rejected. Another tab or device may be using it. Rejoin explicitly to continue." : "Access was rejected", cause);
 }
 function connectionSuperseded(failure: unknown): boolean {
   const cause = failure instanceof ConnectionAccessFailure ? failure.cause : failure;

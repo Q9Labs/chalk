@@ -71,7 +71,8 @@ export class AccessGrantError extends TypeError {
   readonly code = "access.invalid" as const;
   constructor(
     message = "Access grant is invalid",
-    readonly reason?: "connection_superseded",
+    /** `call_full`: room comes back only when somebody leaves, so a join fails at once instead of waiting. */
+    readonly reason?: "connection_superseded" | "call_full",
   ) {
     super(message);
     this.name = "AccessGrantError";
@@ -90,27 +91,20 @@ export class AccessUnavailableError extends Error {
 }
 /** The API error code for a join the call has no room for. */
 export const CALL_FULL_CODE = "episode.participant_limit_reached";
-/** The call is full. Room comes back only when somebody leaves, so a join fails at once instead of waiting. */
-export class CallFullError extends AccessUnavailableError {
-  constructor() {
-    super(409);
-    this.name = "CallFullError";
-  }
-}
 async function requireSuccessfulResponse(response: Response): Promise<void> {
   if (response.ok) return;
   const status = response.status;
   if (status === 408 || status === 425 || status === 429 || status >= 500) throw new AccessUnavailableError(status, await capacityWaitOfResponse(response));
-  if (status === 409) {
-    const body: unknown = await response.json().catch(() => null);
-    const code = conflictResponseCode(body);
-    if (code === CALL_FULL_CODE) throw new CallFullError();
-    if (code === "participant.media_replacement_pending") throw new AccessUnavailableError(status);
-    if (code === "participant.connection_superseded") throw new AccessGrantError(undefined, "connection_superseded");
-  }
+  if (status === 409) throwConflict(responseErrorCode(await response.json().catch(() => null)));
   throw new AccessGrantError(`Access grant request failed with HTTP ${status}`);
 }
-function conflictResponseCode(body: unknown): unknown {
+function throwConflict(code: unknown): void {
+  if (code === CALL_FULL_CODE) throw new AccessGrantError(undefined, "call_full");
+  if (code === "participant.media_replacement_pending") throw new AccessUnavailableError(409);
+  if (code === "participant.connection_superseded") throw new AccessGrantError(undefined, "connection_superseded");
+}
+/** The `error.code` of an API error body. */
+export function responseErrorCode(body: unknown): unknown {
   return typeof body === "object" && body !== null && "error" in body && typeof body.error === "object" && body.error !== null && "code" in body.error ? body.error.code : undefined;
 }
 export function parseParsedAccessGrant(value: unknown): ParsedAccessGrant {

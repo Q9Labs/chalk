@@ -1,4 +1,4 @@
-import { CALL_FULL_CODE } from "../access/grant.js";
+import { CALL_FULL_CODE, responseErrorCode } from "../access/grant.js";
 import type { AccessGrant } from "../access/grant.js";
 import type { PublicSpaceArrival } from "./types.js";
 
@@ -25,10 +25,8 @@ export function arrivalRetryDelayMs(retryAfter: number | undefined): number {
 
 /** The API error code of a failed arrival call, if it has one. */
 export function arrivalErrorCode(cause: unknown): string | undefined {
-  if (typeof cause !== "object" || cause === null || !("error" in cause)) return undefined;
-  const error: unknown = cause.error;
-  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
-  return typeof error.code === "string" ? error.code : undefined;
+  const code = responseErrorCode(cause);
+  return typeof code === "string" ? code : undefined;
 }
 
 /** The call has no room for this person. Asking again does not help until somebody leaves. */

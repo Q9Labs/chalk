@@ -5,6 +5,7 @@ import type { AccessGrant } from "../access/grant";
 import type { V1Capability } from "../sync/v1-types";
 import type { ChatControllerEffects } from "./chat-controller";
 import type { CallEvent } from "./call-events";
+import type { ErrorCode } from "./error-code";
 import type { MediaControllerEffects } from "./media-controller";
 import type { OfflineActionsControllerEffects } from "./offline-actions";
 import type { ParticipantsControllerEffects } from "./participants-controller";
@@ -20,7 +21,7 @@ import type { AgentsController, AgentsSlice } from "./agents-controller";
 import type { PromiseController } from "./promise-facade";
 import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
-export type { AccessContext, AccessReason };
+export type { AccessContext, AccessReason, ErrorCode };
 /** What `getAccess` resolves with: the server-minted grant, as the `Response` that carries it or its decoded JSON. */
 export type AccessGrantSource = AccessGrant | Response | object;
 export type GetAccess = (context: AccessContext) => Promise<AccessGrantSource>;
@@ -44,38 +45,6 @@ export type JoinOptions = {
 };
 export type ConnectionStatus = "idle" | "joining" | "live" | "reconnecting" | "leaving" | "left" | "failed";
 export type Capability = V1Capability;
-export type ErrorCode =
-  | "access.invalid"
-  | "access.unavailable"
-  | "chat.cursor_reset_required"
-  | "chat.payload_invalid"
-  | "client.internal_error"
-  | "collaboration.unavailable"
-  | "command.rate_limited"
-  | "command.rejected"
-  | "connection.invalid_state"
-  | "connection.join_cleanup_unconfirmed"
-  | "connection.leave_unconfirmed"
-  | "connection.media_recovery_exhausted"
-  | "connection.media_start_failed"
-  | "connection.state_digest_recovery_failed"
-  | "connection.sync_recovery_exhausted"
-  | "connection.sync_start_failed"
-  | "connection.sync_hello_timeout"
-  | "environment.unsupported"
-  | "episode.ended"
-  | "episode.participant_limit_reached"
-  | "media.permission_denied"
-  | "media.device_not_found"
-  | "media.device_busy"
-  | "media.device_constraint_invalid"
-  | "media.capture_failed"
-  | "media.request_invalid"
-  | "media.timeout"
-  | "offline.discarded"
-  | "participant.invalid"
-  | "reaction.invalid"
-  | "whiteboard.unavailable";
 export type ClientFailure = {
   readonly code: ErrorCode;
   readonly recoverable: boolean;
