@@ -83,7 +83,11 @@ func (freezer Freezer) addLiveMoments(ctx context.Context, source CompletionSour
 		attribute.Int("chalk.capture.live_moments", len(moments)),
 		attribute.Int("chalk.capture.live_moments_unread", unread),
 	)
-	if !visible || len(built.Assets) >= MaximumAssets {
+	if !visible {
+		return nil
+	}
+	if len(built.Assets) >= MaximumAssets {
+		built.AssetsMissed = true
 		return nil
 	}
 	sidecar, err := momentsSidecar(source, liveMomentsAssetKind, moments)

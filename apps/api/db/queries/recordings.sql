@@ -283,6 +283,38 @@ where recording_id = sqlc.arg(recording_id);
 delete from recording_capture_misses
 where recording_id = sqlc.arg(recording_id);
 
+-- name: NoteRecordingLimit :exec
+select note_recording_limit(sqlc.arg(tenant_id)::uuid, sqlc.arg(recording_id)::uuid, sqlc.arg(source)::text, sqlc.arg(used)::bigint, sqlc.arg(maximum)::bigint);
+
+-- name: ReportRecordingCaptureMisses :many
+with reported as (
+    update recording_capture_misses
+    set reported_at = clock_timestamp()
+    where id in (
+        select id from recording_capture_misses
+        where reported_at is null
+        order by id
+        limit 1000
+        for update skip locked
+    )
+    returning tenant_id, recording_id, source, error_code, missed_at
+)
+select tenant_id, recording_id, source, error_code, count(*)::integer as misses, min(missed_at)::timestamptz as first_missed_at
+from reported
+group by tenant_id, recording_id, source, error_code
+order by first_missed_at;
+
+-- name: ListRecordingCapturesToRepair :many
+select distinct misses.recording_id
+from recording_capture_misses misses
+join recording_pipelines pipelines on pipelines.recording_id = misses.recording_id and pipelines.tenant_id = misses.tenant_id
+where misses.repaired_at is null and misses.error_code not in ('limit', 'near_limit')
+  and pipelines.state in ('capture_leased', 'capturing_segmented') and pipelines.stop_requested_at is null
+limit 50;
+
+-- name: RepairRecordingCapture :one
+select repair_recording_capture(sqlc.arg(recording_id)::uuid)::integer as repaired;
+
 -- name: GetRecordingDeleteWriteDrain :one
 select max(deadline)::timestamptz as deadline
 from (

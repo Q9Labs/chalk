@@ -90,7 +90,7 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 		DurationMillis:     source.DurationMillis,
 		PresentationSHA256: append([]byte(nil), timelineDigest[:]...),
 		PresentationObject: timelineObject, AssetManifestObject: manifestObject,
-		Assets: assets, FrozenAt: freezer.now().UTC(),
+		Assets: assets, AssetsMissed: built.AssetsMissed, FrozenAt: freezer.now().UTC(),
 	}, nil
 }
 

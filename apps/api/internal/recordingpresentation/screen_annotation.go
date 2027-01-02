@@ -100,13 +100,13 @@ func (sources annotationSources) collect(active map[string]activeTrack) {
 	}
 }
 
-func addScreenAnnotationAsset(source CompletionSource, sources annotationSources, materials *[]assetMaterial, assetByID map[string]int) error {
+func addScreenAnnotationAsset(source CompletionSource, sources annotationSources, materials *[]assetMaterial, assetByID map[string]int) (missed bool, err error) {
 	origin := source.CaptureReadyAt.UnixMilli()
 	layers := make([]boundAnnotation, 0, len(source.ScreenAnnotation))
 	for _, fact := range source.ScreenAnnotation {
 		key := annotationSourceKey{fact.CaptureEpoch, fact.PublicationID, fact.Layer.SharerID, fact.SharerGeneration}
 		if fact.Layer.PublicationID != fact.PublicationID || fact.CaptureEpoch <= 0 || fact.CaptureEpoch > source.CaptureEpoch {
-			return fmt.Errorf("%w: invalid annotation checkpoint authority", ErrInvalidCompletionSource)
+			return false, fmt.Errorf("%w: invalid annotation checkpoint authority", ErrInvalidCompletionSource)
 		}
 		ids := sources[key]
 		if len(ids) == 0 {
@@ -114,7 +114,7 @@ func addScreenAnnotationAsset(source CompletionSource, sources annotationSources
 		}
 		sidecar, hasInk, err := fact.onCaptureClock(origin, source.DurationMillis)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !hasInk {
 			continue
@@ -127,7 +127,7 @@ func addScreenAnnotationAsset(source CompletionSource, sources annotationSources
 		layers = append(layers, boundAnnotation{SourceIDs: sourceIDs, Sidecar: sidecar})
 	}
 	if len(layers) == 0 {
-		return nil
+		return false, nil
 	}
 
 	body, err := json.Marshal(struct {
@@ -139,12 +139,12 @@ func addScreenAnnotationAsset(source CompletionSource, sources annotationSources
 		Layers            []boundAnnotation `json:"layers"`
 	}{1, source.RecordingID.String(), source.EpisodeID.String(), source.PresentationHandle.String(), source.CaptureEpoch, layers})
 	if err != nil {
-		return fmt.Errorf("encode recording screen annotations: %w", err)
+		return false, fmt.Errorf("encode recording screen annotations: %w", err)
 	}
 	if len(body) > maximumAnnotationBytes || len(*materials) >= MaximumAssets {
 		// Annotation is optional. Never fail the media export because the
 		// encoded sidecar or asset inventory has no room left.
-		return nil
+		return len(*materials) >= MaximumAssets, nil
 	}
 	digest := sha256.Sum256(body)
 	digestHex := hex.EncodeToString(digest[:])
@@ -153,7 +153,7 @@ func addScreenAnnotationAsset(source CompletionSource, sources annotationSources
 		ObjectKey:   presentationObjectPrefix(source) + "/assets/screen-annotation-" + digestHex + ".json",
 		ContentType: "application/json", ByteSize: int64(len(body)), SHA256: digestHex,
 	}
-	return addAssetMaterial(assetMaterial{Asset: asset, Body: body}, materials, assetByID)
+	return false, addAssetMaterial(assetMaterial{Asset: asset, Body: body}, materials, assetByID)
 }
 
 func (fact ScreenAnnotationFact) onCaptureClock(origin, duration int64) (annotationSidecar, bool, error) {

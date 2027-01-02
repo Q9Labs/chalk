@@ -171,7 +171,9 @@ type PreparedPresentation struct {
 	PresentationObject  ObjectFact
 	AssetManifestObject ObjectFact
 	Assets              []PreparedAsset
-	FrozenAt            time.Time
+	// AssetsMissed says that the video left something out because it already had MaximumAssets.
+	AssetsMissed bool
+	FrozenAt     time.Time
 }
 
 type PreparedAsset struct {

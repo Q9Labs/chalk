@@ -32,8 +32,9 @@ func TestPresentedPagesKeepsTheFirstPagesThatFit(t *testing.T) {
 	}
 	facts := []PresentedFileFact{page(1), page(2), page(1), {DocumentID: "a", Page: 9}, {}, page(3)}
 	for room, want := range map[int]int{-1: 0, 0: 0, 2: 2, 10: 3} {
-		if got := len(presentedPages(facts, room)); got != want {
-			t.Errorf("room %d keeps %d pages, want %d", room, got, want)
+		pages, missed := presentedPages(facts, room)
+		if len(pages) != want || missed != (want < 3) {
+			t.Errorf("room %d keeps %d pages and missed=%t, want %d", room, len(pages), missed, want)
 		}
 	}
 	moments := presentedMoments(facts, map[string]struct{}{page(2).assetID(): {}})

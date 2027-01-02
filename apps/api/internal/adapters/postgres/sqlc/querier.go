@@ -404,6 +404,7 @@ type Querier interface {
 	// How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
 	// explains the removal wins, and a track without one is left out.
 	ListRecordingCaptureTrackEndings(ctx context.Context, arg ListRecordingCaptureTrackEndingsParams) ([]ListRecordingCaptureTrackEndingsRow, error)
+	ListRecordingCapturesToRepair(ctx context.Context) ([]pgtype.UUID, error)
 	ListRecordingCompletionRecoveryBundles(ctx context.Context, arg ListRecordingCompletionRecoveryBundlesParams) ([]ListRecordingCompletionRecoveryBundlesRow, error)
 	ListRecordingDeadLetters(ctx context.Context, arg ListRecordingDeadLettersParams) ([]RecordingJob, error)
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)
@@ -582,6 +583,7 @@ type Querier interface {
 	MarkTenantExternalEpisodeEnding(ctx context.Context, arg MarkTenantExternalEpisodeEndingParams) (Episode, error)
 	MarkTranscriptionTranscribing(ctx context.Context, arg MarkTranscriptionTranscribingParams) (Transcription, error)
 	MarkTranscriptionVerifying(ctx context.Context, arg MarkTranscriptionVerifyingParams) (Transcription, error)
+	NoteRecordingLimit(ctx context.Context, arg NoteRecordingLimitParams) error
 	// Adds to the list. It never waits for the row: whoever stays out is noted again at the recorder's next read.
 	NoteRecordingParticipantsLeftOut(ctx context.Context, arg NoteRecordingParticipantsLeftOutParams) error
 	// Delivered at commit, so the SFU window controller re-plans as soon as the new Episode is visible.
@@ -652,6 +654,8 @@ type Querier interface {
 	ReleaseRecordingReservation(ctx context.Context, arg ReleaseRecordingReservationParams) (ReleaseRecordingReservationRow, error)
 	ReleaseRecordingTranscriptionSource(ctx context.Context, arg ReleaseRecordingTranscriptionSourceParams) (RecordingTranscriptionSource, error)
 	RelinquishCaptureRecordingJob(ctx context.Context, arg RelinquishCaptureRecordingJobParams) (RelinquishCaptureRecordingJobRow, error)
+	RepairRecordingCapture(ctx context.Context, recordingID pgtype.UUID) (int32, error)
+	ReportRecordingCaptureMisses(ctx context.Context) ([]ReportRecordingCaptureMissesRow, error)
 	// Automatic capture completion queues the canonical MP4 export. Requests
 	// reuse it, or create it for retained on-demand captures. A
 	// terminally failed job may be manually retried five times; each old failure

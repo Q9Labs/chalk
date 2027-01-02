@@ -134,6 +134,23 @@ func (c *presentedCall) saved(t *testing.T) int {
 	return count
 }
 
+// complete ends the class and freezes its video.
+func (c *presentedCall) complete(t *testing.T) {
+	t.Helper()
+	stoppedAt := time.Now().UTC().Truncate(time.Microsecond)
+	c.end(t)
+	c.commit(t)
+	if _, err := c.lifecycle.PublishStopped(t.Context(), recordinglifecycle.StoppedInput{Authority: c.ready.Authority, RequestKey: "stopped-after-end", StoppedAt: stoppedAt}); err != nil {
+		t.Fatalf("stopped report: %v", err)
+	}
+	c.save(t, "opus")
+	c.key(t)
+	if _, err := c.repository.CompleteCapture(t.Context(), c.lease, newCaptureRetryID(t)); err != nil {
+		t.Fatalf("complete the capture: %v", err)
+	}
+	c.commit(t)
+}
+
 type frozenPresentedFiles struct {
 	RecordingID string `json:"recordingId"`
 	Moments     []struct {
@@ -179,18 +196,7 @@ func TestPresentedFilesAreFrozenWithTheRecording(t *testing.T) {
 		t.Fatalf("saved %d changes, want the first page, three turns, a zoom, a scroll and the end", count)
 	}
 	time.Sleep(2 * time.Millisecond)
-	stoppedAt := time.Now().UTC().Truncate(time.Microsecond)
-	call.end(t)
-	call.commit(t)
-	if _, err := call.lifecycle.PublishStopped(ctx, recordinglifecycle.StoppedInput{Authority: call.ready.Authority, RequestKey: "stopped-after-end", StoppedAt: stoppedAt}); err != nil {
-		t.Fatalf("stopped report: %v", err)
-	}
-	call.save(t, "opus")
-	call.key(t)
-	if _, err := call.repository.CompleteCapture(ctx, call.lease, newCaptureRetryID(t)); err != nil {
-		t.Fatalf("complete the capture: %v", err)
-	}
-	call.commit(t)
+	call.complete(t)
 	if count := call.saved(t); count != 0 {
 		t.Fatalf("%d page turns outlived the capture, want none", count)
 	}

@@ -28,6 +28,8 @@ type assetMaterial struct {
 type builtPresentation struct {
 	Timeline Timeline
 	Assets   []assetMaterial
+	// AssetsMissed says that something was left out because the video already had MaximumAssets.
+	AssetsMissed bool
 }
 
 type scheduledEvent struct {
@@ -194,7 +196,8 @@ func buildPresentation(source CompletionSource) (builtPresentation, error) {
 		events[index] = scheduled[index].event
 	}
 
-	if err := addScreenAnnotationAsset(source, annotationSources, &materials, assetByID); err != nil {
+	missed, err := addScreenAnnotationAsset(source, annotationSources, &materials, assetByID)
+	if err != nil {
 		return builtPresentation{}, err
 	}
 	assets := make([]Asset, len(materials))
@@ -244,7 +247,7 @@ func buildPresentation(source CompletionSource) (builtPresentation, error) {
 	if err := timeline.Validate(); err != nil {
 		return builtPresentation{}, fmt.Errorf("%w: %v", ErrInvalidCompletionSource, err)
 	}
-	return builtPresentation{Timeline: timeline, Assets: materials}, nil
+	return builtPresentation{Timeline: timeline, Assets: materials, AssetsMissed: missed}, nil
 }
 
 func validateCompletionSource(source CompletionSource) error {

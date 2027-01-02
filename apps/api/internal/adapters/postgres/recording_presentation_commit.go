@@ -68,6 +68,16 @@ func insertPreparedRecordingPresentation(ctx context.Context, queries recordingP
 			return recordingpresentation.ErrObjectFactsMismatch
 		}
 	}
+	used := len(prepared.Assets)
+	if prepared.AssetsMissed {
+		used = recordingpresentation.MaximumAssets + 1
+	}
+	if err := queries.NoteRecordingLimit(ctx, sqlc.NoteRecordingLimitParams{
+		TenantID: uuid(prepared.TenantID), RecordingID: uuid(prepared.RecordingID),
+		Source: "video_assets", Used: int64(used), Maximum: recordingpresentation.MaximumAssets,
+	}); err != nil {
+		return fmt.Errorf("note recording asset limit: %w", err)
+	}
 	return nil
 }
 
