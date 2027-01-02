@@ -1,10 +1,12 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { execSync } from "node:child_process";
 
 import { DOCS_PAGES } from "../src/docs/manifest.ts";
 import { BRAND_DIR, FAVICON_ICO, IS_NIGHTLY, SOCIAL_IMAGE_URL } from "../src/lib/site-head.ts";
 import { SITE_ORIGIN } from "../src/lib/site-origin.ts";
+import { addEntranceBoot, buildEntranceBoot } from "./entrance-boot.ts";
+import { chunkNamed, preloadImports } from "./preload-imports.ts";
 
 const clientDir = resolve(process.cwd(), "dist", "client");
 const shellPath = resolve(clientDir, "_shell.html");
@@ -15,6 +17,8 @@ const indexPath = resolve(clientDir, "index.html");
 const fallback404Path = resolve(clientDir, "404.html");
 const spaceDirPath = resolve(clientDir, "space");
 const spaceIndexPath = resolve(spaceDirPath, "index.html");
+const dashboardIndexPath = resolve(clientDir, "_dashboard", "index.html");
+const chunkManifestDir = resolve(clientDir, ".vite");
 const privacyIndexPath = resolve(clientDir, "privacy", "index.html");
 const previousPrivacyIndexPath = resolve(clientDir, "privacy", "previous", "index.html");
 const termsIndexPath = resolve(clientDir, "terms", "index.html");
@@ -39,19 +43,41 @@ for (const publicPagePath of [indexPath, privacyIndexPath, previousPrivacyIndexP
   }
 }
 
+const chunks = JSON.parse(readFileSync(resolve(chunkManifestDir, "manifest.json"), "utf8"));
+rmSync(chunkManifestDir, { recursive: true });
+const appEntry = Object.values(chunks).find((chunk) => chunk.isEntry);
+const preloadApp = (html) => preloadImports(html, chunks, [appEntry]);
+// Everything the entrance needs before it can be used, asked for at once instead of file by file.
+const entrancePage = chunkNamed(chunks, "_space");
+const inviteCodes = chunkNamed(chunks, "public-invites");
+const siteCss = readFileSync(shellPath, "utf8").match(/<link rel="stylesheet" href="\/(assets\/[^"]+)"/)?.[1];
+if (!siteCss) throw new Error("The built page links no site stylesheet");
+const entranceBoot = await buildEntranceBoot(readFileSync(resolve(clientDir, siteCss), "utf8"));
+const entranceHtml = (html, page) => addEntranceBoot(preloadImports(html, chunks, [appEntry, ...page]), entranceBoot);
+
+for (const publicPagePath of [indexPath, privacyIndexPath, previousPrivacyIndexPath, termsIndexPath]) {
+  writeFileSync(publicPagePath, preloadApp(readFileSync(publicPagePath, "utf8")));
+}
+
 mkdirSync(shellDirectoryPath, { recursive: true });
 const spaceShellHtml = readFileSync(shellPath, "utf8");
 // The Space route head belongs in call HTML, not the generic SPA shell reused
 // for invitation links, unknown paths and generated documentation pages.
-const shellHtml = spaceShellHtml.replace(/<meta\b(?=[^>]*\bname=["']apple-itunes-app["'])[^>]*>/gi, "");
-writeFileSync(shellIndexPath, shellHtml);
+const genericHtml = spaceShellHtml.replace(/<meta\b(?=[^>]*\bname=["']apple-itunes-app["'])[^>]*>/gi, "");
+const shellHtml = preloadApp(genericHtml);
 rmSync(shellPath);
+
+// Invitation links open on the entrance, so their shell carries it. Offline, the service worker serves this shell for
+// every page; the entrance draws itself on call addresses only.
+writeFileSync(shellIndexPath, entranceHtml(genericHtml, [entrancePage, inviteCodes]));
 
 // Cloudflare Pages: ensure unknown paths and Space deep links load the SPA shell
 // even if a redirect rule is bypassed.
-cpSync(shellIndexPath, fallback404Path);
+writeFileSync(fallback404Path, shellHtml);
 mkdirSync(spaceDirPath, { recursive: true });
-writeFileSync(spaceIndexPath, spaceShellHtml);
+writeFileSync(spaceIndexPath, entranceHtml(spaceShellHtml, [entrancePage]));
+mkdirSync(resolve(dashboardIndexPath, ".."), { recursive: true });
+writeFileSync(dashboardIndexPath, preloadApp(spaceShellHtml));
 
 function escapeHtml(value) {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");

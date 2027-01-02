@@ -56,6 +56,11 @@ export type PreJoinStepProps = {
   readonly participants?: readonly LobbyParticipant[];
   /** Seeds the toggles, for example with the devices the visitor had when a reload interrupted the call. Both start off otherwise. */
   readonly initialDevices?: Pick<PreJoinJoinOptions, "microphone" | "camera">;
+  /**
+   * Starts with the permission card closed on a phone, where it covers the form and takes the focus. For a visitor who is
+   * already typing their name when the step appears. Pressing a device control opens the card.
+   */
+  readonly accessCardClosed?: boolean;
 };
 
 /** The drop-in step: its own themed root, and the call rendered in its place once the visitor joins. */
@@ -165,11 +170,11 @@ function JoinButton({ ready, joining, stacked, joinOptions }: { readonly ready: 
 }
 
 /** The step before the call: see yourself, hear yourself, press Join. */
-export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices }: PreJoinStepProps) {
+export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices, accessCardClosed = false }: PreJoinStepProps) {
   const devices = usePreJoinDevices({ initialDevices });
   const { displayName, changeName, hostIdentity } = useJoinName(suppliedName, onDisplayNameChange);
   const stacked = useMediaQuery(STACKED);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState(accessCardClosed && stacked);
   const { access } = devices;
   const reason = dismissed || joining ? null : accessReason(access);
   const named = displayName.trim() !== "";

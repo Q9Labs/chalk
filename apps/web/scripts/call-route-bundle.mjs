@@ -5,7 +5,8 @@ import { serveBuild } from "./call-performance-server.mjs";
 // The real site's router/auth shell is measured separately from the fixture entry.
 // No login or live call is needed to load the public call route's production JS.
 export async function measureRouteBundle({ browser, web }) {
-  const server = await serveBuild(resolve(web, "dist/client"), "_shell/index.html");
+  // `_redirects` answers every /space/ address with this page. The `_shell` page is for invite links and preloads their code too.
+  const server = await serveBuild(resolve(web, "dist/client"), "space/index.html");
   const context = await browser.newContext({ serviceWorkers: "block" });
   try {
     const origin = `http://127.0.0.1:${server.address().port}`;
@@ -24,6 +25,7 @@ export async function measureRouteBundle({ browser, web }) {
       return route.fulfill({ status: 200, contentType: "text/css", body: "" });
     });
     await page.goto(`${origin}/space/performance-budget`, { waitUntil: "load" });
+    await page.locator("#chalk-entrance-frame").waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Join call", exact: true }).waitFor();
     await page.waitForLoadState("networkidle");
     if (errors.length) throw new Error(`Production call route: ${errors.join("; ")}`);

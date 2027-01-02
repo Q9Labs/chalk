@@ -11,6 +11,7 @@ import { measure } from "./call-performance-measure.mjs";
 import { checkLeaks, leakShard } from "./call-leak-check.mjs";
 import { LEAK_JOURNEYS } from "./call-leak-journeys.mjs";
 import { measureRouteBundle } from "./call-route-bundle.mjs";
+import { checkEntranceFirstPaint } from "./entrance-first-paint.mjs";
 import { validateBudgets, validateScenarioBudgets, summarize, budgetFailures, METRICS, BUNDLE_METRICS } from "./call-performance-metrics.mjs";
 import { scenarios } from "./call-performance-scenarios.mjs";
 import { readBudgets } from "../../../features/scorecard/budgets.mjs";
@@ -165,6 +166,7 @@ try {
   const session = { browser, origin, root, values, sampleMs: budgets.sampleMs };
   if (!values["leaks-only"]) {
     await checkRouteBundle();
+    await checkEntranceFirstPaint({ browser, web });
     if (values.diagnostics) await runDiagnostics(session);
     await runDevices(session);
     if (values["self-test"]) await runSelfTest(session);
