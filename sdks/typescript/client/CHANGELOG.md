@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A command refused for want of permission says why. `refusal` on the failure names the `capability` and whether the `role` lacks it or the `call_policy` refused it. The code and message stay the same.
 - A join the call has no room for fails at once with `episode.participant_limit_reached` instead of waiting up to three minutes. `isCallFullError` recognises the same answer to a public arrival.
 - The built SDK imports each `effect` module it uses by path instead of loading the library's index, so a React Native app no longer ships all of it. Chalk's own app went from 10.7 MB to 5.1 MB of JavaScript (Android, minified). The exports and types stay the same.
 

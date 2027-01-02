@@ -12,7 +12,7 @@ defmodule ChalkSync.Live.Projection do
   @snapshot_producer_byte_limit @snapshot_byte_limit - @correlation_reserved_bytes
   @event_producer_byte_limit @event_byte_limit - @correlation_reserved_bytes
   @default_max_age_ms 30_000
-  @limits %{media: 1_500, presence: 500}
+  @limits %{media: 1_500, presence: GeneratedV1.people_limits()["seats"]}
 
   @enforce_keys [:stream, :projection_id, :sequence, :items, :created_at_ms, :max_age_ms]
   defstruct [:stream, :projection_id, :sequence, :items, :created_at_ms, :max_age_ms]

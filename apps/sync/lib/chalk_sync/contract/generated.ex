@@ -990,6 +990,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
     ],
     "observer" => ["subscribe", "sendReaction"]
   }
+  @people_limits %{"seats" => 500, "liveMedia" => 16, "recordingPlan" => 10, "booking" => 200}
   @terminal_reasons ["episode_ended", "participant_inactive", "stale_participant_generation"]
   @rejection_reasons [
     "episode_ended",
@@ -1097,6 +1098,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
   def limits, do: @limits
   def capabilities, do: @capabilities
   def default_role_capabilities, do: @default_role_capabilities
+  def people_limits, do: @people_limits
   def device_kinds, do: @device_kinds
   def close_code(code), do: Map.get(@close_codes, code)
   def metadata, do: @metadata
@@ -1559,9 +1561,9 @@ defmodule ChalkSync.Contract.GeneratedV1 do
           valid_positive_integer?(snapshot["deadline_generation"]) and
           valid_role_capabilities?(role_capabilities) and
           valid_recording?(snapshot["recording"]) and
-      is_list(participants) and length(participants) <= 500 and Enum.all?(participants,
-          &valid_participant?(&1, role_capabilities)) and
-      is_list(requests) and length(requests) <= 500 and Enum.all?(requests,
+      is_list(participants) and length(participants) <= @people_limits["seats"] and
+          Enum.all?(participants, &valid_participant?(&1, role_capabilities)) and
+      is_list(requests) and length(requests) <= @people_limits["seats"] and Enum.all?(requests,
           &valid_admission_request?(&1, role_capabilities)) and
       valid_snapshot_collections?(snapshot["status"], participants, requests,
           snapshot["recording"]) and frame_within_limit?(snapshot,

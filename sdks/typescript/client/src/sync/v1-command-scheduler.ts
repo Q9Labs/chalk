@@ -1,7 +1,7 @@
 import type { SyncV1ClientFrame, SyncV1ServerFrame } from "../generated/sync";
 import { encodeV1ClientFrame } from "./v1-codec";
 import { rejectV1Deferred, resolveV1Deferred, type V1Deferred } from "./v1-deferred";
-import { V1SyncError } from "./v1-error";
+import { type HeldCapabilities, rejectedCommand, V1SyncError } from "./v1-error";
 import { compareV1PendingTargets } from "./v1-persistence";
 import { V1ReplicaError } from "./v1-reducer";
 import { V1TimerMap } from "./v1-timer-map";
@@ -21,8 +21,7 @@ type CommandDeferred = V1Deferred<V1CommandResult> & {
 };
 
 type V1CommandOptions = { readonly commandId?: string };
-type V1OperationFrame = Extract<SyncV1ClientFrame, { readonly type: "operation" }>;
-export type V1OperationFrameFactory = (commandId: string) => V1OperationFrame;
+export type V1OperationFrameFactory = (commandId: string) => Extract<SyncV1ClientFrame, { readonly type: "operation" }>;
 
 type V1CommandSchedulerOptions = {
   readonly store: V1PendingTargetStore;
@@ -38,6 +37,7 @@ type V1CommandSchedulerOptions = {
   readonly stateChanged: () => void;
   readonly ackHeadIsProven: (ack: Extract<V1CommandResult, { readonly outcome: "committed" | "satisfied" }>) => boolean;
   readonly controlHead: () => { readonly revision: number; readonly state_digest: string };
+  readonly selfCapabilities: () => HeldCapabilities;
 };
 
 export class V1CommandScheduler {
@@ -283,7 +283,7 @@ export class V1CommandScheduler {
     const deferred = this.#commands.get(commandId);
     if (!deferred) return;
     const pending = this.#detachCommand(commandId, deferred);
-    if (result.outcome === "rejected" || result.outcome === "command_id_conflict") rejectV1Deferred(deferred, new V1SyncError(result.reason, result.outcome));
+    if (result.outcome === "rejected" || result.outcome === "command_id_conflict") rejectV1Deferred(deferred, rejectedCommand(deferred.frame, result, this.#options.selfCapabilities()));
     else resolveV1Deferred(deferred, result);
     this.#options.stateChanged();
     if (pending) void this.#removePersistedTarget(commandId, pending);

@@ -14,6 +14,7 @@ import (
 
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/peoplelimits"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -300,7 +301,7 @@ func ValidateIdentity(operationID string, effect Effect) error {
 }
 
 func (reservation RecordingReservation) Validate() error {
-	if reservation.SpaceID.IsZero() || reservation.ParticipantCount < 1 || reservation.ParticipantCount > 10 ||
+	if reservation.SpaceID.IsZero() || reservation.ParticipantCount < 1 || reservation.ParticipantCount > peoplelimits.RecordingPlan ||
 		reservation.MaxDurationSeconds < 1 || reservation.MaxDurationSeconds > int(artifactpolicy.MaximumRecordingDuration/time.Second) ||
 		reservation.InputBitrateBPS < 1 || reservation.InputBitrateBPS > 4_000_000 ||
 		reservation.PolicySnapshotVersion != artifactpolicy.SnapshotSchemaVersion {

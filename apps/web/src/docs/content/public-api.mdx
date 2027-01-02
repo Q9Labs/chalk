@@ -76,6 +76,7 @@ The `PUT` body replaces the whole plan, so anything you leave out is cleared:
 
 - `starts_at` and `expected_ends_at` are required RFC 3339 times with an offset. Chalk stores and returns them in UTC at microsecond precision. The end must be after the start, and the plan can be at most 7 days long, the same as the longest Space allows. Chalk never compares them with the clock, so a plan in the past is accepted like any other.
 - `expected_participants` is optional and holds up to 200 entries. `name` is required (up to 256 bytes), `role` is optional (up to 128 bytes), and `identity_external_id` is optional (up to 256 bytes) and unique within the booking. Anyone listed here is only a note: it gives them no access.
+- A booking can list more people than can be in the call with live audio and video at once. That limit is 16. Anyone who joins after that is told the call is full until somebody leaves, so a booking above 16 is accepted but holds no extra room.
 - `metadata` is optional and must be a JSON object of at most 8 KiB.
 - Unknown fields are rejected.
 

@@ -19,7 +19,6 @@ import (
 const (
 	SchemaVersion = "capture_plan.v1"
 
-	MaximumParticipants    = 10
 	MaximumTracks          = captureplane.MaxCaptureTracks
 	MaximumParticipantName = 256
 	MaximumPlanHandle      = captureplane.MaxProviderReference

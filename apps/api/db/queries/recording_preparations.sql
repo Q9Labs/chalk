@@ -54,10 +54,10 @@ with eligible as (
         where episode.tenant_id = spaces.tenant_id and episode.space_id = spaces.id and episode.status = 'active'
           and episode.config_snapshot->'media_plane_binding'->>'provider' is distinct from 'chalk_sfu'))
 ), capacity as (
-    -- Sync reserves ten participants for each new Recording.
+    -- Sync reserves a full recording plan of people for each new Recording.
     select greatest(0, least(
         sqlc.arg(recording_cap)::integer - reserved_episodes,
-        (sqlc.arg(participant_cap)::integer - reserved_participants) / 10
+        (sqlc.arg(participant_cap)::integer - reserved_participants) / sqlc.arg(recording_plan_people)::integer
     ))::integer as available, reserved_episodes as occupied
     from recording_capacity where id = 1
 ), ready as (

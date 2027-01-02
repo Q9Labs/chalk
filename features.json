@@ -941,6 +941,7 @@
         "apps/api/internal/objectstorage",
         "apps/api/internal/observability",
         "apps/api/internal/pagination",
+        "apps/api/internal/peoplelimits",
         "apps/api/internal/provideroperations",
         "apps/api/internal/ratelimit",
         "apps/api/internal/recordinglifecycle",

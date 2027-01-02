@@ -172,35 +172,36 @@ defmodule ChalkSync.Stateholder.Postgres.Authority do
 
   defp validate_command_authority(_identity, _command, _state), do: :ok
 
-  defp required_capability(:set_hand_raised),
+  @doc "The capability a command or operation needs, or `self` when it acts on its sender. The SDK names the same one from the contract."
+  def required_capability(:set_hand_raised),
     do: "raiseHand"
 
-  defp required_capability(:set_display_name), do: "renameSelf"
-  defp required_capability(:set_admission_policy), do: "manageAdmission"
-  defp required_capability(:assign_roles), do: "assignRoles"
+  def required_capability(:set_display_name), do: "renameSelf"
+  def required_capability(:set_admission_policy), do: "manageAdmission"
+  def required_capability(:assign_roles), do: "assignRoles"
 
-  defp required_capability(name) when name in [:admit_participant, :deny_admission],
+  def required_capability(name) when name in [:admit_participant, :deny_admission],
     do: "manageAdmission"
 
-  defp required_capability(:mute_participant), do: "muteOthers"
-  defp required_capability(:stop_participant_camera), do: "stopVideoOthers"
-  defp required_capability(:stop_participant_screen_share), do: "stopScreenOthers"
-  defp required_capability(:remove_participant), do: "removeParticipant"
+  def required_capability(:mute_participant), do: "muteOthers"
+  def required_capability(:stop_participant_camera), do: "stopVideoOthers"
+  def required_capability(:stop_participant_screen_share), do: "stopScreenOthers"
+  def required_capability(:remove_participant), do: "removeParticipant"
 
-  defp required_capability(name) when name in [:start_recording, :stop_recording],
+  def required_capability(name) when name in [:start_recording, :stop_recording],
     do: "manageRecording"
 
-  defp required_capability(:participant_leave), do: "self"
+  def required_capability(:participant_leave), do: "self"
 
-  defp required_capability(name) when name in [:set_focus_step_away, :clear_focus_step_away],
+  def required_capability(name) when name in [:set_focus_step_away, :clear_focus_step_away],
     do: "self"
 
-  defp required_capability(name)
-       when name in [:open_focus_allowance, :close_focus_allowance],
-       do: "focus.manage"
+  def required_capability(name)
+      when name in [:open_focus_allowance, :close_focus_allowance],
+      do: "focus.manage"
 
-  defp required_capability(:end_episode), do: "endEpisode"
-  defp required_capability(:extend_episode), do: "extendEpisode"
+  def required_capability(:end_episode), do: "endEpisode"
+  def required_capability(:extend_episode), do: "extendEpisode"
 
   def validate_command(identity, command, control, episode_policy, participant) do
     with :ok <- validate_product_state(identity, command, episode_policy, participant),

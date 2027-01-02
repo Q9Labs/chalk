@@ -246,7 +246,7 @@ func Load(lookup Lookup) (Config, error) {
 		CameraUplinkCost:           r.integer("SFU_CAMERA_UPLINK_COST", 390, 1, 10000),
 		CamerasPerParticipant:      r.integer("SFU_CAMERAS_PER_PARTICIPANT", 1, 1, 8),
 		AudioStreamCost:            r.integer("SFU_AUDIO_STREAM_COST", 50, 1, 10000),
-		MaxEpisodeParticipants:     r.integer("SFU_MAX_EPISODE_PARTICIPANTS", 16, 1, 64),
+		MaxEpisodeParticipants:     r.integer("SFU_MAX_EPISODE_PARTICIPANTS", defaultMaxEpisodeParticipants, 1, 64),
 		EpisodePacketCeiling:       r.integer("SFU_EPISODE_PACKET_CEILING", 11520, 1000, 1000000),
 		LargeCallParticipants:      r.integer("SFU_LARGE_CALL_PARTICIPANTS", 6, 0, 64),
 		SmallTileStreamCost:        r.integer("SFU_SMALL_TILE_STREAM_COST", 90, 1, 10000),

@@ -8,8 +8,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
+	"github.com/q9labs/chalk/apps/api/internal/peoplelimits"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
+
+// MaximumParticipants is how many people one capture plan covers.
+const MaximumParticipants = peoplelimits.RecordingPlan
 
 func validatePlanInput(input PlanInput) error {
 	if err := validateAuthority(input.Authority); err != nil {

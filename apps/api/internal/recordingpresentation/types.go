@@ -7,7 +7,6 @@ const (
 	MaximumTimelineSize = 64 << 20
 	MaximumEvents       = 100_000
 	MaximumAssets       = 256
-	MaximumParticipants = 500
 	MaximumMediaSources = 1_000
 	MaximumChatMessages = 100
 	MaximumReactions    = 500

@@ -52,6 +52,17 @@ Capacity is a packet budget per node size in [node.json](../../features/media/sf
 - **Many classes.** Classes spread across nodes, so the fleet grows by whole nodes: each window node adds another 36,000, up to 20 of them beside the standing nodes.
 - **Why 36,000.** On `sgp1` benches a 2 vCPU node spent about 4% of its CPU on fixed overhead plus 4% per recorded three-person class. Six is the last count that stays safe when the host steals half the CPU, and benches ran 16 on a quiet host without a stall. The measurements are in [sfu-capacity-calibration.md](../plans/sfu-capacity-calibration.md).
 
+## How many people fit
+
+Four limits count people, and they are different on purpose. `peopleLimits` in [sync-v1.json](../../contract/schema/sync-v1.json) holds all four, and the Go and Elixir code is generated from it.
+
+| Limit           | People | What it bounds                                                                                                          |
+| --------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `seats`         | 500    | People the API and Sync keep in one Episode, with or without media.                                                     |
+| `liveMedia`     | 16     | People with live audio and video in one Episode. It is the SFU's default, and the next person is told the call is full. |
+| `recordingPlan` | 10     | People one Recording captures at a time.                                                                                |
+| `booking`       | 200    | Expected people one booking lists. A booking above 16 is accepted, and still only 16 can have live media.               |
+
 ## What it does not do
 
 - **A live Episode never moves off a healthy node.** The host guard and drain stop new Episodes only, and the API moves an Episode only when its node is lost, or drains and holds nothing of the Episode any more. An unbooked class that outgrows the room left on its node has joins refused even when another node is empty.

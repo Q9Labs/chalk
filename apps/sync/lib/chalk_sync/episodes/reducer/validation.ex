@@ -8,7 +8,7 @@ defmodule ChalkSync.Episodes.Reducer.Validation do
   @admission_policies ["open", "knock", "members_only"]
   @capabilities GeneratedV1.capabilities()
   @max_display_name_bytes 256
-  @max_participants 500
+  @max_participants GeneratedV1.people_limits()["seats"]
   @max_role_bytes 64
   @max_roles 16
 

@@ -293,6 +293,10 @@ function validateSyncContractDocument(value) {
     throw new Error("Invalid sync v1 contract: admission policy values must be open, knock, and members_only");
   }
   validateCapabilities(value);
+  const peopleLimits = requireObjectProperty(value, "peopleLimits", "people limits are required");
+  if (JSON.stringify(Object.keys(peopleLimits)) !== JSON.stringify(["seats", "liveMedia", "recordingPlan", "booking"]) || Object.values(peopleLimits).some((limit) => !Number.isInteger(limit) || limit < 1)) {
+    throw new Error("Invalid sync v1 contract: peopleLimits must name seats, liveMedia, recordingPlan and booking as positive integers");
+  }
 
   const streams = requireObjectProperty(value, "streams", "streams are required");
   if (JSON.stringify(Object.keys(streams)) !== JSON.stringify(["control", "media", "presence", "requests"])) {

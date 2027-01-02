@@ -3,9 +3,12 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationPlanner.Prepare.Record
   Checks a recording start or stop against the Episode recording policy and reserves its recording.
   """
 
+  alias ChalkSync.Contract.GeneratedV1
   alias ChalkSync.RecordingPlane
   alias ChalkSync.Stateholder.Postgres.Scope
   alias ChalkSync.Stateholder.Postgres.SQL.ExternalOperationPlanner, as: SQL
+
+  @recording_plan_people GeneratedV1.people_limits()["recordingPlan"]
 
   def prepare_recording(
         _connection,
@@ -95,7 +98,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationPlanner.Prepare.Record
         {:ok,
          %{
            "space_id" => episode.space_id,
-           "participant_count" => 10,
+           "participant_count" => @recording_plan_people,
            "max_duration_seconds" =>
              min(RecordingPlane.maximum_duration_seconds(), max_duration_seconds),
            "input_bitrate_bps" => 4_000_000,
