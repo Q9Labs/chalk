@@ -706,6 +706,15 @@ type RecordingCaptureConnection struct {
 	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type RecordingCaptureMiss struct {
+	ID          int64              `json:"id"`
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	RecordingID pgtype.UUID        `json:"recording_id"`
+	Source      string             `json:"source"`
+	ErrorCode   string             `json:"error_code"`
+	MissedAt    pgtype.Timestamptz `json:"missed_at"`
+}
+
 type RecordingCapturePlan struct {
 	PlanHandle             pgtype.UUID        `json:"plan_handle"`
 	Revision               int64              `json:"revision"`

@@ -918,7 +918,8 @@ with authorized_job as (
     where recordings.id = $4
       and recordings.tenant_id = $2
       and recordings.status <> 'deleted'
-    for update of recordings
+    -- Still one reservation at a time, without blocking the rows that changes in the call add for this Recording.
+    for no key update of recordings
 ), next_values as (
     select
         greatest(
