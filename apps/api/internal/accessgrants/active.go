@@ -27,31 +27,37 @@ func NewActiveAuthorizer(repository ActiveRepository) ActiveAuthorizer {
 	return ActiveAuthorizer{repository: repository}
 }
 
-func (a ActiveAuthorizer) AuthorizeActiveParticipant(ctx context.Context, subject Subject) (bool, error) {
+// It also answers what the seat's role allows now, from the same read.
+func (a ActiveAuthorizer) AuthorizeActiveParticipant(ctx context.Context, subject Subject) (Capabilities, bool, error) {
 	if a.repository == nil || !validSubject(subject) {
-		return false, ErrInvalidSubject
+		return nil, false, ErrInvalidSubject
 	}
-	return a.AuthorizeActiveParticipantGeneration(ctx, synctokens.SubjectKey{
+	return a.activeSeat(ctx, synctokens.SubjectKey{
 		TenantID: subject.TenantID, SpaceID: subject.SpaceID, EpisodeID: subject.EpisodeID,
 		ParticipantID: subject.ParticipantID,
 	}, subject.ParticipantGeneration)
 }
 
 func (a ActiveAuthorizer) AuthorizeActiveParticipantGeneration(ctx context.Context, key synctokens.SubjectKey, generation int64) (bool, error) {
+	_, active, err := a.activeSeat(ctx, key, generation)
+	return active, err
+}
+
+func (a ActiveAuthorizer) activeSeat(ctx context.Context, key synctokens.SubjectKey, generation int64) (Capabilities, bool, error) {
 	if a.repository == nil || key.TenantID.IsZero() || key.SpaceID.IsZero() || key.EpisodeID.IsZero() || key.ParticipantID.IsZero() || generation <= 0 {
-		return false, ErrInvalidSubject
+		return nil, false, ErrInvalidSubject
 	}
 	current, err := a.repository.GetSyncTokenSubject(ctx, key)
 	if errors.Is(err, synctokens.ErrSubjectNotFound) {
-		return false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if current.ParticipantGeneration != generation {
-		return false, ErrGenerationMismatch
+		return nil, false, ErrGenerationMismatch
 	}
-	return current.TenantID == key.TenantID &&
+	return current.Capabilities, current.TenantID == key.TenantID &&
 		current.SpaceID == key.SpaceID &&
 		current.EpisodeID == key.EpisodeID &&
 		current.ParticipantID == key.ParticipantID &&

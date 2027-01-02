@@ -64,6 +64,7 @@ func TestAnEndpointRefusalNamesItsRuleOnTheRequestRow(t *testing.T) {
 	}{
 		"a named rule":                 {forbidden(forbiddenRouteMismatch), "route_mismatch"},
 		"a missing Tenant permission":  {authorization.ErrForbidden, "tenant_permission"},
+		"a missing seat capability":    {apiErrorParticipantCapabilityDenied, "capability_denied"},
 		"a refusal no rule named":      {apiErrorForbidden, "other"},
 		"a response that is not a 403": {apiErrorTenantNotFound, nil},
 	} {
@@ -85,8 +86,8 @@ type activeAnswer struct {
 	err    error
 }
 
-func (a activeAnswer) AuthorizeActiveParticipant(context.Context, accessgrants.Subject) (bool, error) {
-	return a.active, a.err
+func (a activeAnswer) AuthorizeActiveParticipant(context.Context, accessgrants.Subject) (accessgrants.Capabilities, bool, error) {
+	return nil, a.active, a.err
 }
 
 func TestAMediaRequestFromALeftOrReplacedSeatSaysWhich(t *testing.T) {

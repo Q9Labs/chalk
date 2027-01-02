@@ -140,6 +140,7 @@ type BoundMediaClient = Pick<
   | "observeAudioElement"
   | "remotePublicationsChanged"
   | "remoteParticipantsChanged"
+  | "remoteMediaAllowedChanged"
   | "remotePublicationResumed"
   | "localPublicationWithdrawn"
   | "start"
@@ -164,6 +165,7 @@ export function bindConnectionMediaClient(client: BoundMediaClient, restart: Con
     observeRemotePublications: client.observeRemotePublications.bind(client),
     ...(client.observeAudioElement ? { observeAudioElement: client.observeAudioElement.bind(client) } : {}),
     ...(client.remoteParticipantsChanged ? { remoteParticipantsChanged: client.remoteParticipantsChanged.bind(client) } : {}),
+    ...(client.remoteMediaAllowedChanged ? { remoteMediaAllowedChanged: client.remoteMediaAllowedChanged.bind(client) } : {}),
     ...(client.remotePublicationsChanged ? { remotePublicationsChanged: client.remotePublicationsChanged.bind(client) } : {}),
     ...(client.remotePublicationResumed ? { remotePublicationResumed: client.remotePublicationResumed.bind(client) } : {}),
     ...(client.localPublicationWithdrawn ? { localPublicationWithdrawn: client.localPublicationWithdrawn.bind(client) } : {}),

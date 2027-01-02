@@ -15,7 +15,7 @@ type ParticipantMediaVerifier interface {
 }
 
 type ActiveParticipantAuthorizer interface {
-	AuthorizeActiveParticipant(context.Context, accessgrants.Subject) (bool, error)
+	AuthorizeActiveParticipant(context.Context, accessgrants.Subject) (accessgrants.Capabilities, bool, error)
 }
 
 func requireParticipantMediaCredential(verifier ParticipantMediaVerifier) func(http.Handler) http.Handler {
@@ -88,7 +88,7 @@ func requireActiveParticipant(authorizer ActiveParticipantAuthorizer) func(http.
 				writeUnauthenticated(w)
 				return
 			}
-			active, err := authorizer.AuthorizeActiveParticipant(r.Context(), subject)
+			capabilities, active, err := authorizer.AuthorizeActiveParticipant(r.Context(), subject)
 			if errors.Is(err, accessgrants.ErrGenerationMismatch) {
 				writeForbidden(w, forbiddenGenerationSuperseded)
 				return
@@ -101,7 +101,7 @@ func requireActiveParticipant(authorizer ActiveParticipantAuthorizer) func(http.
 				writeForbidden(w, forbiddenParticipantInactive)
 				return
 			}
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(accessgrants.WithCapabilities(r.Context(), capabilities)))
 		})
 	}
 }

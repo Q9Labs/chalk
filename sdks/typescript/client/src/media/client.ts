@@ -246,6 +246,13 @@ export class SFUClient implements ClientMediaPlane {
     this.#pulls.noteInputChanged();
     this.remotePublicationsChanged();
   }
+  /** A role that may not see and hear the others drops what it receives and pulls nothing until it may again. */
+  remoteMediaAllowedChanged(allowed: boolean): void {
+    if (this.#pulls.remoteMediaAllowed === allowed) return;
+    this.#pulls.setRemoteMediaAllowed(allowed);
+    this.#pulls.noteInputChanged();
+    this.remotePublicationsChanged();
+  }
   remotePublicationsChanged(publications?: readonly MediaPublication[], projectionState: "available" | "unavailable" = "available"): void {
     if (projectionState === "unavailable") this.#syncPublications = [];
     else if (publications) this.#syncPublications = publications;
@@ -360,7 +367,7 @@ export class SFUClient implements ClientMediaPlane {
   }
   async #listOrPullPublications(transport: SFUSignalingTransport, generation: number): Promise<SFUPublicationSnapshot> {
     const pull = transport.pullPublishedAudio?.bind(transport);
-    if (!pull || !this.#capabilities().pullPublished || this.#pulls.pullPublishedTried || this.#cursor !== null || this.#remoteTracks.size > 0) {
+    if (!pull || !this.#pulls.remoteMediaAllowed || !this.#capabilities().pullPublished || this.#pulls.pullPublishedTried || this.#cursor !== null || this.#remoteTracks.size > 0) {
       return this.#signal(() => transport.listPublications());
     }
     this.#pulls.pullPublishedTried = true;

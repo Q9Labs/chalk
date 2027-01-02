@@ -7,9 +7,9 @@
     {
       "name": "forbidden_reason",
       "type": "enum",
-      "values": ["participant_inactive", "generation_superseded", "route_mismatch", "tenant_permission", "other"],
+      "values": ["participant_inactive", "generation_superseded", "route_mismatch", "tenant_permission", "capability_denied", "other"],
       "sensitivity": null,
-      "doc": "Why the API answered access.forbidden, on that request's http.request row. participant_inactive: the seat is no longer active because its participant left or was removed, or its Episode ended (participants.left_at and last_left_reason say which). generation_superseded: the credential belongs to an earlier generation of the seat. route_mismatch: the credential names another Tenant, Episode or participant than the route. tenant_permission: the caller lacks the Tenant permission the route needs. other: any other access rule."
+      "doc": "Why the API answered access.forbidden or participant.capability_denied, on that request's http.request row. participant_inactive: the seat is no longer active because its participant left or was removed, or its Episode ended (participants.left_at and last_left_reason say which). generation_superseded: the credential belongs to an earlier generation of the seat. route_mismatch: the credential names another Tenant, Episode or participant than the route. tenant_permission: the caller lacks the Tenant permission the route needs. capability_denied: the seat's role lacks the capability, such as subscribe for other Participants' media. other: any other access rule."
     },
     {
       "name": "sync_close_reason",

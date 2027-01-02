@@ -27,6 +27,7 @@ export class RemotePullScheduler {
   readonly #subscribed = new Set<string>();
   #mutedInPlace: ReadonlySet<string> = new Set();
   #remoteParticipantIds: ReadonlySet<string> | null = null;
+  #remoteMediaAllowed = true;
   // Bumped when the remote participants or tile visibility change, so a reconcile that raced the change pulls again.
   #inputRevision = 0;
   #incomplete = false;
@@ -60,7 +61,15 @@ export class RemotePullScheduler {
   setRemoteParticipants(participantIds: readonly string[]): void {
     this.#remoteParticipantIds = new Set(participantIds);
   }
+  /** Whether this seat's role lets it see and hear the others. Until Sync says, the API decides. */
+  get remoteMediaAllowed(): boolean {
+    return this.#remoteMediaAllowed;
+  }
+  setRemoteMediaAllowed(allowed: boolean): void {
+    this.#remoteMediaAllowed = allowed;
+  }
   canSubscribe(publication: SFUPublication): boolean {
+    if (!this.#remoteMediaAllowed) return false;
     return this.#remoteParticipantIds === null || this.#remoteParticipantIds.has(publication.participantId) || this.#subscribed.has(publication.publicationId);
   }
   noteSubscribed(publicationId: string): void {

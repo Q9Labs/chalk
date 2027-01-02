@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "73516248c630"
+const SchemaVer = "171583579299"
 
 // Event names.
 const (
@@ -208,7 +208,7 @@ var registryFields = map[string]fieldSpec{
 	"final":                {typ: "bool", group: "event", required: false},
 	"flags":                {typ: "map", group: "event", required: false},
 	"flags_hash":           {typ: "string", group: "flags", required: false},
-	"forbidden_reason":     {typ: "enum", group: "event", required: false, values: []string{"participant_inactive", "generation_superseded", "route_mismatch", "tenant_permission", "other"}},
+	"forbidden_reason":     {typ: "enum", group: "event", required: false, values: []string{"participant_inactive", "generation_superseded", "route_mismatch", "tenant_permission", "capability_denied", "other"}},
 	"from_state":           {typ: "string", group: "record", required: false},
 	"gap_bundle_count":     {typ: "int", group: "event", required: false},
 	"generation":           {typ: "int", group: "trail", required: false},

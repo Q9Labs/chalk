@@ -132,6 +132,9 @@ func signalSFUTracks(ctx context.Context, request sfuTracksEndpointRequest, spac
 		return mediaplane.TracksResponse{}, err
 	}
 	if !request.Body.PullPublishedAudio {
+		if err := requireSubscribe(ctx, request.Body.Tracks); err != nil {
+			return mediaplane.TracksResponse{}, err
+		}
 		return pullOrPushTracks(ctx, request, subject, service, publications)
 	}
 	list, err := expandPullPublishedAudio(ctx, &request, service, publications)
@@ -149,6 +152,16 @@ func signalSFUTracks(ctx context.Context, request sfuTracksEndpointRequest, spac
 	return response, nil
 }
 
+// requireSubscribe refuses other Participants' tracks to a seat whose role does not allow it to see and hear them.
+// The seat's own tracks pass.
+func requireSubscribe(ctx context.Context, tracks []mediaplane.Track) error {
+	remote := slices.ContainsFunc(tracks, func(track mediaplane.Track) bool { return track.Location != "local" })
+	if remote && !accessgrants.CapabilitiesFromContext(ctx).CanSubscribe() {
+		return apiErrorParticipantCapabilityDenied
+	}
+	return nil
+}
+
 // expandPullPublishedAudio turns a pull-published-audio request into the remote tracks the SDK's first poll would
 // pull: every listed microphone and screen audio publication of another Participant, a muted microphone included. Video waits for the UI's
 // tile reports, so it is never part of this request.
@@ -157,7 +170,7 @@ func expandPullPublishedAudio(ctx context.Context, request *sfuTracksEndpointReq
 	if service.Provider() != mediaplane.ProviderChalkSFU || len(body.Tracks) > 0 || body.SessionDescription != nil {
 		return mediaplane.PublicationList{}, mediaplane.ErrInvalidSignalRequest
 	}
-	list, err := listPublications(ctx, publications, request.TenantID, request.EpisodeID)
+	list, err := listPublications(ctx, publications, request.TenantID, request.EpisodeID, request.ParticipantID)
 	if err != nil {
 		return mediaplane.PublicationList{}, err
 	}
@@ -179,7 +192,9 @@ func expandPullPublishedAudio(ctx context.Context, request *sfuTracksEndpointReq
 	return list, nil
 }
 
-func listPublications(ctx context.Context, publications mediapublications.Registry, tenantID, episodeID utilities.ID) (mediaplane.PublicationList, error) {
+// listPublications lists what the seat may receive. A seat without subscribe still sees its own publications: an SDK
+// publishes again whatever it finds missing from this list.
+func listPublications(ctx context.Context, publications mediapublications.Registry, tenantID, episodeID, participantID utilities.ID) (mediaplane.PublicationList, error) {
 	if publications == nil {
 		return mediaplane.PublicationList{}, mediapublications.ErrUnavailable
 	}
@@ -188,7 +203,11 @@ func listPublications(ctx context.Context, publications mediapublications.Regist
 		return mediaplane.PublicationList{}, err
 	}
 	list := mediaplane.PublicationList{Incarnation: snapshot.Incarnation, Sequence: snapshot.Sequence, Publications: make([]mediaplane.ListedPublication, 0, len(snapshot.Publications))}
+	canSubscribe := accessgrants.CapabilitiesFromContext(ctx).CanSubscribe()
 	for _, publication := range snapshot.Listed() {
+		if !canSubscribe && publication.ParticipantID != participantID {
+			continue
+		}
 		list.Publications = append(list.Publications, mediaplane.ListedPublication{ParticipantID: publication.ParticipantID.String(), Source: publication.Source, PublicationID: publication.PublicationID, Paused: !publication.Enabled})
 	}
 	return list, nil
@@ -637,7 +656,7 @@ func listSFUPublications(ctx context.Context, request sfuPublicationsEndpointReq
 	if _, err := resolveSFUSignalingPlane(ctx, spaces, episodeLookup, tenants, media, request.TenantID, request.SpaceID, request.EpisodeID); err != nil {
 		return sfuPublicationsResponse{}, err
 	}
-	return listPublications(ctx, publications, request.TenantID, request.EpisodeID)
+	return listPublications(ctx, publications, request.TenantID, request.EpisodeID, request.ParticipantID)
 }
 
 func listSFUSubscriptions(ctx context.Context, request sfuPublicationsEndpointRequest, spaces SpaceService, episodeLookup EpisodeLookup, tenants TenantService, media MediaPlaneResolver) (sfuSubscriptionsResponse, error) {
@@ -672,6 +691,9 @@ func signalSFUUpdateTracks(ctx context.Context, request sfuUpdateTracksEndpointR
 	}
 	service, err := resolveSFUSignalingPlane(ctx, spaces, episodeLookup, tenants, media, request.TenantID, request.SpaceID, request.EpisodeID)
 	if err != nil {
+		return mediaplane.TracksResponse{}, err
+	}
+	if err := requireSubscribe(ctx, request.Body.Tracks); err != nil {
 		return mediaplane.TracksResponse{}, err
 	}
 	update := mediaplane.UpdateTracksRequest{ConnectionID: request.Body.ConnectionID, Scope: sfuScope(ctx), Tracks: request.Body.Tracks}

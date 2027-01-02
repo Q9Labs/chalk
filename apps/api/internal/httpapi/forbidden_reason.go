@@ -8,7 +8,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 )
 
-// forbiddenReason is why the API answered access.forbidden. The values are the
+// forbiddenReason is why the API answered access.forbidden or participant.capability_denied. The values are the
 // registry's forbidden_reason enum (observability/registry/areas/access.json),
 // and the request's http.request row carries one, so a refusal in production
 // says which rule refused it without changing the public response.
@@ -19,10 +19,11 @@ const (
 	forbiddenGenerationSuperseded forbiddenReason = "generation_superseded"
 	forbiddenRouteMismatch        forbiddenReason = "route_mismatch"
 	forbiddenTenantPermission     forbiddenReason = "tenant_permission"
+	forbiddenCapabilityDenied     forbiddenReason = "capability_denied"
 	forbiddenOther                forbiddenReason = "other"
 )
 
-var forbiddenReasons = []forbiddenReason{forbiddenParticipantInactive, forbiddenGenerationSuperseded, forbiddenRouteMismatch, forbiddenTenantPermission, forbiddenOther}
+var forbiddenReasons = []forbiddenReason{forbiddenParticipantInactive, forbiddenGenerationSuperseded, forbiddenRouteMismatch, forbiddenTenantPermission, forbiddenCapabilityDenied, forbiddenOther}
 
 // forbiddenError is access.forbidden with the rule that refused it. It unwraps
 // to apiErrorForbidden, so callers and the response see the same error.
@@ -55,5 +56,7 @@ func recordForbiddenReason(w http.ResponseWriter, err error) {
 		observability.RecordForbiddenReason(w, string(refused.reason))
 	case errors.Is(err, authorization.ErrForbidden):
 		observability.RecordForbiddenReason(w, string(forbiddenTenantPermission))
+	case errors.Is(err, apiErrorParticipantCapabilityDenied):
+		observability.RecordForbiddenReason(w, string(forbiddenCapabilityDenied))
 	}
 }
