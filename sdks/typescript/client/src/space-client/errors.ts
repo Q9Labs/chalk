@@ -18,6 +18,7 @@ export function foreign<A>(operation: () => Promise<A>): Effect.Effect<A, unknow
 export const CONNECTION_ERROR_CODE_MAP = {
   invalid_access: "access.invalid",
   access_unavailable: "access.unavailable",
+  participant_limit_reached: "episode.participant_limit_reached",
   permission_denied: "media.permission_denied",
   device_not_found: "media.device_not_found",
   device_busy: "media.device_busy",

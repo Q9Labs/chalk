@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `Chalk` shows the full-call page as soon as a join is refused because the call is full. The page no longer names a number of people.
+
 ## 6.6.10
 
 - In a call's last five minutes the header shows the time left, with a button that adds time for someone who can (#2178).

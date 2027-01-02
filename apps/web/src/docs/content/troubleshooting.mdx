@@ -6,6 +6,7 @@
 | ------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------ |
 | `access.invalid`                      | The grant is malformed or rejected     | Ask `getAccess` for a fresh grant and retry once.                        |
 | `access.unavailable`                  | The access callback failed             | Check your backend route and auth, then offer retry.                     |
+| `episode.participant_limit_reached`   | The call is full                       | Say so and offer to try again. Room comes back when somebody leaves.     |
 | `media.permission_denied`             | The platform denied a device grant     | Explain the device setting and keep other sources usable.                |
 | `connection.sync_recovery_exhausted`  | Sync recovery gave up                  | Leave, dispose, and create a fresh client after checking service health. |
 | `connection.media_recovery_exhausted` | Media recovery gave up                 | Keep chat and Presence visible, then rejoin when ready.                  |

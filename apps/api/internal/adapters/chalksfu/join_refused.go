@@ -22,7 +22,7 @@ func (a *Adapter) WithMove(move func(context.Context) (*Adapter, error)) *Adapte
 // away under the join, else with what the caller should do about it. When no node takes the Episode the caller waits
 // and asks again: a draining node opens as soon as it has restarted.
 func (a *Adapter) joinRefused(ctx context.Context, input mediaplane.CreateJoinInput, refusal error) (mediaplane.Join, error) {
-	explained := a.explainStale(ctx, waitForRoom(refusal))
+	explained := a.explainStale(ctx, refusedForRoom(refusal))
 	if a.move == nil || !refusedDraining(refusal) && !errors.Is(explained, mediaplane.ErrBindingStale) {
 		return mediaplane.Join{}, explained
 	}

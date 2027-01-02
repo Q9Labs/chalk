@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
@@ -26,5 +27,24 @@ func TestAPersonAFleetRecorderAndAHoldEachTakeSessions(t *testing.T) {
 	next.ParticipantID = "one-more"
 	if status, code := svc.call(t, protocol.RouteSessions, protocol.CreateSessionRequest{OperationID: op(), Scope: next}, nil); status < http.StatusBadRequest {
 		t.Fatalf("a ninth session was let in (%d %s)", status, code)
+	}
+}
+
+// The person past the Episode's limit is refused with the reason, so the API can tell them the call is full.
+func TestThePersonPastTheEpisodesLimitIsToldItIsFull(t *testing.T) {
+	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) { cfg.MaxEpisodeParticipants = 2 })
+	join := func(episode, participant string) (int, protocol.ErrorBody) {
+		scope := scopeA
+		scope.EpisodeID, scope.ParticipantID = episode, participant
+		return svc.callProblem(t, protocol.RouteSessions, protocol.CreateSessionRequest{OperationID: op(), Scope: scope}, nil)
+	}
+	for _, participant := range []string{"first", "second"} {
+		if status, problem := join("full", participant); status >= http.StatusBadRequest {
+			t.Fatalf("%s was refused: %d %+v", participant, status, problem)
+		}
+	}
+	status, problem := join("full", "third")
+	if status != http.StatusTooManyRequests || problem.Code != protocol.CodeCapacityExceeded || problem.Detail != protocol.DetailEpisodeFull {
+		t.Fatalf("the third person got %d %+v, want 429 capacity_exceeded episode_full", status, problem)
 	}
 }

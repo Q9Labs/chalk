@@ -95,6 +95,7 @@ function dashboardErrorFor(code: string, status: number | undefined): DashboardE
   if (code === "participant.connection_superseded" || code === "media_token.subject_mismatch" || CONFLICT_CODES.some((part) => code.includes(part))) return new DashboardError(409, "engine_conflict");
   if (code.includes("rate_limited")) return new DashboardError(429, "engine_rate_limited");
   if (code === "participant.not_active") return new DashboardError(409, "participant_not_active");
+  if (code === "episode.participant_limit_reached") return new DashboardError(409, "call_full");
   if (code === "media.capacity_wait") return new DashboardError(503, "capacity_wait");
   return new DashboardError(502, "engine_unavailable");
 }

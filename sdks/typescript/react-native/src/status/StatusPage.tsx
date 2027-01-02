@@ -40,7 +40,7 @@ function pageFor(outcome: CallOutcome, callName: string, endReason: CallEndReaso
     case "exited":
       return { title: `You’re no longer in ${callName}`, actions: ["rejoin", "home"] };
     case "full":
-      return { title: "This call is full", detail: `${callName} has reached 100 people. Ask the host to make room, then try again.`, actions: ["rejoin", "home"], rejoinLabel: "Try again" };
+      return { title: "This call is full", detail: getConnectionFailureDetail({ code: "episode.participant_limit_reached" }), actions: ["rejoin", "home"], rejoinLabel: "Try again" };
   }
 }
 

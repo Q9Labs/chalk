@@ -1,6 +1,6 @@
 export { createChalkPublicClient, createChalkPublicInviteClient } from "./client.js";
 export { parseInviteCode } from "./code.js";
-export { arrivalErrorCode, arrivalRetryDelayMs, arriveRetryingEndingEpisode, entranceStep, isTerminalArrivalError } from "./entrance.js";
+export { arrivalErrorCode, arrivalRetryDelayMs, arriveRetryingEndingEpisode, entranceStep, isCallFullError, isTerminalArrivalError } from "./entrance.js";
 export type { EntranceStep } from "./entrance.js";
 export { lobbyRoster } from "./lobby.js";
 export type { LobbyRoster } from "./lobby.js";

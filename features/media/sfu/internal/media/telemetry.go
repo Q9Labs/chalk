@@ -13,7 +13,7 @@ const (
 	RefusedDraining         = "draining"
 	RefusedSessions         = "sessions"
 	RefusedFences           = "fences"
-	RefusedEpisodeFull      = "episode_full"
+	RefusedEpisodeFull      = protocol.DetailEpisodeFull
 	RefusedMandatoryMedia   = "mandatory_media"
 	RefusedNodeFull         = "node_full"
 	RefusedScreenCeiling    = "screen_ceiling"

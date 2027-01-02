@@ -3069,6 +3069,7 @@ export interface components {
           | "invalid_state"
           | "invalid_access"
           | "access_unavailable"
+          | "participant_limit_reached"
           | "permission_denied"
           | "device_not_found"
           | "device_busy"

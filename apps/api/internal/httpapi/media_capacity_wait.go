@@ -7,9 +7,13 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 )
 
-// capacityWaitAPIError answers a call refused while room for it starts, from any route that starts an Episode:
-// 503 media.capacity_wait with the wait, rounded up to whole seconds, as Retry-After.
-func capacityWaitAPIError(err error) (APIError, bool) {
+// roomAPIError answers a join or an Episode refused for room. A full call is 409 episode.participant_limit_reached, which
+// no client retries. A call whose room is starting, from any route that starts an Episode, is 503 media.capacity_wait with
+// the wait, rounded up to whole seconds, as Retry-After.
+func roomAPIError(err error) (APIError, bool) {
+	if errors.Is(err, mediaplane.ErrEpisodeFull) {
+		return apiErrorEpisodeParticipantLimitReached, true
+	}
 	var wait *mediaplane.CapacityWaitError
 	if !errors.As(err, &wait) {
 		return APIError{}, false

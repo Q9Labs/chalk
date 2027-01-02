@@ -39,7 +39,7 @@ export function StatusSurface({ phase, callName = "the call", reason, episodeEnd
     "episode-ended": callEndNotice(episodeEndReason),
     failed: { title: connectionLost ? "Connection lost" : `Couldn’t connect to ${callName}`, detail: getConnectionFailureDetail({ code: errorCode, sync, mediaHttpStatus, mediaIceFailure }) },
     removed: { title: `You were removed from ${callName}`, detail: "The host removed you from this call." },
-    full: { title: "This call is full", detail: `${callName} has reached 100 people. Ask the host to make room, then try again.` },
+    full: { title: "This call is full", detail: getConnectionFailureDetail({ code: "episode.participant_limit_reached" }) },
     elsewhere: { title: "You joined from another tab", detail: `${callName} is open in another tab or window. Use it here instead?` },
   }[phase];
   const retry = onRejoin ?? onRetry;

@@ -8,7 +8,7 @@ import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Sub
 import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
-import { AccessGrantError, type ParsedAccessGrant } from "../access/grant";
+import { AccessGrantError, CallFullError, type ParsedAccessGrant } from "../access/grant";
 import { accessUnavailableMessage, waitingForRoom, waitingSnapshot, type CapacityWait } from "./room-wait";
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
@@ -877,7 +877,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         }).pipe(
           Effect.tapError((cause) =>
             Effect.sync(() => {
-              const step = cause.code === "access_unavailable" || cause.code === "invalid_access" ? "access_refresh" : "peer_connection";
+              const step = cause.code === "access_unavailable" || cause.code === "participant_limit_reached" || cause.code === "invalid_access" ? "access_refresh" : "peer_connection";
               const snapshotDiagnostic = cause.cause === undefined && step === "peer_connection" ? model.media?.getSnapshot().failure?.diagnostic : undefined;
               mediaFailure = { ...(snapshotDiagnostic ?? classifyMediaFailure(cause, step)), ...grantedMedia() };
             }),
@@ -1397,6 +1397,7 @@ function startFailure(code: LifecycleFailureCode, message: string): (cause: unkn
   return (cause) => (accessRejected(cause) ? lifecycleFailure("invalid_access", false, "Access was rejected", cause) : lifecycleFailure(code, true, message, cause));
 }
 function accessFailure(value: ConnectionAccessFailure): ConnectionLifecycleFailure {
+  if (value.cause instanceof CallFullError) return lifecycleFailure("participant_limit_reached", false, "This call is full", value.cause);
   const rejectedMessage = connectionSuperseded(value) ? "Access was rejected. Another tab or device may be using it. Rejoin explicitly to continue." : "Access was rejected";
   return lifecycleFailure(value.code === "access.invalid" ? "invalid_access" : "access_unavailable", value.code === "access.unavailable", value.code === "access.invalid" ? rejectedMessage : accessUnavailableMessage(value.cause), value.cause);
 }

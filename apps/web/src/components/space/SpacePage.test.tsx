@@ -127,6 +127,21 @@ it("tells a guest their call is getting ready while room for it starts, then ask
   expect(requests).toEqual(["fresh", "fresh"]);
 });
 
+it("shows a guest the full-call page at once, and asks again only when they press Try again", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));
+  let refusals = 1;
+  const full = () => Response.json({ error: { code: "episode.participant_limit_reached", message: "This call is full" } }, { status: 409 });
+  await entry("access.media_proof_rejected", "design-lab", 401, () => (refusals-- > 0 ? full() : Response.json(freshArrival, { status: 201 })));
+  await expectMessage("This call is full");
+  expect(document.body.textContent).toContain("There’s no room for anyone else right now.");
+  expect(requests).toEqual(["fresh"]);
+  const tryAgain = [...document.querySelectorAll("button")].find((button) => button.textContent === "Try again");
+  await act(async () => tryAgain?.click());
+  await expectMessage("Asking to join Design Lab", 3000);
+  expect(requests).toEqual(["fresh", "fresh"]);
+});
+
 it("stops asking for room and leaves the page where it is when the guest goes back while the call gets ready", async () => {
   localStorage.setItem("chalk.display-name", "Ada");
   localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));

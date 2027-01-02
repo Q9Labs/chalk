@@ -1,3 +1,4 @@
+import { CALL_FULL_CODE } from "../access/grant.js";
 import type { AccessGrant } from "../access/grant.js";
 import type { PublicSpaceArrival } from "./types.js";
 
@@ -28,6 +29,11 @@ export function arrivalErrorCode(cause: unknown): string | undefined {
   const error: unknown = cause.error;
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
   return typeof error.code === "string" ? error.code : undefined;
+}
+
+/** The call has no room for this person. Asking again does not help until somebody leaves. */
+export function isCallFullError(cause: unknown): boolean {
+  return arrivalErrorCode(cause) === CALL_FULL_CODE;
 }
 
 /** The arrival is already gone for good, so asking again or leaving again changes nothing. */

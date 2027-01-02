@@ -88,6 +88,15 @@ export class AccessUnavailableError extends Error {
     this.name = "AccessUnavailableError";
   }
 }
+/** The API error code for a join the call has no room for. */
+export const CALL_FULL_CODE = "episode.participant_limit_reached";
+/** The call is full. Room comes back only when somebody leaves, so a join fails at once instead of waiting. */
+export class CallFullError extends AccessUnavailableError {
+  constructor() {
+    super(409);
+    this.name = "CallFullError";
+  }
+}
 async function requireSuccessfulResponse(response: Response): Promise<void> {
   if (response.ok) return;
   const status = response.status;
@@ -95,6 +104,7 @@ async function requireSuccessfulResponse(response: Response): Promise<void> {
   if (status === 409) {
     const body: unknown = await response.json().catch(() => null);
     const code = conflictResponseCode(body);
+    if (code === CALL_FULL_CODE) throw new CallFullError();
     if (code === "participant.media_replacement_pending") throw new AccessUnavailableError(status);
     if (code === "participant.connection_superseded") throw new AccessGrantError(undefined, "connection_superseded");
   }

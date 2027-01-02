@@ -64,6 +64,7 @@ export type ErrorCode =
   | "connection.sync_hello_timeout"
   | "environment.unsupported"
   | "episode.ended"
+  | "episode.participant_limit_reached"
   | "media.permission_denied"
   | "media.device_not_found"
   | "media.device_busy"

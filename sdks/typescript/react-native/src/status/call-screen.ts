@@ -24,6 +24,6 @@ export function callScreen(connection: ConnectionSlice, leftByChoice: boolean): 
       if (leftByChoice) return { kind: "status", outcome: "left" };
       return { kind: "status", outcome: connection.removedByHost ? "removed" : "exited" };
     case "failed":
-      return { kind: "status", outcome: "failed" };
+      return { kind: "status", outcome: connection.lastError?.code === "episode.participant_limit_reached" ? "full" : "failed" };
   }
 }
