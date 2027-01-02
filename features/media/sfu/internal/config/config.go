@@ -48,11 +48,17 @@ type Config struct {
 	ClientCAFile   string
 	ClientIdentity string
 
-	// SourceLeaseTTL is how long a granted source forwards without a renewing grant.
-	// The API renews every live grant well inside it, so lost control connectivity
-	// stops forwarding at expiry instead of leaving an orphan publication running.
+	// SourceLeaseTTL is how long a granted source forwards without a renewing grant
+	// while the API's renewal passes arrive. The API renews every live grant well inside it, so
+	// a stop the node never heard of ends forwarding at expiry.
 	// The default outlasts an API restart or deploy (see defaultSourceLeaseTTL).
 	SourceLeaseTTL time.Duration
+	// ControlSilenceAfter is how long without a complete renewal pass counts as the API being
+	// silent. It is not a setting; tests shorten it.
+	ControlSilenceAfter time.Duration
+	// ControlSilenceHold is how long after the last pass the node keeps open source leases open
+	// while the API is silent. 0 turns the hold off, so leases end at SourceLeaseTTL.
+	ControlSilenceHold time.Duration
 
 	MaxSessions                int
 	MaxPublishedPerSession     int
@@ -181,14 +187,21 @@ var nodes = func() nodeTable {
 // Lookup reads one setting, like os.LookupEnv.
 type Lookup func(key string) (string, bool)
 
-// minSourceLeaseTTL is two of the API's 5 s lease renewal intervals
-// (providerbridge.SourceLeaseRenewInterval), so a lease cannot lapse between renewals.
-const minSourceLeaseTTL = 10 * time.Second
+// controlSilenceAfter is three of the API's 5 s lease renewal intervals
+// (providerbridge.SourceLeaseRenewInterval), so one lost pass is not a silence.
+const controlSilenceAfter = 15 * time.Second
 
-// defaultSourceLeaseTTL is the grace the media has when the API cannot renew. In the staging
-// recovery run an API outage of 84 s stopped a call's media for 39 s, because the 15 s lease ran
-// out 15 s in. A stop the node never heard of (the control path was cut at that moment) keeps
-// forwarding for at most this long; a stop the node did hear of takes effect at once.
+// minSourceLeaseTTL leaves the node time to notice a silence before any lease lapses.
+const minSourceLeaseTTL = 2 * controlSilenceAfter
+
+// defaultControlSilenceHold is the longest API outage a call's media survives. It is also the longest
+// that somebody removed during the outage can go on with a modified client.
+const defaultControlSilenceHold = 10 * time.Minute
+
+// defaultSourceLeaseTTL bounds a stop the node never heard of while the API is up: its source
+// forwards for at most this long. A stop the node did hear of takes effect at once. An API outage
+// does not run into it (see defaultControlSilenceHold), except with an API that sends no passes: in
+// the staging recovery run an outage of 84 s stopped a call's media for 39 s under a 15 s lease.
 const defaultSourceLeaseTTL = time.Minute
 
 // Load reads SFU_* settings. It reports every invalid setting at once.
@@ -220,6 +233,8 @@ func Load(lookup Lookup) (Config, error) {
 		ClientCAFile:               r.required("SFU_CLIENT_CA_FILE"),
 		ClientIdentity:             r.required("SFU_CLIENT_IDENTITY"),
 		SourceLeaseTTL:             r.duration("SFU_SOURCE_LEASE_TTL", defaultSourceLeaseTTL, minSourceLeaseTTL, 2*time.Minute),
+		ControlSilenceAfter:        controlSilenceAfter,
+		ControlSilenceHold:         r.duration("SFU_CONTROL_SILENCE_HOLD", defaultControlSilenceHold, 0, time.Hour),
 		MaxSessions:                r.integer("SFU_MAX_SESSIONS", node.MaxSessions, 1, 1024),
 		MaxPublishedPerSession:     r.integer("SFU_MAX_PUBLISHED_PER_SESSION", 8, 1, 32),
 		MaxSubscriptionsPerSession: r.integer("SFU_MAX_SUBSCRIPTIONS_PER_SESSION", 0, 1, 512),

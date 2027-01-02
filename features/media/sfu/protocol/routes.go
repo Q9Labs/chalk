@@ -19,10 +19,12 @@ const (
 	RouteEpisodesSources = Prefix + "/episodes/sources"
 	// RouteParticipantsRemove never answers 404: a 404 means the node predates the route.
 	RouteParticipantsRemove = Prefix + "/participants/remove"
-	RouteDrain              = Prefix + "/drain"
-	RouteDrainFenced        = RouteDrain + "/fenced"
-	RouteUndrainFenced      = RouteUndrain + "/fenced"
-	RouteUndrain            = Prefix + "/undrain"
+	// RouteLeasesPass tells a node that one renewal pass reached it with every standing grant.
+	RouteLeasesPass    = Prefix + "/leases/pass"
+	RouteDrain         = Prefix + "/drain"
+	RouteDrainFenced   = RouteDrain + "/fenced"
+	RouteUndrainFenced = RouteUndrain + "/fenced"
+	RouteUndrain       = Prefix + "/undrain"
 )
 
 // Session actions: each is a route under one session, named by its connection ID.

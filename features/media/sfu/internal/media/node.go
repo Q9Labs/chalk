@@ -79,6 +79,7 @@ type Node struct {
 	outcomes      *orderedTable[episodeKey, outcomeLog]      // how Participant sessions ended, for EndEpisode to report; bounded
 	sources       *orderedTable[sourceKey, *sourceAuthority] // newest grant or revoke per source; outlives sessions; its limit also bounds sourceFloors
 	sourceFloors  map[episodeKey]int64                       // highest revision of a source evicted per Episode
+	silence       controlSilence                             // the API's renewal passes, and whether they stopped (see holdThroughSilence)
 
 	episodes map[episodeKey]*episodeRecord        // what the node keeps per Episode
 	reserves *orderedTable[string, reserveRecord] // reserve results by operation ID, for replay
