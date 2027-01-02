@@ -41,7 +41,6 @@
     "apps/api/internal/adapters/postgres/tenant_purge_catalog.go": 318,
     "apps/api/internal/adapters/postgres/tenant_purge_short.go": 804,
     "apps/api/internal/adapters/postgres/tenants.go": 420,
-    "apps/api/internal/adapters/postgres/webhook_dispatcher.go": 364,
     "apps/api/internal/adapters/postgres/webhook_integration_test.go": 527,
     "apps/api/internal/adapters/postgres/webhooks.go": 408,
     "apps/api/internal/adapters/recorderfleetcontrol/client.go": 338,

@@ -56,40 +56,36 @@ func (q *Queries) CancelWebhookEndpointDeliveries(ctx context.Context, arg Cance
 }
 
 const claimWebhookDeliveries = `-- name: ClaimWebhookDeliveries :many
-with endpoint_ranked as (
-    select d.tenant_id, d.id, d.endpoint_id,
-      row_number() over (partition by d.tenant_id, d.endpoint_id order by d.next_attempt_at, d.created_at, d.id) as endpoint_rank,
-      (select count(*) from webhook_deliveries x where x.tenant_id = d.tenant_id and x.endpoint_id = d.endpoint_id and x.state = 'delivering') as endpoint_active
-    from webhook_deliveries d
-    where d.state in ('pending', 'retry_wait') and d.next_attempt_at <= now()
-      and d.attempt_count < 11
-), endpoint_eligible as (
-    select tenant_id, id, endpoint_id, endpoint_rank, endpoint_active from endpoint_ranked where endpoint_rank <= 4-endpoint_active
-), tenant_candidates as (
-    select e.tenant_id, s.updated_at as tenant_last_claimed_at
-    from endpoint_eligible e join webhook_tenant_state s on s.tenant_id=e.tenant_id
-    group by e.tenant_id, s.updated_at
-    order by s.updated_at, e.tenant_id
-    limit $4::integer
+with target as (
+    select unnest($4::uuid[]) as tenant_id, unnest($5::uuid[]) as endpoint_id
+), endpoint_active as materialized (
+    select tenant_id, endpoint_id, count(*) as active from webhook_deliveries
+    where state = 'delivering' group by tenant_id, endpoint_id
+), endpoint_ranked as (
+    select d.tenant_id, d.endpoint_id, d.id, d.next_attempt_at, d.created_at, row_number() over (partition by d.tenant_id, d.endpoint_id order by d.next_attempt_at, d.created_at, d.id) as endpoint_rank
+    from target t cross join lateral (
+        select x.tenant_id, x.endpoint_id, x.id, x.next_attempt_at, x.created_at from webhook_deliveries x
+        where x.tenant_id = t.tenant_id and x.endpoint_id = t.endpoint_id
+          and x.next_attempt_at is not null and x.attempt_count < 11
+        order by x.next_attempt_at, x.created_at, x.id
+        limit 4
+    ) d
 ), ranked as (
-    select e.tenant_id, e.id, e.endpoint_id, e.endpoint_rank, e.endpoint_active, t.tenant_last_claimed_at,
-      row_number() over (partition by e.tenant_id order by d.next_attempt_at, d.created_at, d.id) as tenant_rank,
-      (select count(*) from webhook_deliveries x where x.tenant_id = e.tenant_id and x.state = 'delivering') as tenant_active
-    from tenant_candidates t
-    join endpoint_eligible e on e.tenant_id=t.tenant_id
-    join webhook_deliveries d on d.tenant_id=e.tenant_id and d.id=e.id
+    select e.tenant_id, e.id,
+      row_number() over (partition by e.tenant_id order by e.next_attempt_at, e.created_at, e.id) as tenant_rank,
+      (select coalesce(sum(a.active), 0) from endpoint_active a where a.tenant_id = e.tenant_id) as tenant_active
+    from endpoint_ranked e left join endpoint_active a on a.tenant_id = e.tenant_id and a.endpoint_id = e.endpoint_id
+    where e.next_attempt_at <= now() and e.endpoint_rank <= 4 - coalesce(a.active, 0)
 ), candidates as (
     select d.tenant_id, d.id
-    from ranked r join webhook_deliveries d on d.tenant_id=r.tenant_id and d.id=r.id
-    where r.tenant_rank <= 20-r.tenant_active
-      and pg_try_advisory_xact_lock(hashtextextended(r.tenant_id::text, 0))
-    order by r.tenant_rank, r.tenant_last_claimed_at, d.next_attempt_at, d.tenant_id, d.endpoint_id, d.created_at
+    from ranked r
+    join webhook_deliveries d on d.tenant_id = r.tenant_id and d.id = r.id
+    join webhook_tenant_state s on s.tenant_id = r.tenant_id
+    where r.tenant_rank <= 20 - r.tenant_active
+      and d.lease_token is null and d.terminal_at is null
+    order by r.tenant_rank, s.updated_at, d.next_attempt_at, d.tenant_id, d.endpoint_id, d.created_at
     for update of d skip locked
-    limit $4::integer
-), touched_tenants as (
-    update webhook_tenant_state s set updated_at=clock_timestamp()
-    where s.tenant_id in (select distinct c.tenant_id from candidates c)
-    returning s.tenant_id
+    limit $6::integer
 )
 update webhook_deliveries d
 set state = 'delivering', next_attempt_at = null, attempt_count = attempt_count + 1,
@@ -97,22 +93,28 @@ set state = 'delivering', next_attempt_at = null, attempt_count = attempt_count 
     lease_expires_at = now()+make_interval(secs => $3::integer), updated_at = now()
 from candidates c
 where d.tenant_id = c.tenant_id and d.id = c.id
-  and exists (select 1 from touched_tenants t where t.tenant_id=c.tenant_id)
 returning d.id, d.tenant_id, d.event_id, d.endpoint_id, d.endpoint_revision_id, d.endpoint_revision, d.state, d.next_attempt_at, d.attempt_count, d.lease_token, d.lease_owner, d.lease_expires_at, d.terminal_at, d.queued_journey_event_id, d.terminal_journey_event_id, d.parent_delivery_id, d.created_at, d.updated_at
 `
 
 type ClaimWebhookDeliveriesParams struct {
-	LeaseToken           pgtype.UUID `json:"lease_token"`
-	LeaseOwner           pgtype.Text `json:"lease_owner"`
-	LeaseDurationSeconds int32       `json:"lease_duration_seconds"`
-	BatchSize            int32       `json:"batch_size"`
+	LeaseToken           pgtype.UUID   `json:"lease_token"`
+	LeaseOwner           pgtype.Text   `json:"lease_owner"`
+	LeaseDurationSeconds int32         `json:"lease_duration_seconds"`
+	TenantIds            []pgtype.UUID `json:"tenant_ids"`
+	EndpointIds          []pgtype.UUID `json:"endpoint_ids"`
+	BatchSize            int32         `json:"batch_size"`
 }
 
+// Runs after LockDueWebhookTenants in the same transaction. Its snapshot is newer than the tenant locks, so the counts
+// include every claim another replica committed and the caps hold: 4 active per endpoint and 20 per tenant.
+// A row that was claimed, canceled or erased since the snapshot has a lease or an end, so the lock step drops it.
 func (q *Queries) ClaimWebhookDeliveries(ctx context.Context, arg ClaimWebhookDeliveriesParams) ([]WebhookDelivery, error) {
 	rows, err := q.db.Query(ctx, claimWebhookDeliveries,
 		arg.LeaseToken,
 		arg.LeaseOwner,
 		arg.LeaseDurationSeconds,
+		arg.TenantIds,
+		arg.EndpointIds,
 		arg.BatchSize,
 	)
 	if err != nil {
@@ -1010,6 +1012,71 @@ func (q *Queries) ListWebhookEndpoints(ctx context.Context, arg ListWebhookEndpo
 	return items, nil
 }
 
+const lockDueWebhookTenants = `-- name: LockDueWebhookTenants :many
+with recursive queued_endpoint as (
+    (select d.tenant_id, d.endpoint_id, d.next_attempt_at from webhook_deliveries d
+     where d.next_attempt_at is not null and d.attempt_count < 11
+       and (select x.next_attempt_at from webhook_deliveries x where x.state in ('pending', 'retry_wait') order by x.next_attempt_at limit 1) <= now()
+     order by d.tenant_id, d.endpoint_id, d.next_attempt_at limit 1)
+    union all
+    select n.tenant_id, n.endpoint_id, n.next_attempt_at
+    from queued_endpoint q cross join lateral (
+        select d.tenant_id, d.endpoint_id, d.next_attempt_at from webhook_deliveries d
+        where d.next_attempt_at is not null and d.attempt_count < 11
+          and (d.tenant_id, d.endpoint_id) > (q.tenant_id, q.endpoint_id)
+        order by d.tenant_id, d.endpoint_id, d.next_attempt_at limit 1
+    ) n
+), endpoint_active as materialized (
+    select tenant_id, endpoint_id, count(*) as active from webhook_deliveries
+    where state = 'delivering' group by tenant_id, endpoint_id
+), due_endpoint as materialized (
+    select q.tenant_id, q.endpoint_id
+    from queued_endpoint q left join endpoint_active a on a.tenant_id = q.tenant_id and a.endpoint_id = q.endpoint_id
+    where q.next_attempt_at <= now() and coalesce(a.active, 0) < 4
+), due_tenant as materialized (
+    select s.tenant_id from webhook_tenant_state s
+    where s.tenant_id in (select e.tenant_id from due_endpoint e)
+      and (select coalesce(sum(a.active), 0) from endpoint_active a where a.tenant_id = s.tenant_id) < 20
+    order by s.updated_at, s.tenant_id
+), locked_tenant as materialized (
+    select t.tenant_id from due_tenant t
+    where pg_try_advisory_xact_lock(hashtextextended(t.tenant_id::text, 0))
+    limit $1::integer
+)
+select e.tenant_id, e.endpoint_id from due_endpoint e join locked_tenant t on t.tenant_id = e.tenant_id
+`
+
+type LockDueWebhookTenantsRow struct {
+	TenantID   pgtype.UUID `json:"tenant_id"`
+	EndpointID pgtype.UUID `json:"endpoint_id"`
+}
+
+// Locks the tenants a claim may take from until its transaction ends, least recently claimed first, and returns their
+// endpoints with due work and a free slot. A tenant another replica is claiming from is skipped. It steps from the first
+// queued delivery of one endpoint to that of the next, so its cost follows the endpoints and not the backlog.
+// Queued rows are matched by next_attempt_at, which only they have, and not by state. That rules out
+// webhook_deliveries_claim_idx: with statistics from before a burst the planner took it for empty and read the whole
+// backlog once per endpoint.
+func (q *Queries) LockDueWebhookTenants(ctx context.Context, batchSize int32) ([]LockDueWebhookTenantsRow, error) {
+	rows, err := q.db.Query(ctx, lockDueWebhookTenants, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockDueWebhookTenantsRow
+	for rows.Next() {
+		var i LockDueWebhookTenantsRow
+		if err := rows.Scan(&i.TenantID, &i.EndpointID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockWebhookTenantState = `-- name: LockWebhookTenantState :exec
 select tenant_id
 from webhook_tenant_state
@@ -1066,6 +1133,22 @@ func (q *Queries) RotateWebhookEndpointSecret(ctx context.Context, arg RotateWeb
 	var i RotateWebhookEndpointSecretRow
 	err := row.Scan(&i.ID, &i.Revision, &i.PreviousSecretExpiresAt)
 	return i, err
+}
+
+const touchClaimedWebhookTenants = `-- name: TouchClaimedWebhookTenants :exec
+with claimed as (
+    select s.tenant_id from webhook_tenant_state s
+    where s.tenant_id = any($1::uuid[])
+    order by s.tenant_id for no key update
+)
+update webhook_tenant_state s set updated_at = clock_timestamp() from claimed c where s.tenant_id = c.tenant_id
+`
+
+// Moves the claimed tenants to the back of the claim order. Event producers share-lock these rows, so this runs after
+// the claim commits instead of holding them for the whole claim. Replicas lock the rows in one order.
+func (q *Queries) TouchClaimedWebhookTenants(ctx context.Context, tenantIds []pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, touchClaimedWebhookTenants, tenantIds)
+	return err
 }
 
 const updateWebhookEndpoint = `-- name: UpdateWebhookEndpoint :one
