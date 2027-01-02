@@ -19,6 +19,13 @@ type presentationObjectStore interface {
 	GetObject(context.Context, string) (objectstorage.ObjectReader, error)
 }
 
+type builtPresentation struct {
+	Timeline Timeline
+	Assets   []assetMaterial
+	// AssetsMissed says that something was left out because the video already had MaximumAssets.
+	AssetsMissed bool
+}
+
 type Freezer struct {
 	sources CompletionSourceReader
 	objects presentationObjectStore
@@ -90,7 +97,7 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 		DurationMillis:     source.DurationMillis,
 		PresentationSHA256: append([]byte(nil), timelineDigest[:]...),
 		PresentationObject: timelineObject, AssetManifestObject: manifestObject,
-		Assets: assets, FrozenAt: freezer.now().UTC(),
+		Assets: assets, AssetsMissed: built.AssetsMissed, FrozenAt: freezer.now().UTC(),
 	}, nil
 }
 

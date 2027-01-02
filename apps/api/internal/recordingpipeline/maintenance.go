@@ -33,6 +33,10 @@ func (s Service) RunMaintenance(ctx context.Context, interval time.Duration) err
 }
 
 func (s Service) runMaintenanceCycle(ctx context.Context) {
+	// First, because a fault in the recovery below ends the cycle.
+	if err := s.repository.SettleCaptureMisses(ctx); err != nil {
+		slog.ErrorContext(ctx, "recording pipeline maintenance failed", "event", "recording.pipeline_maintenance.failed", "operation", "settle_capture_misses", "error", err)
+	}
 	recovered, err := s.repository.RecoverExpired(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "recording pipeline maintenance failed", "event", "recording.pipeline_maintenance.failed", "operation", "recover_jobs", "error", err)

@@ -78,7 +78,8 @@ type presentedMoment struct {
 // stored in time leaves its moment without a page and never fails the media export.
 func (freezer Freezer) addPresentedFiles(ctx context.Context, source CompletionSource, built *builtPresentation) error {
 	facts := presentedFilesOnCaptureClock(source)
-	wanted := presentedPages(facts, MaximumAssets-len(built.Assets)-1)
+	wanted, missed := presentedPages(facts, MaximumAssets-len(built.Assets)-1)
+	built.AssetsMissed = built.AssetsMissed || missed
 	if len(wanted) == 0 {
 		return nil
 	}
@@ -153,9 +154,9 @@ func presentedFilesOnCaptureClock(source CompletionSource) []PresentedFileFact {
 	return facts
 }
 
-// presentedPages lists each page once, in the order the class saw them.
-func presentedPages(facts []PresentedFileFact, room int) []PresentedFileFact {
-	pages := make([]PresentedFileFact, 0)
+// presentedPages lists each page once, in the order the class saw them, and says whether some found no room.
+func presentedPages(facts []PresentedFileFact, room int) (pages []PresentedFileFact, missed bool) {
+	pages = make([]PresentedFileFact, 0)
 	seen := make(map[string]struct{})
 	for _, fact := range facts {
 		if fact.DocumentID == "" || fact.ImageKey == "" {
@@ -165,12 +166,12 @@ func presentedPages(facts []PresentedFileFact, room int) []PresentedFileFact {
 			continue
 		}
 		if len(pages) >= room {
-			break
+			return pages, true
 		}
 		seen[fact.assetID()] = struct{}{}
 		pages = append(pages, fact)
 	}
-	return pages
+	return pages, false
 }
 
 func presentedMoments(facts []PresentedFileFact, stored map[string]struct{}) []presentedMoment {

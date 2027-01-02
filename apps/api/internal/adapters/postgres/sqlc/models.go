@@ -713,6 +713,8 @@ type RecordingCaptureMiss struct {
 	Source      string             `json:"source"`
 	ErrorCode   string             `json:"error_code"`
 	MissedAt    pgtype.Timestamptz `json:"missed_at"`
+	ReportedAt  pgtype.Timestamptz `json:"reported_at"`
+	RepairedAt  pgtype.Timestamptz `json:"repaired_at"`
 }
 
 type RecordingCapturePlan struct {

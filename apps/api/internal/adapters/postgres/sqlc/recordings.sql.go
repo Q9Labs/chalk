@@ -314,6 +314,40 @@ func (q *Queries) GetTenantRecordingTombstone(ctx context.Context, arg GetTenant
 	return i, err
 }
 
+const listRecordingCapturesToRepair = `-- name: ListRecordingCapturesToRepair :many
+select distinct misses.tenant_id, misses.recording_id
+from recording_capture_misses misses
+join recording_pipelines pipelines on pipelines.recording_id = misses.recording_id and pipelines.tenant_id = misses.tenant_id
+where misses.repaired_at is null and misses.error_code not in ('limit', 'near_limit')
+  and pipelines.state in ('capture_leased', 'capturing_segmented') and pipelines.stop_requested_at is null
+limit 50
+`
+
+type ListRecordingCapturesToRepairRow struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ListRecordingCapturesToRepair(ctx context.Context) ([]ListRecordingCapturesToRepairRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingCapturesToRepair)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecordingCapturesToRepairRow
+	for rows.Next() {
+		var i ListRecordingCapturesToRepairRow
+		if err := rows.Scan(&i.TenantID, &i.RecordingID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecordingRetiredCaptureBundleKeys = `-- name: ListRecordingRetiredCaptureBundleKeys :many
 with keys as (
     select object_key from recording_bundle_allocations objects
@@ -687,6 +721,29 @@ func (q *Queries) MarkRecordingTranscriptionSourceDeleted(ctx context.Context, a
 	return err
 }
 
+const noteRecordingLimit = `-- name: NoteRecordingLimit :exec
+select note_recording_limit($1::uuid, $2::uuid, $3::text, $4::bigint, $5::bigint)
+`
+
+type NoteRecordingLimitParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+	Source      string      `json:"source"`
+	Used        int64       `json:"used"`
+	Maximum     int64       `json:"maximum"`
+}
+
+func (q *Queries) NoteRecordingLimit(ctx context.Context, arg NoteRecordingLimitParams) error {
+	_, err := q.db.Exec(ctx, noteRecordingLimit,
+		arg.TenantID,
+		arg.RecordingID,
+		arg.Source,
+		arg.Used,
+		arg.Maximum,
+	)
+	return err
+}
+
 const queueRecordingDeleteCleanupJobs = `-- name: QueueRecordingDeleteCleanupJobs :exec
 insert into transcription_cleanup_jobs (
     id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
@@ -725,6 +782,79 @@ func (q *Queries) QueueRecordingDeleteCleanupJobs(ctx context.Context, arg Queue
 		arg.ObjectKeys,
 	)
 	return err
+}
+
+const repairRecordingCapture = `-- name: RepairRecordingCapture :one
+select repair_recording_capture(recordings.id)::integer as repaired
+from recordings
+where recordings.id = $1 and recordings.tenant_id = $2
+`
+
+type RepairRecordingCaptureParams struct {
+	RecordingID pgtype.UUID `json:"recording_id"`
+	TenantID    pgtype.UUID `json:"tenant_id"`
+}
+
+func (q *Queries) RepairRecordingCapture(ctx context.Context, arg RepairRecordingCaptureParams) (int32, error) {
+	row := q.db.QueryRow(ctx, repairRecordingCapture, arg.RecordingID, arg.TenantID)
+	var repaired int32
+	err := row.Scan(&repaired)
+	return repaired, err
+}
+
+const reportRecordingCaptureMisses = `-- name: ReportRecordingCaptureMisses :many
+with reported as (
+    update recording_capture_misses
+    set reported_at = clock_timestamp()
+    where id in (
+        select id from recording_capture_misses
+        where reported_at is null
+        order by id
+        limit 1000
+        for update skip locked
+    )
+    returning tenant_id, recording_id, source, error_code, missed_at
+)
+select tenant_id, recording_id, source, error_code, count(*)::integer as misses, min(missed_at)::timestamptz as first_missed_at
+from reported
+group by tenant_id, recording_id, source, error_code
+order by first_missed_at
+`
+
+type ReportRecordingCaptureMissesRow struct {
+	TenantID      pgtype.UUID        `json:"tenant_id"`
+	RecordingID   pgtype.UUID        `json:"recording_id"`
+	Source        string             `json:"source"`
+	ErrorCode     string             `json:"error_code"`
+	Misses        int32              `json:"misses"`
+	FirstMissedAt pgtype.Timestamptz `json:"first_missed_at"`
+}
+
+func (q *Queries) ReportRecordingCaptureMisses(ctx context.Context) ([]ReportRecordingCaptureMissesRow, error) {
+	rows, err := q.db.Query(ctx, reportRecordingCaptureMisses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReportRecordingCaptureMissesRow
+	for rows.Next() {
+		var i ReportRecordingCaptureMissesRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.RecordingID,
+			&i.Source,
+			&i.ErrorCode,
+			&i.Misses,
+			&i.FirstMissedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const scrubRecordingPresentationBaselineContent = `-- name: ScrubRecordingPresentationBaselineContent :exec

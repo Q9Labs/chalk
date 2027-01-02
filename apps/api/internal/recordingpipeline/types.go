@@ -407,6 +407,9 @@ type Repository interface {
 	GetReservation(ctx context.Context, tenantID, reservationID utilities.ID) (Reservation, error)
 	ReleaseReservation(ctx context.Context, tenantID, reservationID utilities.ID, state ReservationState) (Reservation, error)
 	ExpireReservations(ctx context.Context, now time.Time) ([]Reservation, error)
+	// SettleCaptureMisses reports what class videos lost since the last call, and saves again what is up now in the
+	// classes that still record.
+	SettleCaptureMisses(ctx context.Context) error
 	GetPipeline(ctx context.Context, tenantID, recordingID utilities.ID) (Pipeline, error)
 	GetArtifactState(ctx context.Context, tenantID, recordingID utilities.ID) (ArtifactState, error)
 	RequestExport(ctx context.Context, input ExportInput, renderJobID utilities.ID) (Job, error)

@@ -27,7 +27,7 @@ func TestScreenAnnotationAssetBindsCapturedEpochAndCut(t *testing.T) {
 		ScreenAnnotation: []ScreenAnnotationFact{oldEpoch, fact, wrongGeneration}}
 	sources := annotationSources{{2, "screen", "sharer", 3}: {"recording-source": {}}}
 	var materials []assetMaterial
-	if err := addScreenAnnotationAsset(source, sources, &materials, make(map[string]int)); err != nil {
+	if _, err := addScreenAnnotationAsset(source, sources, &materials, make(map[string]int)); err != nil {
 		t.Fatal(err)
 	}
 	if len(materials) != 1 || materials[0].Asset.Kind != ScreenAnnotationAssetKind {

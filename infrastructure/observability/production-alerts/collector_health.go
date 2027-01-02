@@ -128,6 +128,10 @@ func healthMessage(rule string) (headline, impact, next string) {
 		return recordingRefusedMessage()
 	case ruleRecordingStalled:
 		return recordingStalledMessage()
+	case ruleRecordingIncomplete:
+		return recordingIncompleteMessage()
+	case ruleRecordingNearLimit:
+		return recordingNearLimitMessage()
 	case ruleRuntimeHealth:
 		return "A Chalk runtime check is failing", "The API or the public tunnel on the production host failed its local readiness check in at least three of the last four minutes. People may be unable to join or load classes.", "An engineer must check the host and the API now."
 	default:
@@ -150,6 +154,8 @@ func healthEngineers(item *snapshot) {
 		item.Engineers = "For engineers: " + item.Rule + recordingWaitingEngineers
 	case ruleRecordingStalled:
 		item.Engineers = recordingStalledEngineers
+	case ruleRecordingIncomplete, ruleRecordingNearLimit:
+		item.Engineers = "For engineers: " + item.Rule + recordingIncompleteEngineers
 	case ruleRuntimeHealth:
 		item.Engineers = "For engineers: runtime-health; run /usr/local/libexec/chalk-runtime-health on the host and read journalctl -u chalk-runtime-watchdog."
 	}
