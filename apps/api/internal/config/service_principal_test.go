@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,6 +77,20 @@ func TestLoadServicePrincipals(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("retired scopes are dropped and the API still starts", func(t *testing.T) {
+		t.Setenv(APIServiceScopes, "tenants:delete, tenants:read, signing_keys:read")
+		t.Setenv(APIServicePrincipals, `[{"id":"service-b","secrets":["`+serviceSecret+`"],"scopes":["spaces:delete","transcriptions:write"]},{"id":"service-c","secrets":["`+rotatedSecret+`"],"scopes":["episodes:delete"]}]`)
+		got, _, err := loadServicePrincipals("")
+		if err != nil || len(got) != 3 {
+			t.Fatalf("credentials = %d, error = %v", len(got), err)
+		}
+		for i, want := range [][]authentication.Scope{{authentication.ScopeTenantsRead}, {authentication.ScopeTranscriptionsWrite}, {}} {
+			if !slices.Equal(got[i].Scopes, want) {
+				t.Fatalf("%s scopes = %v, want %v", got[i].ID, got[i].Scopes, want)
+			}
+		}
+	})
 
 	t.Run("legacy dashboard secret keeps internal Unicode whitespace", func(t *testing.T) {
 		legacySecret := "test-dashboard\u00a0secret-0123456789012345"

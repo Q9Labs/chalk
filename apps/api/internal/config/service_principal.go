@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,6 +46,7 @@ func loadServicePrincipals(systemToken string) ([]authentication.ServiceCredenti
 		if err := validateServiceCredential(credential, systemToken, ids, secretOwners); err != nil {
 			return nil, "", fmt.Errorf("%s entry %d: %w", APIServicePrincipals, i+1, err)
 		}
+		additional[i].Scopes = slices.DeleteFunc(credential.Scopes, apikeys.RetiredScope)
 	}
 	return append(credentials, additional...), dashboard.ID, nil
 }
@@ -110,11 +112,18 @@ func validateServiceCredential(credential authentication.ServiceCredential, syst
 		secretOwners[secret] = credential.ID
 	}
 	for _, scope := range credential.Scopes {
-		if !authentication.ValidScope(scope) {
+		if !knownServiceScope(scope) {
 			return fmt.Errorf("invalid scope")
 		}
 	}
 	return nil
+}
+
+// A retired scope stays accepted, so an API release that retires one still starts
+// with the configuration the operator already has. The loaders drop it, even when
+// that leaves the service with no scopes.
+func knownServiceScope(scope authentication.Scope) bool {
+	return authentication.ValidScope(scope) || apikeys.RetiredScope(scope)
 }
 
 // New service credentials forbid all Unicode whitespace. Bearer parsing trims
@@ -149,10 +158,12 @@ func loadServicePrincipal(systemToken string) (authentication.ServiceCredential,
 	}
 	for _, raw := range scopes {
 		scope := authentication.Scope(raw)
-		if !authentication.ValidScope(scope) {
+		if !knownServiceScope(scope) {
 			return authentication.ServiceCredential{}, fmt.Errorf("%s contains an invalid scope", APIServiceScopes)
 		}
-		credential.Scopes = append(credential.Scopes, scope)
+		if !apikeys.RetiredScope(scope) {
+			credential.Scopes = append(credential.Scopes, scope)
+		}
 	}
 	return credential, nil
 }

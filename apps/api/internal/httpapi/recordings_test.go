@@ -69,6 +69,23 @@ func recordingDeleteRouter(service RecordingService, key *authentication.Princip
 	return router
 }
 
+func TestRecordingExportNeedsWriteScope(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	for scope, want := range map[authentication.Scope]int{
+		authentication.ScopeRecordingsRead:  http.StatusForbidden,
+		authentication.ScopeRecordingsWrite: http.StatusNotFound, // past the permission check; the probe holds no recording
+	} {
+		key := &authentication.Principal{Kind: authentication.PrincipalAPIKey, APIKeyID: mustID(t, "55555555-5555-4555-8555-555555555555"), TenantID: mustID(t, tenant), Scopes: []authentication.Scope{scope}}
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/tenants/"+tenant+"/recordings/33333333-3333-4333-8333-333333333333/export", strings.NewReader("{}"))
+		request.Header.Set("Content-Type", "application/json")
+		recordingDeleteRouter(&recordingRouteProbe{}, key).ServeHTTP(response, request)
+		if response.Code != want {
+			t.Errorf("%s: status = %d, want %d: %s", scope, response.Code, want, response.Body)
+		}
+	}
+}
+
 func TestDeleteRecordingAuthorization(t *testing.T) {
 	const (
 		tenant    = "11111111-1111-4111-8111-111111111111"

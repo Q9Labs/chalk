@@ -9,7 +9,7 @@ import (
 
 // Connected apps get one of two bundles built from an explicit allowlist, so a
 // new scope is never granted until someone adds it here. Neither bundle includes
-// API keys, signing keys, memberships, deletes or tenant settings, so a connected
+// API keys, memberships, deletes or tenant settings, so a connected
 // app cannot read credentials, list members or widen its own access.
 var contentResources = []string{"spaces", "episodes", "recordings", "transcriptions", "webhooks"}
 

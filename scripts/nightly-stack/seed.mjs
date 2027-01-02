@@ -38,7 +38,7 @@ const space = await post(`/v1/tenants/${tenant.id}/spaces`, {
   linger_window_seconds: 900,
 });
 // The scopes scripts/prod-proof/README.md lists for the bootstrap key: each proof run mints its own narrower key from it.
-const scopes = ["api_keys:write", "api_keys:delete", "spaces:read", "spaces:write", "episodes:read", "episodes:write", "recordings:read", "transcriptions:read", "transcriptions:write", "transcriptions:delete", "webhooks:write"];
+const scopes = ["api_keys:write", "api_keys:delete", "spaces:read", "spaces:write", "episodes:read", "episodes:write", "recordings:read", "recordings:write", "transcriptions:read", "transcriptions:write", "transcriptions:delete", "webhooks:write"];
 const key = await post(`/v1/tenants/${tenant.id}/api-keys`, { name: "Nightly proofs", scopes, expires_at: new Date(Date.now() + 86400000).toISOString() });
 
 const values = {

@@ -259,21 +259,6 @@ func validName(value string) (string, error) {
 	return value, nil
 }
 
-// EffectiveScopes validates stored permissions after subtracting only explicitly retired scopes.
-// Creation deliberately uses validScopes instead, so retired scopes cannot be added to new keys.
-func EffectiveScopes(scopes []authentication.Scope) ([]authentication.Scope, error) {
-	return validScopes(slices.DeleteFunc(slices.Clone(scopes), retiredScope))
-}
-
-func retiredScope(scope authentication.Scope) bool {
-	switch scope {
-	case "integrations:read", "integrations:write", "integrations:delete", "users:read", "users:write", "users:delete", "audit_logs:read":
-		return true
-	default:
-		return false
-	}
-}
-
 func validScopes(scopes []authentication.Scope) ([]authentication.Scope, error) {
 	if len(scopes) == 0 || len(scopes) > len(authentication.AllScopes) {
 		return nil, ErrInvalidScopes

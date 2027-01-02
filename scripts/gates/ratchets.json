@@ -44,7 +44,7 @@
     "apps/api/internal/adapters/postgres/webhook_integration_test.go": 527,
     "apps/api/internal/adapters/postgres/webhooks.go": 408,
     "apps/api/internal/adapters/recorderfleetcontrol/client.go": 338,
-    "apps/api/internal/apikeys/service.go": 380,
+    "apps/api/internal/apikeys/service.go": 365,
     "apps/api/internal/captureplan/types.go": 436,
     "apps/api/internal/captureplane/validation.go": 651,
     "apps/api/internal/capturesignaling/service.go": 404,
