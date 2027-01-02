@@ -9,6 +9,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/pagination"
+	"github.com/q9labs/chalk/apps/api/internal/peoplelimits"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -73,7 +74,7 @@ const (
 	ParticipantSnapshotReservationBytes int64 = 2 * 1024
 	MaximumIntentPayloadBytes                 = 16 * 1024
 	MaximumParticipantNameBytes               = 256
-	MaximumActiveParticipants           int64 = 500
+	MaximumActiveParticipants           int64 = peoplelimits.Seats
 	MaximumSnapshotBytes                int64 = 1024 * 1024
 	AdmissionRequestLifetime                  = 5 * time.Minute
 )

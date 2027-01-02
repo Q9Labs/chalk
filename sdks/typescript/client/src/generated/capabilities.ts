@@ -30,3 +30,24 @@ export const V1_CAPABILITIES = [
   "focus.exempt",
 ] as const;
 export type V1Capability = (typeof V1_CAPABILITIES)[number];
+
+/** The capability each command needs. One that is not listed acts on the participant who sends it and needs none. */
+export const V1_COMMAND_CAPABILITIES: Readonly<Record<string, V1Capability>> = {
+  set_hand_raised: "raiseHand",
+  set_display_name: "renameSelf",
+  set_admission_policy: "manageAdmission",
+  assign_roles: "assignRoles",
+  open_focus_allowance: "focus.manage",
+  close_focus_allowance: "focus.manage",
+  admit_participant: "manageAdmission",
+  deny_admission: "manageAdmission",
+  mute_participant: "muteOthers",
+  stop_participant_camera: "stopVideoOthers",
+  stop_participant_screen_share: "stopScreenOthers",
+  remove_participant: "removeParticipant",
+  start_recording: "manageRecording",
+  stop_recording: "manageRecording",
+  start_episode: "startEpisode",
+  extend_episode: "extendEpisode",
+  end_episode: "endEpisode",
+};

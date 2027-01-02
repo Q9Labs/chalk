@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
+	"github.com/q9labs/chalk/apps/api/internal/peoplelimits"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 const (
 	MinimumEpisodeParticipants = 1
-	MaximumEpisodeParticipants = 10
+	MaximumEpisodeParticipants = peoplelimits.RecordingPlan
 	MaximumRecordingDuration   = artifactpolicy.MaximumRecordingDuration
 	// The c-2/two-page render profile took about 5.9 times media duration
 	// on the qualified fixture. Keep an absolute budget across retries,

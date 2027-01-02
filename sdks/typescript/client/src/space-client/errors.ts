@@ -82,7 +82,8 @@ export function normalizeClientError(cause: unknown, fallback: ErrorCode = "clie
     return new SpaceClientError({ code: "access.invalid", recoverable: true, message: "The access grant was rejected" });
   }
   const message = cause instanceof Error ? cause.message : "The client operation failed";
-  return new SpaceClientError({ code: fallback, recoverable: false, message });
+  const refusal = cause instanceof V1SyncError ? cause.refusal : undefined;
+  return new SpaceClientError({ code: fallback, recoverable: false, message, ...(refusal ? { refusal } : {}) });
 }
 
 function connectionFailure(cause: ConnectionLifecycleFailure | ConnectionError): SpaceClientError {
@@ -133,6 +134,7 @@ export function failureFromError(error: SpaceClientError): ClientFailure {
     ...(error.mediaHttpStatus === undefined ? {} : { mediaHttpStatus: error.mediaHttpStatus }),
     ...(error.mediaIceFailure ? { mediaIceFailure: true } : {}),
     ...(error.uploadFailure ? { uploadFailure: error.uploadFailure } : {}),
+    ...(error.refusal ? { refusal: error.refusal } : {}),
   });
 }
 

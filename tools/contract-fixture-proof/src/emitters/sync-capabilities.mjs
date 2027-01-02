@@ -4,11 +4,15 @@
  * Checks the capability list, the reserved subset and the default role bundles of the sync v1 contract.
  * @param {Record<string, any>} contract
  */
-export function validateCapabilities({ capabilities, reservedCapabilities, policy }) {
+export function validateCapabilities({ capabilities, reservedCapabilities, policy, commands, operations }) {
   requireNames(capabilities, "capabilities");
   // A reserved capability stays valid in a stored role, but nothing checks it.
   requireNames(reservedCapabilities, "reservedCapabilities", capabilities);
   for (const [role, bundle] of Object.entries(policy.defaultRoleCapabilities)) requireNames(bundle, `policy.defaultRoleCapabilities.${role}`, capabilities);
+  // The SDK names the capability behind a refused command, so each command says what it needs.
+  for (const { name, capability, authorization } of [...commands, ...operations]) {
+    if (authorization !== "self" || capability) requireNames([capability], `${name}.capability`, capabilities);
+  }
 }
 
 /**

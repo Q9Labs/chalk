@@ -22,6 +22,7 @@ const emitters = [
   { script: "tools/contract-fixture-proof/src/emitters/sync-typescript.mjs", outputs: { CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync.ts`, CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync-agents.ts` } },
   { script: "tools/contract-fixture-proof/src/emitters/sync-elixir.mjs", outputs: { CODEGEN_SYNC_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated.ex" } },
   { script: "tools/contract-fixture-proof/src/emitters/capabilities.mjs", outputs: { CODEGEN_CAPABILITIES_GO_OUTPUT_PATH: "apps/api/internal/capabilities/capabilities.gen.go", CODEGEN_CAPABILITIES_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/capabilities.ts` } },
+  { script: "tools/contract-fixture-proof/src/emitters/people-limits.mjs", outputs: { CODEGEN_PEOPLE_LIMITS_API_OUTPUT_PATH: "apps/api/internal/peoplelimits/limits.gen.go", CODEGEN_PEOPLE_LIMITS_SFU_OUTPUT_PATH: "features/media/sfu/internal/config/people_limits.gen.go" } },
   { script: "tools/contract-fixture-proof/src/emitters/whiteboard-typescript.mjs", outputs: { CODEGEN_WHITEBOARD_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/whiteboard-v1.ts`, CODEGEN_WHITEBOARD_WIRE_LIMITS_OUTPUT_PATH: "packages/whiteboard/src/collab/wire-limits.ts" } },
   { script: "tools/contract-fixture-proof/src/emitters/whiteboard-elixir.mjs", outputs: { CODEGEN_WHITEBOARD_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_whiteboard_v1.ex" } },
   {

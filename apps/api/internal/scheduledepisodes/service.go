@@ -16,13 +16,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/q9labs/chalk/apps/api/internal/peoplelimits"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 const (
 	// MaximumDuration matches the longest Episode a Space can allow.
 	MaximumDuration              = 7 * 24 * time.Hour
-	MaximumExpectedParticipants  = 200
+	MaximumExpectedParticipants  = peoplelimits.Booking
 	MaximumParticipantNameBytes  = 256
 	MaximumParticipantRoleBytes  = 128
 	MaximumIdentityExternalBytes = 256

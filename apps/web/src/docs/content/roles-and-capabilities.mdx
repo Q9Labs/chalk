@@ -23,3 +23,5 @@ if (snapshot.self.can("publishScreen")) {
 ```
 
 Commands still return a typed failure when state, access, or capability checks reject them. Render affordances from the snapshot, and handle command failures at the boundary.
+
+When a role or the call's policy refuses a command, the failure's `refusal` says which capability it was. `deniedBy: "role"` means the Role does not hold it. `deniedBy: "call_policy"` means the Role does, and the call itself does not allow the action, such as a recording in a Space that keeps recording off.

@@ -181,6 +181,12 @@
       "transitionsTo": "closed"
     }
   ],
+  "peopleLimits": {
+    "seats": 500,
+    "liveMedia": 16,
+    "recordingPlan": 10,
+    "booking": 200
+  },
   "capabilities": [
     "publishAudio",
     "publishVideo",
@@ -639,7 +645,7 @@
       "direction": "client-to-server",
       "type": "command",
       "name": "set_focus_step_away",
-      "capability": "subscribe",
+      "authorization": "self",
       "payload": {
         "reason": ["reading", "notes", "break"]
       }
@@ -648,7 +654,7 @@
       "direction": "client-to-server",
       "type": "command",
       "name": "clear_focus_step_away",
-      "capability": "subscribe",
+      "authorization": "self",
       "payload": {}
     },
     {

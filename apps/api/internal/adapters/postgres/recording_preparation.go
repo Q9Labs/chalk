@@ -94,7 +94,7 @@ func (r RecordingPreparationRepository) mutate(ctx context.Context, input record
 
 func getRecordingPreparation(ctx context.Context, queries recordingPreparationQuerier, tenantID, spaceID utilities.ID, now time.Time, limits recordingpipeline.AdmissionLimits, ownCapture bool) (recordingpreparation.Preparation, error) {
 	row, err := queries.GetRecordingPreparation(ctx, sqlc.GetRecordingPreparationParams{
-		RecordingCap: int32(limits.RecordingCap), ParticipantCap: int32(limits.ParticipantCap), TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ObservedAt: timestamptzValue(now), OwnCapture: ownCapture,
+		RecordingCap: int32(limits.RecordingCap), ParticipantCap: int32(limits.ParticipantCap), RecordingPlanPeople: recordingpipeline.MaximumEpisodeParticipants, TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ObservedAt: timestamptzValue(now), OwnCapture: ownCapture,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recordingpreparation.Preparation{}, recordingpreparation.ErrNotFound

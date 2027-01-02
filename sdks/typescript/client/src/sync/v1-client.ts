@@ -7,6 +7,7 @@ import { V1SocketCloseLog } from "./v1-socket-close-log";
 import { SYNC_HEALTH_BUDGET, V1SyncHealth } from "./v1-health";
 import { prefetchDialToken, SyncDialDeadline } from "./dial-deadline";
 import { LinkWatch, type LinkJudge } from "./link-watch";
+import type { V1Capability } from "../generated/capabilities";
 import { SyncProtocolLimits, type SyncV1ClientFrame, type SyncV1ServerFrame } from "../generated/sync";
 import type { ClientMediaPlane } from "../media/plane";
 import { sessionBaggage } from "../session";
@@ -155,6 +156,7 @@ export class V1SyncClient implements V1CollaborationClient {
       sendIfLive: (frame) => this.#sendIfLive(frame),
       stateChanged: () => this.#emit(),
       ackHeadIsProven: (ack) => this.#ackHeadIsProven(ack),
+      selfCapabilities: () => this.#selfCapabilities(),
       controlHead: () => {
         const control = this.#requireControl();
         return { revision: control.revision, state_digest: control.stateDigest };
@@ -1075,11 +1077,14 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#timers.cancel("notice");
     this.#timers.cancel("noticeProbe");
   }
+  #selfCapabilities(): readonly V1Capability[] | undefined {
+    return this.#control?.participants.find((participant) => participant.participantId === this.#participantId)?.capabilities;
+  }
   /** The seat's role decides whether it receives the others' media, so the media plane learns of it with the control state. */
   #notifyRemoteMediaAllowed(): void {
-    const self = this.#control?.participants.find((participant) => participant.participantId === this.#participantId);
-    if (!self || this.#mediaEnded()) return;
-    const allowed = self.capabilities.includes("subscribe");
+    const capabilities = this.#selfCapabilities();
+    if (!capabilities || this.#mediaEnded()) return;
+    const allowed = capabilities.includes("subscribe");
     if (allowed === this.#remoteMediaAllowed) return;
     this.#remoteMediaAllowed = allowed;
     this.#options.mediaPlane?.remoteMediaAllowedChanged?.(allowed);

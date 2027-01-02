@@ -60,6 +60,8 @@ export type ClientFailure = {
   readonly mediaIceFailure?: true;
   /** Set when a chat file upload failed: where it broke, and the storage HTTP status when storage answered. */
   readonly uploadFailure?: { readonly kind: import("../chat-files/types").ChatUploadFailureKind; readonly httpStatus?: number };
+  /** Set when Sync refused a command for want of permission: the capability it needs, and whether the role lacks it or the call's policy said no. */
+  readonly refusal?: import("../sync/v1-error").V1CommandRefusal;
 };
 export type EpisodeSummary = {
   readonly id: string;

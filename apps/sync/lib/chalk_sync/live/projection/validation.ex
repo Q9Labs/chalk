@@ -3,10 +3,11 @@ defmodule ChalkSync.Live.Projection.Validation do
   Checks the shape and bounds of projection items.
   """
 
+  alias ChalkSync.Contract.GeneratedV1
   alias ChalkSync.DeviceKind
   alias ChalkSync.UUID
 
-  @limits %{media: 1_500, presence: 500}
+  @limits %{media: 1_500, presence: GeneratedV1.people_limits()["seats"]}
 
   def validate_items(stream, items) when stream in [:media, :presence] do
     limit = Map.fetch!(@limits, stream)

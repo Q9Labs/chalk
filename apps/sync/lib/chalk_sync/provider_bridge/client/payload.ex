@@ -3,12 +3,14 @@ defmodule ChalkSync.ProviderBridge.Client.Payload do
   Validates and normalizes the operation payload sent to the provider bridge.
   """
 
+  alias ChalkSync.Contract.GeneratedV1
   alias ChalkSync.RecordingPlane
   alias ChalkSync.UUID
 
   @effects ~w(media.grant_publication media.revoke_publication media.close_subscriptions media.remove_participant media.end_episode recording.start recording.stop)
   @max_operation_id_bytes 128
   @recording_policy_snapshot_version "episode_config.v2"
+  @recording_plan_people GeneratedV1.people_limits()["recordingPlan"]
   @sources ~w(microphone camera screen)
 
   def normalize_operation_payload(payload) do
@@ -77,7 +79,7 @@ defmodule ChalkSync.ProviderBridge.Client.Payload do
     with :ok <- validate_uuid(Map.fetch!(reservation, "space_id")),
          true <-
            is_integer(Map.fetch!(reservation, "participant_count")) and
-             Map.fetch!(reservation, "participant_count") in 1..10,
+             Map.fetch!(reservation, "participant_count") in 1..@recording_plan_people,
          true <-
            is_integer(Map.fetch!(reservation, "max_duration_seconds")) and
              Map.fetch!(reservation, "max_duration_seconds") in 1..RecordingPlane.maximum_duration_seconds(),
