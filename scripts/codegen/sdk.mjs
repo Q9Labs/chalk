@@ -21,6 +21,7 @@ const emitters = [
   { script: "tools/contract-fixture-proof/src/emitters/effect-http-api.mjs", outputs: { CODEGEN_HTTP_API_OUTPUT_PATH: `${clientGenerated}/http-api.ts`, CODEGEN_PUBLIC_HTTP_API_OUTPUT_PATH: `${clientGenerated}/public-http-api.ts` } },
   { script: "tools/contract-fixture-proof/src/emitters/sync-typescript.mjs", outputs: { CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync.ts`, CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync-agents.ts` } },
   { script: "tools/contract-fixture-proof/src/emitters/sync-elixir.mjs", outputs: { CODEGEN_SYNC_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated.ex" } },
+  { script: "tools/contract-fixture-proof/src/emitters/capabilities.mjs", outputs: { CODEGEN_CAPABILITIES_GO_OUTPUT_PATH: "apps/api/internal/capabilities/capabilities.gen.go", CODEGEN_CAPABILITIES_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/capabilities.ts` } },
   { script: "tools/contract-fixture-proof/src/emitters/whiteboard-typescript.mjs", outputs: { CODEGEN_WHITEBOARD_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/whiteboard-v1.ts`, CODEGEN_WHITEBOARD_WIRE_LIMITS_OUTPUT_PATH: "packages/whiteboard/src/collab/wire-limits.ts" } },
   { script: "tools/contract-fixture-proof/src/emitters/whiteboard-elixir.mjs", outputs: { CODEGEN_WHITEBOARD_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_whiteboard_v1.ex" } },
   {
@@ -31,7 +32,7 @@ const emitters = [
 ];
 
 const formatted = [openapi, openapiTypes, ...emitters.flatMap((emitter) => Object.values(emitter.outputs)).filter((file) => file.endsWith(".ts"))];
-const outputs = [...formatted, ...emitters.flatMap((emitter) => Object.values(emitter.outputs)).filter((file) => file.endsWith(".ex"))];
+const outputs = [...formatted, ...emitters.flatMap((emitter) => Object.values(emitter.outputs)).filter((file) => !file.endsWith(".ts"))];
 
 function run(command, args, options = {}) {
   return execCommandSync(command, args, { cwd: repositoryRoot, stdio: ["ignore", "inherit", "inherit"], ...options });

@@ -1,6 +1,6 @@
 import type { ConnectionPorts } from "../connection";
 import type { ChalkParticipantMediaState } from "../collaboration/types";
-import { V1_CAPABILITIES } from "../sync/v1-types";
+import { V1_CAPABILITIES } from "../generated/capabilities";
 import type { Capability, Participant, ParticipantPresence, ParticipantsSlice, SelfSlice } from "./types";
 
 const CAPABILITIES = new Set<Capability>(V1_CAPABILITIES);

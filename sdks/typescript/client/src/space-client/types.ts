@@ -2,7 +2,7 @@ import type { MediaSlice } from "./media-types";
 import type { ChalkChatAttachment, ChalkChatMessage, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent } from "../collaboration/types";
 import type { ChalkWhiteboardDrawPermission, ChalkWhiteboardDrawPolicy, ChalkWhiteboardV1Failure } from "../whiteboard/types";
 import type { AccessGrant } from "../access/grant";
-import type { V1Capability } from "../sync/v1-types";
+import type { V1Capability } from "../generated/capabilities";
 import type { ChatControllerEffects } from "./chat-controller";
 import type { CallEvent } from "./call-events";
 import type { ErrorCode } from "./error-code";

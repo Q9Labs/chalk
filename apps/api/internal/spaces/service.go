@@ -46,39 +46,7 @@ var (
 
 var DefaultAdmissionPolicy = json.RawMessage(`{"mode":"open"}`)
 
-var allCapabilities = []string{
-	"publishAudio", "publishVideo", "publishScreen", "subscribe",
-	"raiseHand", "renameSelf", "sendChat", "sendReaction", "drawWhiteboard",
-	"manageWhiteboard", "manageAdmission", "assignRoles", "muteOthers",
-	"stopVideoOthers", "stopScreenOthers", "requestMediaOthers",
-	"removeParticipant", "manageRecording", "startEpisode", "extendEpisode",
-	"endEpisode", "manageMembers", "clearSpaceContent", "focus.view",
-	"focus.manage", "focus.exempt",
-}
-
 var spaceRequestKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-
-// DefaultRole is the product-provided role bundle seeded with each Space.
-// Role names are defaults, not authority checks; customers may rename or
-// extend them after creation.
-type DefaultRole struct {
-	Name         string
-	Capabilities []string
-}
-
-// DefaultRoles returns a fresh copy of the three ratified role bundles so an
-// adapter can persist them without allowing a caller to mutate package state.
-func DefaultRoles() []DefaultRole {
-	roles := []DefaultRole{
-		{Name: "owner", Capabilities: append([]string(nil), allCapabilities...)},
-		{Name: "collaborator", Capabilities: []string{
-			"publishAudio", "publishVideo", "publishScreen", "subscribe", "raiseHand",
-			"renameSelf", "sendChat", "sendReaction", "drawWhiteboard",
-		}},
-		{Name: "observer", Capabilities: []string{"subscribe", "sendReaction"}},
-	}
-	return roles
-}
 
 type FocusSettings struct {
 	Enabled bool `json:"enabled"`

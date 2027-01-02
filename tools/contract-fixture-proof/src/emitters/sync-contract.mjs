@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JsonSourceDiagnostic, LocationPreservingJsonParser } from "../json-parser.mjs";
-import { capabilityNamespace, validateCapabilities } from "./sync-capabilities.mjs";
+import { validateCapabilities } from "./sync-capabilities.mjs";
 
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(sourceDirectory, "../../../..");
@@ -281,7 +281,6 @@ function validateSyncContractDocument(value) {
     throw new Error("Invalid sync v1 contract: state digest must declare the approved v1 SHA-256 encoding");
   }
 
-  validateCapabilities(requireArrayProperty(value, "capabilities", "capabilities are required"), requireArrayProperty(value, "reservedCapabilities", "reserved capabilities are required"));
   const policy = requireObjectProperty(value, "policy", "policy is required");
   if (JSON.stringify(policy.defaultRoles) !== JSON.stringify(["owner", "collaborator", "observer"])) {
     throw new Error("Invalid sync v1 contract: default roles must be owner, collaborator, and observer");
@@ -293,12 +292,7 @@ function validateSyncContractDocument(value) {
   if (JSON.stringify(policy.admissionPolicy) !== JSON.stringify(["open", "knock", "members_only"])) {
     throw new Error("Invalid sync v1 contract: admission policy values must be open, knock, and members_only");
   }
-  for (const [role, roleCapabilities] of Object.entries(defaultRoleCapabilities)) {
-    assertArray(roleCapabilities, `default role ${role} capabilities must be an array`);
-    if (roleCapabilities.some((capability) => typeof capability !== "string" || !capabilityNamespace.includes(capability))) {
-      throw new Error(`Invalid sync v1 contract: default role ${role} contains an unknown capability`);
-    }
-  }
+  validateCapabilities(value);
 
   const streams = requireObjectProperty(value, "streams", "streams are required");
   if (JSON.stringify(Object.keys(streams)) !== JSON.stringify(["control", "media", "presence", "requests"])) {

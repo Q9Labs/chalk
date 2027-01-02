@@ -79,30 +79,7 @@ returning *
         role_defaults.name,
         role_defaults.capabilities
     from inserted
-    cross join (
-        values
-        (
-            'owner'::text,
-            array[
-                'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-                'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-                'drawWhiteboard', 'manageWhiteboard', 'manageAdmission',
-                'assignRoles', 'muteOthers', 'stopVideoOthers', 'stopScreenOthers',
-                'requestMediaOthers', 'removeParticipant', 'manageRecording',
-                'startEpisode', 'extendEpisode', 'endEpisode', 'manageMembers',
-                'clearSpaceContent', 'focus.view', 'focus.manage', 'focus.exempt'
-            ]::text[]
-        ),
-        (
-            'collaborator'::text,
-            array[
-                'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-                'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-                'drawWhiteboard'
-            ]::text[]
-        ),
-        ('observer'::text, array['subscribe', 'sendReaction']::text[])
-    ) as role_defaults(name, capabilities)
+    cross join jsonb_to_recordset(sqlc.arg(default_roles)::jsonb) as role_defaults(name text, capabilities text[])
     on conflict (tenant_id, space_id, name) do nothing
     returning id
 ), invite_seeded as (
@@ -148,44 +125,6 @@ select
     inserted.created_at,
     inserted.archived_at
 from inserted;
-
--- name: SeedDefaultSpaceRoles :exec
-insert into space_roles (id, tenant_id, space_id, name, capabilities)
-values
-(
-    sqlc.arg(owner_role_id),
-    sqlc.arg(tenant_id),
-    sqlc.arg(space_id),
-    'owner',
-    array[
-        'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-        'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-        'drawWhiteboard', 'manageWhiteboard', 'manageAdmission',
-        'assignRoles', 'muteOthers', 'stopVideoOthers', 'stopScreenOthers',
-        'requestMediaOthers', 'removeParticipant', 'manageRecording',
-        'startEpisode', 'extendEpisode', 'endEpisode', 'manageMembers',
-        'clearSpaceContent', 'focus.view', 'focus.manage', 'focus.exempt'
-    ]::text[]
-),
-(
-    sqlc.arg(collaborator_role_id),
-    sqlc.arg(tenant_id),
-    sqlc.arg(space_id),
-    'collaborator',
-    array[
-        'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-        'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-        'drawWhiteboard'
-    ]::text[]
-),
-(
-    sqlc.arg(observer_role_id),
-    sqlc.arg(tenant_id),
-    sqlc.arg(space_id),
-    'observer',
-    array['subscribe', 'sendReaction']::text[]
-)
-on conflict (tenant_id, space_id, name) do nothing;
 
 -- name: ListSpaceRoles :many
 select

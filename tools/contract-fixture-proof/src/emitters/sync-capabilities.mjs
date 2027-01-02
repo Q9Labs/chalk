@@ -1,44 +1,25 @@
 // @ts-check
 
-export const capabilityNamespace = [
-  "publishAudio",
-  "publishVideo",
-  "publishScreen",
-  "subscribe",
-  "raiseHand",
-  "renameSelf",
-  "sendChat",
-  "sendReaction",
-  "drawWhiteboard",
-  "manageWhiteboard",
-  "manageAdmission",
-  "assignRoles",
-  "muteOthers",
-  "stopVideoOthers",
-  "stopScreenOthers",
-  "requestMediaOthers",
-  "removeParticipant",
-  "manageRecording",
-  "startEpisode",
-  "extendEpisode",
-  "endEpisode",
-  "manageMembers",
-  "clearSpaceContent",
-  "focus.view",
-  "focus.manage",
-  "focus.exempt",
-];
+/**
+ * Checks the capability list, the reserved subset and the default role bundles of the sync v1 contract.
+ * @param {Record<string, any>} contract
+ */
+export function validateCapabilities({ capabilities, reservedCapabilities, policy }) {
+  requireNames(capabilities, "capabilities");
+  // A reserved capability stays valid in a stored role, but nothing checks it.
+  requireNames(reservedCapabilities, "reservedCapabilities", capabilities);
+  for (const [role, bundle] of Object.entries(policy.defaultRoleCapabilities)) requireNames(bundle, `policy.defaultRoleCapabilities.${role}`, capabilities);
+}
 
 /**
- * @param {unknown[]} capabilities
- * @param {unknown[]} reserved
+ * @param {unknown} names
+ * @param {string} path
+ * @param {string[]} [known]
  */
-export function validateCapabilities(capabilities, reserved) {
-  if (JSON.stringify(capabilities) !== JSON.stringify(capabilityNamespace)) {
-    throw new Error("Invalid sync v1 contract: capability namespace must be the closed contract set");
+function requireNames(names, path, known) {
+  if (!Array.isArray(names) || new Set(names).size !== names.length || names.some((name) => typeof name !== "string" || !/^[a-zA-Z]+(?:\.[a-zA-Z]+)?$/u.test(name))) {
+    throw new Error(`Invalid sync v1 contract: ${path} must be a list of distinct capability names`);
   }
-  // A reserved capability stays valid in a stored role, but nothing checks it.
-  if (reserved.some((capability) => !capabilities.includes(capability))) {
-    throw new Error("Invalid sync v1 contract: reserved capabilities must be in the capability namespace");
-  }
+  const unknown = known ? names.filter((name) => !known.includes(name)) : [];
+  if (unknown.length > 0) throw new Error(`Invalid sync v1 contract: ${path} names an unknown capability: ${unknown.join(", ")}`);
 }

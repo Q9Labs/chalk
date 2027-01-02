@@ -2,6 +2,7 @@ defmodule ChalkSync.Episodes.Reducer do
   @moduledoc "Pure state machine for one durable Episode control stream."
 
   alias ChalkSync.CanonicalJSON
+  alias ChalkSync.Contract.GeneratedV1
   alias ChalkSync.Episodes.Reducer.Events
   alias ChalkSync.Episodes.Reducer.Validation
 
@@ -9,15 +10,7 @@ defmodule ChalkSync.Episodes.Reducer do
   @digest_prefix "chalk-sync-state-v1"
   @max_participants Validation.max_participants()
   @admission_policies Validation.admission_policies()
-  @capabilities Validation.capabilities()
-  @default_role_capabilities %{
-    "owner" => @capabilities,
-    "collaborator" => ~w(
-        publishAudio publishVideo publishScreen subscribe raiseHand renameSelf sendChat
-        sendReaction drawWhiteboard
-      ),
-    "observer" => ~w(subscribe sendReaction)
-  }
+  @default_role_capabilities GeneratedV1.default_role_capabilities()
 
   @enforce_keys [:episode_id]
   defstruct episode_id: nil,

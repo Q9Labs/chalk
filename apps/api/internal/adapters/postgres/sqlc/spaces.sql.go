@@ -326,30 +326,7 @@ returning id, name, tenant_id, slug, media_plane, media_plane_setting_written, m
         role_defaults.name,
         role_defaults.capabilities
     from inserted
-    cross join (
-        values
-        (
-            'owner'::text,
-            array[
-                'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-                'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-                'drawWhiteboard', 'manageWhiteboard', 'manageAdmission',
-                'assignRoles', 'muteOthers', 'stopVideoOthers', 'stopScreenOthers',
-                'requestMediaOthers', 'removeParticipant', 'manageRecording',
-                'startEpisode', 'extendEpisode', 'endEpisode', 'manageMembers',
-                'clearSpaceContent', 'focus.view', 'focus.manage', 'focus.exempt'
-            ]::text[]
-        ),
-        (
-            'collaborator'::text,
-            array[
-                'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-                'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-                'drawWhiteboard'
-            ]::text[]
-        ),
-        ('observer'::text, array['subscribe', 'sendReaction']::text[])
-    ) as role_defaults(name, capabilities)
+    cross join jsonb_to_recordset($18::jsonb) as role_defaults(name text, capabilities text[])
     on conflict (tenant_id, space_id, name) do nothing
     returning id
 ), invite_seeded as (
@@ -360,7 +337,7 @@ returning id, name, tenant_id, slug, media_plane, media_plane_setting_written, m
     select
         inserted.tenant_id,
         inserted.id,
-        $18,
+        $19,
         1,
         1,
         true,
@@ -415,6 +392,7 @@ type CreateSpaceParams struct {
 	MaximumEpisodeDurationSeconds int32       `json:"maximum_episode_duration_seconds"`
 	LingerWindowSeconds           int32       `json:"linger_window_seconds"`
 	CreatedByUserID               pgtype.UUID `json:"created_by_user_id"`
+	DefaultRoles                  []byte      `json:"default_roles"`
 	PublicInviteHandle            []byte      `json:"public_invite_handle"`
 }
 
@@ -462,6 +440,7 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Creat
 		arg.MaximumEpisodeDurationSeconds,
 		arg.LingerWindowSeconds,
 		arg.CreatedByUserID,
+		arg.DefaultRoles,
 		arg.PublicInviteHandle,
 	)
 	var i CreateSpaceRow
@@ -1184,64 +1163,6 @@ func (q *Queries) RestoreTenantSpace(ctx context.Context, arg RestoreTenantSpace
 		&i.ArchivedAt,
 	)
 	return i, err
-}
-
-const seedDefaultSpaceRoles = `-- name: SeedDefaultSpaceRoles :exec
-insert into space_roles (id, tenant_id, space_id, name, capabilities)
-values
-(
-    $1,
-    $2,
-    $3,
-    'owner',
-    array[
-        'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-        'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-        'drawWhiteboard', 'manageWhiteboard', 'manageAdmission',
-        'assignRoles', 'muteOthers', 'stopVideoOthers', 'stopScreenOthers',
-        'requestMediaOthers', 'removeParticipant', 'manageRecording',
-        'startEpisode', 'extendEpisode', 'endEpisode', 'manageMembers',
-        'clearSpaceContent', 'focus.view', 'focus.manage', 'focus.exempt'
-    ]::text[]
-),
-(
-    $4,
-    $2,
-    $3,
-    'collaborator',
-    array[
-        'publishAudio', 'publishVideo', 'publishScreen', 'subscribe',
-        'raiseHand', 'renameSelf', 'sendChat', 'sendReaction',
-        'drawWhiteboard'
-    ]::text[]
-),
-(
-    $5,
-    $2,
-    $3,
-    'observer',
-    array['subscribe', 'sendReaction']::text[]
-)
-on conflict (tenant_id, space_id, name) do nothing
-`
-
-type SeedDefaultSpaceRolesParams struct {
-	OwnerRoleID        pgtype.UUID `json:"owner_role_id"`
-	TenantID           pgtype.UUID `json:"tenant_id"`
-	SpaceID            pgtype.UUID `json:"space_id"`
-	CollaboratorRoleID pgtype.UUID `json:"collaborator_role_id"`
-	ObserverRoleID     pgtype.UUID `json:"observer_role_id"`
-}
-
-func (q *Queries) SeedDefaultSpaceRoles(ctx context.Context, arg SeedDefaultSpaceRolesParams) error {
-	_, err := q.db.Exec(ctx, seedDefaultSpaceRoles,
-		arg.OwnerRoleID,
-		arg.TenantID,
-		arg.SpaceID,
-		arg.CollaboratorRoleID,
-		arg.ObserverRoleID,
-	)
-	return err
 }
 
 const updateSpaceRole = `-- name: UpdateSpaceRole :one

@@ -12,6 +12,8 @@ const checks = [
   { name: "Mobile release facts", command: ["node", "scripts/codegen/mobile-release-facts.mjs"] },
   { name: "Mobile sound cues", command: ["node", "--experimental-strip-types", "scripts/codegen/mobile-sound-cues.mjs"] },
   { name: "OpenAPI, SDK, and Sync contract", command: ["pnpm", "run", "check:sdk-generated"] },
+  { name: "Dead switches", command: ["node", "scripts/gates/switch-enforcement.mjs"], fix: "enforce the switch or reserve it, as the output says" },
+  { name: "Dead switches proof", command: ["node", "--test", "scripts/gates/switch-enforcement.test.mjs"], fix: "see the failing test" },
   { name: "sqlc", command: ["node", "apps/api/scripts/db-generate.mjs", "check"] },
   { name: "Docs search index", command: ["node", "apps/web/scripts/docs-search-index.mjs"] },
   { name: "Observability registry", command: ["node", "scripts/codegen/obs-registry.mjs"] },
