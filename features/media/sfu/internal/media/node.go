@@ -74,7 +74,7 @@ type Node struct {
 	participants  map[participantKey]*Session
 	creates       map[string]createRecord
 	replayCreates *orderedTable[string, struct{}]            // creates kept only for a retry (see keepForReplay); bounded
-	fences        *orderedTable[participantKey, int64]       // highest generation seen per Participant; outlives sessions
+	fences        *orderedTable[participantKey, int64]       // lowest generation each Participant may still create at; outlives sessions
 	retired       *orderedTable[episodeKey, retirement]      // Episodes retired at an allocation generation (see RetireEpisode)
 	outcomes      *orderedTable[episodeKey, outcomeLog]      // how Participant sessions ended, for EndEpisode to report; bounded
 	sources       *orderedTable[sourceKey, *sourceAuthority] // newest grant or revoke per source; outlives sessions; its limit also bounds sourceFloors

@@ -27,6 +27,11 @@ NodeCalls	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	when 
 NodeHears	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	@max_attempts 100
 NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	defp settle(_episode, %{name: :role_transition_source_stop}, :pending, _finalize), do: :pending
 NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	if operation.attempt_count >= @max_attempts, do: finalize_terminal_failure(episode, operation, :retry_exhausted, finalize), else: :pending
+ProviderRevokes	apps/api/internal/providerbridge/sfu_remove.go	revoked := e.revokeSources(ctx, chalk, input)
+ProviderCloses	apps/api/internal/providerbridge/sfu_remove.go	return closeRemovedParticipant(ctx, chalk, input, revoked)
+ProviderCloses	features/media/sfu/internal/media/node_remove.go	n.raiseFence(key, scope.Generation+1)
+ProviderCloses	features/media/sfu/internal/media/node_remove.go	session.CloseFor(CloseRemoved)
+SessionOpens	features/media/sfu/internal/media/node_create.go	if known, _ := n.fences.Get(key); scope.Generation < known {
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex	external.status != :pending -> ExternalOperationDecision.build(external, :duplicate)
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex	{:error, reason} -> Postgrex.rollback(connection, {:error, reason})
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_settlement.ex	PublicationFences.delete(connection, episode, parent)

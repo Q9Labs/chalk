@@ -41,9 +41,10 @@ type EpisodeProviders interface {
 }
 
 // ChalkNode is the Chalk SFU node's control surface: it grants and revokes sources,
-// closes tracks and ends the Episode's sessions and reservations.
+// closes tracks, ends one Participant's session and ends the Episode's sessions and reservations.
 type ChalkNode interface {
 	TrackCloser
+	ParticipantCloser
 	EndEpisodeSessions(context.Context, mediaplane.EndEpisodeInput) ([]mediaplane.SessionOutcome, error)
 	ControlSources(context.Context, mediaplane.ControlSourcesInput) ([]mediaplane.SourceControlResult, error)
 }
@@ -162,7 +163,7 @@ func (e SFUExecutor) execute(ctx context.Context, input provideroperations.Opera
 		}
 	}
 	if chalk != nil && input.Effect != provideroperations.EffectEndEpisode && input.ControlRevision > 0 {
-		return e.revokeSources(ctx, chalk, input)
+		return e.stopParticipant(ctx, chalk, input)
 	}
 
 	snapshot, err := e.publications.Latest(ctx, input.TenantID, input.EpisodeID)
@@ -292,11 +293,10 @@ func (e SFUExecutor) execute(ctx context.Context, input provideroperations.Opera
 	return ExecutionResult{Outcome: provideroperations.OutcomeConfirmed}
 }
 
-// revokeSources fences the sources on the Chalk SFU, which stops forwarding and closes
-// the publications admitted before the revoke. A track a newer grant admitted stays
-// open, so the executor records as closed only the tracks the node reports and never
-// follows the revoke with a close of its own. A record a lost response leaves open is
-// settled by remote track reconciliation.
+// revokeSources fences the sources on the Chalk SFU, which stops forwarding and closes the
+// publications admitted before the revoke. A track a newer grant admitted stays open, so the executor
+// records as closed only the tracks the node reports and never follows the revoke with a track close
+// of its own. A record a lost response leaves open is settled by remote track reconciliation.
 func (e *SFUExecutor) revokeSources(ctx context.Context, chalk ChalkNode, input provideroperations.OperationInput) ExecutionResult {
 	applied, closed, result := controlSources(ctx, chalk, input, mediaplane.SourceRevoke)
 	if result != nil {

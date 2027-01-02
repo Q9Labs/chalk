@@ -41,6 +41,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST "+protocol.RouteEpisodesReserve, s.v1("reserve_episode", s.reserveEpisode))
 	mux.Handle("POST "+protocol.RouteEpisodesRetire, s.v1("retire_episode", s.retireEpisode))
 	mux.Handle("POST "+protocol.RouteEpisodesSources, s.v1("control_sources", s.controlSources))
+	mux.Handle("POST "+protocol.RouteParticipantsRemove, s.v1("remove_participant", s.removeParticipant))
 	mux.Handle("POST "+protocol.RouteDrain, s.v1("drain", s.drain))
 	mux.Handle("POST "+protocol.RouteUndrain, s.v1("undrain", s.undrain))
 	mux.Handle("POST "+protocol.RouteDrainFenced, s.v1("drain", s.withDrainIncarnation(s.drain)))

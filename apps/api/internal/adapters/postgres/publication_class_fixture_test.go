@@ -281,6 +281,8 @@ func (n *classNode) EndEpisodeSessions(context.Context, mediaplane.EndEpisodeInp
 	return nil, nil
 }
 
+func (n *classNode) CloseParticipant(context.Context, mediaplane.Scope) error { return nil }
+
 func (n *classNode) ControlSources(_ context.Context, input mediaplane.ControlSourcesInput) ([]mediaplane.SourceControlResult, error) {
 	results := make([]mediaplane.SourceControlResult, 0, len(input.Controls))
 	for _, control := range input.Controls {
