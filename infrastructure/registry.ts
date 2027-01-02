@@ -27,9 +27,9 @@ const targets = [
     stackName: "meeting-host",
     directory: "meeting-host",
     stageKind: "production",
-    provisioner: "none",
-    seeded: false,
-    reason: "Not yet bootstrapped: the DigitalOcean sgp1 host that takes over the API and Sync from the AWS meeting node. After `pnpm infra bootstrap meeting-host production` succeeds, mark it Alchemy-seeded; docs/runbooks/chalk-meeting-do-sgp1-cutover.md",
+    provisioner: "alchemy",
+    seeded: true,
+    reason: "Production: the DigitalOcean sgp1 host that takes over the API and Sync from the AWS meeting node, created by `pnpm infra bootstrap meeting-host production` on 2026-12-16; docs/runbooks/chalk-meeting-do-sgp1-cutover.md",
   },
   { stackName: "media-relay-access", directory: "media-relay-access", stageKind: "production", provisioner: "none", seeded: false, reason: "Ported, deliberately not deployed; TURN key creation/adoption not authorized" },
 ] as const satisfies readonly RegisteredTarget[];
