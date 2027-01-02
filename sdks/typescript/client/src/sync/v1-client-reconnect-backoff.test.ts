@@ -67,4 +67,16 @@ describe("V1SyncClient reconnect backoff", () => {
     // The first socket also closed within 10 s, so even the first redial skips the fast 250 ms retries.
     expect(delays).toEqual([500, 1000, 2000, 4000]);
   });
+
+  it("dials at once when told the way is clear, and leaves a dial that is under way alone", async () => {
+    const harness = await liveClient();
+    await closeLive(harness);
+    harness.client.dialNow();
+    expect(await redialDelay(harness)).toBe(1);
+    const dialed = harness.sockets.length;
+    harness.client.dialNow();
+    harness.clock.advance(1);
+    expect(harness.sockets.length).toBe(dialed);
+    await goLive(harness);
+  });
 });

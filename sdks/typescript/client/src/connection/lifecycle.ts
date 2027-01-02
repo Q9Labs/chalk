@@ -1158,6 +1158,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           if (!media || !scope || !active(model)) return;
           mediaAttempt.expiresAt = (yield* Clock.currentTimeMillis) + MEDIA_RECOVERY_TIMEOUT_MS;
           notifyObservers(mediaRenewalListeners);
+          // The others hear this person again only once Sync has told them of the new connection, so Sync does not sit out its backoff.
+          model.sync?.dialNow?.();
           yield* Effect.forkIn(
             foreign(
               () =>

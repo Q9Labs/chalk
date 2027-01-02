@@ -6,20 +6,22 @@ import { createCoreTestPlatform, opaqueAccessGrant } from "../../src/space-clien
 import type { ConnectionAccessRequest } from "../../src/connection/dependencies";
 import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability } from "../../src/connection/lifecycle";
 
+/** "replaced" renews the access with a new media connection, as the API does once the old one's access ran out. */
+type RefreshAnswer = "ok" | "replaced" | "unavailable" | "invalid";
 type Phase = "idle" | "connecting" | "recovering" | "live" | "terminal" | "stopped";
 
 /** Lets the work a clock step started run, in real milliseconds. */
 const settle = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
 
 /** The real lifecycle on a manual clock, over Sync, media and access that the test takes down and brings back. */
-export function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?: "ok" | "unavailable" | "invalid"; readonly episodeStatus?: "active" | "ending" | "ended" } = {}) {
+export function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?: RefreshAnswer; readonly episodeStatus?: "active" | "ending" | "ended" } = {}) {
   const platform = createCoreTestPlatform();
   const episodeStatus = options.episodeStatus ?? "active";
   const manual = new ManualClock();
   const startedAt = Date.now();
   // Whole milliseconds, as a real clock answers: a jittered delay leaves the manual clock on a fraction.
   const clock = { now: () => Math.floor(startedAt + manual.now()), setTimeout: (callback: () => void, delay: number) => manual.setTimeout(callback, delay), clearTimeout: (handle: unknown) => manual.clearTimeout(handle) };
-  let refresh = options.refresh ?? "ok";
+  let refresh: RefreshAnswer = options.refresh ?? "ok";
   const calls = { restart: 0, createSync: 0, access: 0 };
   let whenRestarted = () => {};
   const restart = async () => {
@@ -27,6 +29,8 @@ export function fixture(options: { readonly grantLifetimeMs?: number; readonly r
     whenRestarted();
   };
   let syncGone = false;
+  let answersDials = false;
+  Object.assign(platform.sync, { dialNow: () => answersDials && syncPhase("live") });
   const createSync = (...input: Parameters<typeof platform.dependencies.createSyncClient>) => {
     calls.createSync += 1;
     return syncGone ? { ...platform.sync, start: async () => Promise.reject(new Error("Sync is unreachable")) } : platform.dependencies.createSyncClient(...input);
@@ -37,7 +41,7 @@ export function fixture(options: { readonly grantLifetimeMs?: number; readonly r
     calls.access += 1;
     if (request.reason !== "join" && refresh === "invalid") throw Object.assign(new Error("Participant access was revoked"), { code: "access.invalid" });
     if (request.reason !== "join" && refresh === "unavailable") throw new Error("The access service is unreachable");
-    if (request.replaceMediaConnection) generation += 1;
+    if (request.replaceMediaConnection || (request.reason !== "join" && refresh === "replaced")) generation += 1;
     const grant = opaqueAccessGrant(1, String(generation), `connection-${generation}`);
     const expires_at = new Date(clock.now() + (options.grantLifetimeMs ?? 3600000)).toISOString();
     return parseParsedAccessGrant({ ...grant, sync: { ...grant.sync, expires_at }, media: { ...grant.media, expires_at } });
@@ -103,8 +107,12 @@ export function fixture(options: { readonly grantLifetimeMs?: number; readonly r
     bringSyncBack: () => {
       syncGone = false;
     },
+    /** Sync answers again, but its client only finds out when it is told to dial. */
+    syncAnswersDials: () => {
+      answersDials = true;
+    },
     /** What the access service answers every refresh from now on. */
-    answerRefresh: (answer: "ok" | "unavailable" | "invalid") => {
+    answerRefresh: (answer: RefreshAnswer) => {
       refresh = answer;
     },
   };

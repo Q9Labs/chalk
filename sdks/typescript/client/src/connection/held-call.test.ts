@@ -45,6 +45,25 @@ describe("Working media carries the call through an outage (HeldCallSurvives)", 
     );
   });
 
+  it("dials Sync as soon as renewed access replaces the media connection, so the others hear this person again", async () => {
+    const test = fixture({ grantLifetimeMs: 120000, refresh: "unavailable" });
+    test.restartRecoversMedia();
+    await test.run((lifecycle) =>
+      Effect.gen(function* () {
+        yield* wait(test.advance(1000));
+        test.loseSyncForGood();
+        test.syncPhase("connecting");
+        yield* wait(test.advance(OUTAGE_MS));
+        expect(lifecycle.getSnapshot()).toMatchObject({ state: "reconnecting", failure: null, connection: { media: "healthy" } });
+        test.syncAnswersDials();
+        test.answerRefresh("replaced");
+        yield* wait(test.advance(20000));
+        expect(test.calls.restart).toBe(1);
+        expect(lifecycle.getSnapshot()).toMatchObject({ state: "live", failure: null });
+      }),
+    );
+  });
+
   it.each([
     { outage: "Sync", code: "sync_recovery_exhausted", grantLifetimeMs: 3600000 },
     { outage: "access", code: "access_unavailable", grantLifetimeMs: 120000 },

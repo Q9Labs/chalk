@@ -51,6 +51,8 @@ export type ConnectionSyncClient = V1CollaborationClient & {
   /** Confirms entry after Sync is live and media has started. Without it, Sync confirms the entry at hello. */
   readonly confirmEntered?: () => Promise<void>;
   readonly restartTransport?: () => void;
+  /** Ends the wait before the next dial. A dial or a socket that is under way stays. */
+  readonly dialNow?: () => void;
   readonly stop: () => void;
   readonly getSnapshot: () => V1EpisodeSnapshot;
   /** Judges whether a drop was proven short. Absent means unknown, which is treated as long. */

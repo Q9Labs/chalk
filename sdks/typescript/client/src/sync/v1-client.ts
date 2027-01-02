@@ -185,6 +185,9 @@ export class V1SyncClient implements V1CollaborationClient {
   restartTransport(): void {
     this.#recover("lifecycle transport deadline");
   }
+  dialNow(): void {
+    this.#timers.schedule("reconnect", () => this.#connect(), 0);
+  }
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
@@ -890,10 +893,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#emit();
     if (!this.#transportAvailable) return;
     this.#timers.cancel("reconnect");
-    if (retryNow) {
-      this.#timers.schedule("reconnect", () => this.#connect(), 0);
-      return;
-    }
+    if (retryNow) return this.#timers.schedule("reconnect", () => this.#connect(), 0);
     const configuredDelay = this.#options.reconnectDelayMs;
     // Cover brief service restarts without a growing gap; sustained failures
     // still back off, and explicitly configured retry policies are unchanged.
