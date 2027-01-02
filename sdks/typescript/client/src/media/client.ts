@@ -243,16 +243,10 @@ export class SFUClient implements ClientMediaPlane {
   }
   remoteParticipantsChanged(participantIds: readonly string[]): void {
     this.#pulls.setRemoteParticipants(participantIds);
-    this.#pulls.noteInputChanged();
     this.remotePublicationsChanged();
   }
-  /** A role that may not see and hear the others drops what it receives and pulls nothing until it may again. */
   remoteMediaAllowedChanged(allowed: boolean): void {
-    if (this.#pulls.remoteMediaAllowed === allowed) return;
-    this.#pulls.setRemoteMediaAllowed(allowed);
-    this.#pulls.clearRetries();
-    this.#pulls.noteInputChanged();
-    this.remotePublicationsChanged();
+    if (this.#pulls.setRemoteMediaAllowed(allowed)) this.remotePublicationsChanged();
   }
   remotePublicationsChanged(publications?: readonly MediaPublication[], projectionState: "available" | "unavailable" = "available"): void {
     if (projectionState === "unavailable") this.#syncPublications = [];

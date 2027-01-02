@@ -60,13 +60,19 @@ export class RemotePullScheduler {
   }
   setRemoteParticipants(participantIds: readonly string[]): void {
     this.#remoteParticipantIds = new Set(participantIds);
+    this.noteInputChanged();
   }
   /** Whether this seat's role lets it see and hear the others. Until Sync says, the API decides. */
   get remoteMediaAllowed(): boolean {
     return this.#remoteMediaAllowed;
   }
-  setRemoteMediaAllowed(allowed: boolean): void {
+  /** A role that may not receive the others drops what it holds and pulls nothing until it may again. Tells whether this changed. */
+  setRemoteMediaAllowed(allowed: boolean): boolean {
+    if (this.#remoteMediaAllowed === allowed) return false;
     this.#remoteMediaAllowed = allowed;
+    this.clearRetries();
+    this.noteInputChanged();
+    return true;
   }
   canSubscribe(publication: SFUPublication): boolean {
     if (!this.#remoteMediaAllowed) return false;
