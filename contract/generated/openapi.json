@@ -11108,7 +11108,7 @@
               }
             },
             "description": "Forbidden",
-            "x-chalk-error-codes": ["access.forbidden"]
+            "x-chalk-error-codes": ["access.forbidden", "participant.capability_denied"]
           },
           "404": {
             "content": {

@@ -132,6 +132,9 @@ func signalSFUTracks(ctx context.Context, request sfuTracksEndpointRequest, spac
 		return mediaplane.TracksResponse{}, err
 	}
 	if !request.Body.PullPublishedAudio {
+		if err := requireSubscribe(ctx, request.Body.Tracks); err != nil {
+			return mediaplane.TracksResponse{}, err
+		}
 		return pullOrPushTracks(ctx, request, subject, service, publications)
 	}
 	list, err := expandPullPublishedAudio(ctx, &request, service, publications)
@@ -157,7 +160,7 @@ func expandPullPublishedAudio(ctx context.Context, request *sfuTracksEndpointReq
 	if service.Provider() != mediaplane.ProviderChalkSFU || len(body.Tracks) > 0 || body.SessionDescription != nil {
 		return mediaplane.PublicationList{}, mediaplane.ErrInvalidSignalRequest
 	}
-	list, err := listPublications(ctx, publications, request.TenantID, request.EpisodeID)
+	list, err := listPublications(ctx, publications, request.TenantID, request.EpisodeID, request.ParticipantID)
 	if err != nil {
 		return mediaplane.PublicationList{}, err
 	}
@@ -176,21 +179,6 @@ func expandPullPublishedAudio(ctx context.Context, request *sfuTracksEndpointReq
 		request.Body.Tracks = append(request.Body.Tracks, mediaplane.Track{Location: "remote", SessionID: reference.ConnectionID, TrackName: reference.TrackName})
 	}
 	request.AllowPartialRemoteTracks = true
-	return list, nil
-}
-
-func listPublications(ctx context.Context, publications mediapublications.Registry, tenantID, episodeID utilities.ID) (mediaplane.PublicationList, error) {
-	if publications == nil {
-		return mediaplane.PublicationList{}, mediapublications.ErrUnavailable
-	}
-	snapshot, err := publications.Latest(ctx, tenantID, episodeID)
-	if err != nil {
-		return mediaplane.PublicationList{}, err
-	}
-	list := mediaplane.PublicationList{Incarnation: snapshot.Incarnation, Sequence: snapshot.Sequence, Publications: make([]mediaplane.ListedPublication, 0, len(snapshot.Publications))}
-	for _, publication := range snapshot.Listed() {
-		list.Publications = append(list.Publications, mediaplane.ListedPublication{ParticipantID: publication.ParticipantID.String(), Source: publication.Source, PublicationID: publication.PublicationID, Paused: !publication.Enabled})
-	}
 	return list, nil
 }
 
@@ -637,7 +625,7 @@ func listSFUPublications(ctx context.Context, request sfuPublicationsEndpointReq
 	if _, err := resolveSFUSignalingPlane(ctx, spaces, episodeLookup, tenants, media, request.TenantID, request.SpaceID, request.EpisodeID); err != nil {
 		return sfuPublicationsResponse{}, err
 	}
-	return listPublications(ctx, publications, request.TenantID, request.EpisodeID)
+	return listPublications(ctx, publications, request.TenantID, request.EpisodeID, request.ParticipantID)
 }
 
 func listSFUSubscriptions(ctx context.Context, request sfuPublicationsEndpointRequest, spaces SpaceService, episodeLookup EpisodeLookup, tenants TenantService, media MediaPlaneResolver) (sfuSubscriptionsResponse, error) {
@@ -672,6 +660,9 @@ func signalSFUUpdateTracks(ctx context.Context, request sfuUpdateTracksEndpointR
 	}
 	service, err := resolveSFUSignalingPlane(ctx, spaces, episodeLookup, tenants, media, request.TenantID, request.SpaceID, request.EpisodeID)
 	if err != nil {
+		return mediaplane.TracksResponse{}, err
+	}
+	if err := requireSubscribe(ctx, request.Body.Tracks); err != nil {
 		return mediaplane.TracksResponse{}, err
 	}
 	update := mediaplane.UpdateTracksRequest{ConnectionID: request.Body.ConnectionID, Scope: sfuScope(ctx), Tracks: request.Body.Tracks}

@@ -218,6 +218,8 @@ export class SFUError extends Error {
       readonly status?: number;
       readonly retryableConnection?: boolean;
       readonly providerCode?: string;
+      /** The code in the media API's 403 answer. */
+      readonly refusalCode?: string;
       /** The ICE state observed when a peer-connection wait expired. */
       readonly iceConnectionState?: RTCIceConnectionState;
     } = {},

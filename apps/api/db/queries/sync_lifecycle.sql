@@ -193,6 +193,7 @@ select
     participants.name,
     participants.role,
     participants.capabilities,
+    participants.subscribe_changes,
     sync_lifecycle_intents.lifecycle_intent_id as admission_lifecycle_intent_id,
     coalesce(identities.kind = 'agent', false)::boolean as agent
 from participants

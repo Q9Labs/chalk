@@ -96,6 +96,8 @@ export type ClientMediaPlane = {
   /** Unavailable suspends receive eligibility without withdrawing publication identities. */
   readonly remotePublicationsChanged?: (publications?: readonly MediaPublication[], projectionState?: "available" | "unavailable") => void;
   readonly remoteParticipantsChanged?: (participantIds: readonly string[]) => void;
+  /** Whether the seat's role lets it receive the others' media. Called with the first answer and on each change. */
+  readonly remoteMediaAllowedChanged?: (allowed: boolean) => void;
   readonly remotePublicationResumed?: (publicationId: string) => void;
   readonly localPublicationWithdrawn?: (publicationId: string) => void;
 };

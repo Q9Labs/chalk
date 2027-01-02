@@ -1,5 +1,6 @@
 import { ConnectionAccessFailure } from "../access/manager";
 import { SFUError } from "../media";
+import { roleRefused } from "../media/role-refused";
 import type { ConnectionLifecycleFailure } from "./lifecycle-failure";
 import { arrivalErrorCode } from "../public-invites/entrance.js";
 import { ConnectionError } from "./types";
@@ -9,9 +10,9 @@ export function accessRejected(cause: unknown): boolean {
   return cause instanceof ConnectionError ? cause.code === "invalid_access" : typeof cause === "object" && cause !== null && "code" in cause && (cause.code === "access.invalid" || cause.code === "participant.connection_superseded");
 }
 
-/** The media API refused the credential. */
+/** The media API refused the credential. A role that may not receive others is no such refusal: the seat keeps its call. */
 export function sfuAccessRejected(cause: unknown): boolean {
-  return cause instanceof SFUError && (cause.options.status === 401 || cause.options.status === 403);
+  return cause instanceof SFUError && (cause.options.status === 401 || cause.options.status === 403) && !roleRefused(cause);
 }
 
 /**

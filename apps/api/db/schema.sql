@@ -638,6 +638,7 @@ create table participants (
     description text,
     metadata jsonb,
     capabilities text[] not null,
+    subscribe_changes bigint not null default 0,
     tenant_id uuid not null references tenants(id),
     space_id uuid not null,
     episode_id uuid not null,
@@ -5648,6 +5649,16 @@ end;
 $$;
 create trigger participant_join_seat_departure after update of status on participants
     for each row execute function complete_participant_join_seat();
+-- Counts how often a seat's role gained or lost subscribe; the API adds it to the publication sequence.
+create function count_participant_subscribe_change() returns trigger language plpgsql as $$
+begin
+    new.subscribe_changes := old.subscribe_changes + 1;
+    return new;
+end;
+$$;
+create trigger participant_subscribe_change before update of capabilities on participants
+    for each row when (('subscribe' = any (old.capabilities)) is distinct from ('subscribe' = any (new.capabilities)))
+    execute function count_participant_subscribe_change();
 -- +goose StatementEnd
 
 alter table participant_join_seats add column entry_token_id text

@@ -3,6 +3,7 @@ package accessgrants
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -100,6 +101,29 @@ func WithSubject(ctx context.Context, subject Subject) context.Context {
 func SubjectFromContext(ctx context.Context) (Subject, bool) {
 	subject, ok := ctx.Value(subjectContextKey{}).(Subject)
 	return subject, ok
+}
+
+// Role is what a seat's role allows, as stored when the request was authorized.
+// It is not a credential claim: a role change applies to the next request.
+type Role struct {
+	Capabilities []string
+	// SubscribeChanges counts how often the seat gained or lost subscribe.
+	SubscribeChanges int64
+}
+
+// CanSubscribe reports whether the seat may receive other Participants' media.
+func (r Role) CanSubscribe() bool { return slices.Contains(r.Capabilities, "subscribe") }
+
+type roleContextKey struct{}
+
+func WithRole(ctx context.Context, role Role) context.Context {
+	return context.WithValue(ctx, roleContextKey{}, role)
+}
+
+// RoleFromContext answers a role that allows nothing for a request whose seat was never authorized.
+func RoleFromContext(ctx context.Context) Role {
+	role, _ := ctx.Value(roleContextKey{}).(Role)
+	return role
 }
 
 func RequireRouteSubject(subject Subject, route RouteSubject) error {

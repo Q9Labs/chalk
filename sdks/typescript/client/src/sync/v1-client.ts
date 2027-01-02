@@ -83,6 +83,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #phase: V1EpisodeSnapshot["connection"] = { phase: "idle" };
   #socket: V1Socket | null = null;
   #control: V1ControlState | null = null;
+  #remoteMediaAllowed: boolean | undefined;
   #media: V1Projection<V1MediaPublication> | null = null;
   #presence: V1Projection<V1Presence> | null = null;
   #participantId: string | null = null;
@@ -1074,8 +1075,18 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#timers.cancel("notice");
     this.#timers.cancel("noticeProbe");
   }
+  /** The seat's role decides whether it receives the others' media, so the media plane learns of it with the control state. */
+  #notifyRemoteMediaAllowed(): void {
+    const self = this.#control?.participants.find((participant) => participant.participantId === this.#participantId);
+    if (!self || this.#mediaEnded()) return;
+    const allowed = self.capabilities.includes("subscribe");
+    if (allowed === this.#remoteMediaAllowed) return;
+    this.#remoteMediaAllowed = allowed;
+    this.#options.mediaPlane?.remoteMediaAllowedChanged?.(allowed);
+  }
   #emit(): void {
     if (this.#phase.phase === "terminal") disconnectV1Extensions(this.#replicas, true);
+    this.#notifyRemoteMediaAllowed();
     const snapshot = this.getSnapshot();
     for (const listener of this.#listeners) listener(snapshot);
   }

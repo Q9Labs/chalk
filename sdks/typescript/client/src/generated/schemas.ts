@@ -6066,6 +6066,25 @@ export const PaginationInvalidPageSizeErrorSchema = PaginationInvalidPageSizeErr
   }),
 );
 
+export class ParticipantCapabilityDeniedError extends Schema.TaggedErrorClass<ParticipantCapabilityDeniedError>()("ParticipantCapabilityDeniedError", {
+  error: Schema.Struct({
+    code: Schema.Literal("participant.capability_denied"),
+    message: Schema.String,
+  }),
+}) {}
+export const ParticipantCapabilityDeniedErrorWireSchema = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.Literal("participant.capability_denied"),
+    message: Schema.String,
+  }),
+});
+export const ParticipantCapabilityDeniedErrorSchema = ParticipantCapabilityDeniedErrorWireSchema.pipe(
+  Schema.decodeTo(ParticipantCapabilityDeniedError, {
+    decode: SchemaGetter.transform((wire) => ({ _tag: "ParticipantCapabilityDeniedError", ...wire })),
+    encode: SchemaGetter.transform((error) => ({ error: error.error })),
+  }),
+);
+
 export class ParticipantConnectionSupersededError extends Schema.TaggedErrorClass<ParticipantConnectionSupersededError>()("ParticipantConnectionSupersededError", {
   error: Schema.Struct({
     code: Schema.Literal("participant.connection_superseded"),
@@ -9325,6 +9344,7 @@ export const SignalChalkSFUErrorSchema = Schema.Union([
   EpisodeNotFoundErrorSchema,
   MediaConnectionNotFoundErrorSchema,
   MediaUnavailableErrorSchema,
+  ParticipantCapabilityDeniedErrorSchema,
   ParticipantInvalidIdErrorSchema,
   RequestInvalidErrorSchema,
   RequestPayloadTooLargeErrorSchema,

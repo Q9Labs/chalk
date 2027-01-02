@@ -25,7 +25,7 @@ func TestJoiningParticipantMediaConnectionReplacementIsTokenKeyedAndReplayed(t *
 	key := synctokens.SubjectKey{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, ParticipantID: participantID}
 	subject := accessgrants.Subject{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, ParticipantID: participantID, ParticipantGeneration: generation, Provider: accessgrants.ProviderChalkSFU, ConnectionID: "sfu-gone"}
 	active := accessgrants.NewActiveAuthorizer(repository)
-	if ok, err := active.AuthorizeActiveParticipant(ctx, subject); err != nil || !ok {
+	if _, ok, err := active.AuthorizeActiveParticipant(ctx, subject); err != nil || !ok {
 		t.Fatalf("authorization of a joining participant: ok=%v err=%v", ok, err)
 	}
 	if err := repository.SetParticipantMediaConnection(ctx, key, generation, "sfu-gone"); err != nil {

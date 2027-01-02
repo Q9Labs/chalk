@@ -117,7 +117,7 @@ func issueAccessGrantEndpoint(
 			if replaceMediaConnection {
 				isActive, err = generations.AuthorizeActiveParticipantGeneration(ctx, key, request.Body.ParticipantGeneration)
 			} else {
-				isActive, err = active.AuthorizeActiveParticipant(ctx, subject)
+				_, isActive, err = active.AuthorizeActiveParticipant(ctx, subject)
 			}
 			if err != nil {
 				return accessGrantResponse{}, accessGrantRefreshError(err)

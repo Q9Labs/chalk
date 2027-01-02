@@ -243,8 +243,10 @@ export class SFUClient implements ClientMediaPlane {
   }
   remoteParticipantsChanged(participantIds: readonly string[]): void {
     this.#pulls.setRemoteParticipants(participantIds);
-    this.#pulls.noteInputChanged();
     this.remotePublicationsChanged();
+  }
+  remoteMediaAllowedChanged(allowed: boolean): void {
+    if (this.#pulls.setRemoteMediaAllowed(allowed)) this.remotePublicationsChanged();
   }
   remotePublicationsChanged(publications?: readonly MediaPublication[], projectionState: "available" | "unavailable" = "available"): void {
     if (projectionState === "unavailable") this.#syncPublications = [];
@@ -360,7 +362,7 @@ export class SFUClient implements ClientMediaPlane {
   }
   async #listOrPullPublications(transport: SFUSignalingTransport, generation: number): Promise<SFUPublicationSnapshot> {
     const pull = transport.pullPublishedAudio?.bind(transport);
-    if (!pull || !this.#capabilities().pullPublished || this.#pulls.pullPublishedTried || this.#cursor !== null || this.#remoteTracks.size > 0) {
+    if (!pull || !this.#pulls.mayPullPublished || !this.#capabilities().pullPublished || this.#cursor !== null || this.#remoteTracks.size > 0) {
       return this.#signal(() => transport.listPublications());
     }
     this.#pulls.pullPublishedTried = true;

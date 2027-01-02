@@ -101,7 +101,7 @@ func sfuSignalEndpoint(spaces SpaceService, episodeLookup EpisodeLookup, tenants
 		Parameters(tenantSpaceEpisodeParticipantParameters()...).
 		RequestBody("ChalkSFUSignalRequest", sfuSignalRequest{}).
 		Responds(http.StatusOK, "ChalkSFUSignalAPIResponse", sfuSignalResponse{}).
-		Errors(lifecycleWriteErrors(apiErrorInvalidRequest, apiErrorInvalidSpaceID, apiErrorInvalidEpisodeID, apiErrorInvalidParticipantID, apiErrorEpisodeNotFound, apiErrorMediaPlaneUnavailable, apiErrorMediaConnectionNotFound, apiErrorRateLimited)...).
+		Errors(lifecycleWriteErrors(apiErrorInvalidRequest, apiErrorInvalidSpaceID, apiErrorInvalidEpisodeID, apiErrorInvalidParticipantID, apiErrorEpisodeNotFound, apiErrorMediaPlaneUnavailable, apiErrorMediaConnectionNotFound, apiErrorParticipantCapabilityDenied, apiErrorRateLimited)...).
 		ErrorRules(episodeLifecycleRules)
 }
 

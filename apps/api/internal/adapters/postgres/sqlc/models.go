@@ -343,6 +343,7 @@ type Participant struct {
 	Description               pgtype.Text        `json:"description"`
 	Metadata                  []byte             `json:"metadata"`
 	Capabilities              []string           `json:"capabilities"`
+	SubscribeChanges          int64              `json:"subscribe_changes"`
 	TenantID                  pgtype.UUID        `json:"tenant_id"`
 	SpaceID                   pgtype.UUID        `json:"space_id"`
 	EpisodeID                 pgtype.UUID        `json:"episode_id"`

@@ -794,6 +794,7 @@ const defaultGroup = HttpApiGroup.make("default")
         S.TenantInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
         S.AccessUnauthenticatedErrorSchema.pipe(HttpApiSchema.status(401)),
         S.AccessForbiddenErrorSchema.pipe(HttpApiSchema.status(403)),
+        S.ParticipantCapabilityDeniedErrorSchema.pipe(HttpApiSchema.status(403)),
         S.EpisodeNotFoundErrorSchema.pipe(HttpApiSchema.status(404)),
         S.MediaConnectionNotFoundErrorSchema.pipe(HttpApiSchema.status(404)),
         S.RequestPayloadTooLargeErrorSchema.pipe(HttpApiSchema.status(413)),

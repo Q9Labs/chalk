@@ -40,6 +40,8 @@ type Input struct {
 	DisplayName                string
 	Role                       string
 	Capabilities               []string
+	// SubscribeChanges counts how often the seat's role gained or lost subscribe. It is not a claim.
+	SubscribeChanges int64
 	// Agent marks a seat held by an agent identity. It is not a claim; it decides who may be issued the seat.
 	Agent bool
 }
