@@ -243,7 +243,7 @@ jobs:
             echo "::error title=SFU window snapshot::snapshot ${snapshot} failed verify and was deleted; window nodes keep ${PINNED_SNAPSHOT}"
             exit 1
           fi
-          # A window node boots only from a snapshot in its own region (the demand region and each standing one), so the
+          # A window node boots only from a snapshot in its own region (each demand region and each standing one), so the
           # copies land before the pin. transfer skips the region the snapshot was built in.
           IFS=, read -ra regions <<<"$SNAPSHOT_REGIONS"
           infrastructure/sfu/window-image transfer production "$snapshot" "${regions[@]}"
@@ -252,7 +252,7 @@ jobs:
       - uses: ./.github/actions/setup-doctl
         if: steps.plan.outputs.build == 'false' && steps.plan.outputs.snapshot_regions != ''
       - name: Copy the pinned window snapshot to a node region that lacks it
-        # A region added to CHALK_SFU_STANDING_REGIONS, or a new demand region, since the pinned snapshot was built gets its copy here; the controller refuses to
+        # A region added to CHALK_SFU_STANDING_REGIONS or CHALK_SFU_WINDOW_EXTRA_REGIONS, or a new home region, since the pinned snapshot was built gets its copy here; the controller refuses to
         # start while one is missing, which would fail the release after the API deploy.
         if: steps.plan.outputs.build == 'false' && steps.plan.outputs.snapshot_regions != ''
         env:

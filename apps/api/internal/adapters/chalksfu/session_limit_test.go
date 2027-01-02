@@ -50,7 +50,7 @@ func TestTheWindowPlanOpensANodeWhenSessionsRunOut(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		plan := sfufleet.PlanPackets(sfufleet.Demand{Pending: []int{3}}, control.StandingSupply(t.Context()), WindowPacketBudget, time.Now(), sfufleet.Lookahead)
+		plan := sfufleet.PlanPackets(sfufleet.Demand{Pending: []sfufleet.PendingClass{{Expected: 3}}}, control.StandingSupply(t.Context()), WindowPacketBudget, time.Now(), sfufleet.Lookahead)
 		if plan.NewNodes != want {
 			t.Errorf("%s of 128 sessions: the plan opens %d nodes, want %d", sessions, plan.NewNodes, want)
 		}

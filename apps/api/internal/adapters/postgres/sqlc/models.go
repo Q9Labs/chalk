@@ -1291,6 +1291,7 @@ type SfuPendingDemand struct {
 	ExpectedSize   int32              `json:"expected_size"`
 	FirstWaitingAt pgtype.Timestamptz `json:"first_waiting_at"`
 	LastSeenAt     pgtype.Timestamptz `json:"last_seen_at"`
+	Region         string             `json:"region"`
 }
 
 type SfuWindowControllerState struct {

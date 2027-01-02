@@ -21,6 +21,9 @@ func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, pol
 		err = fmt.Errorf("set %s to the static standing nodes, as the API lists them, or %s", config.ChalkSFUNodes, standingRegionsSetting)
 	}
 	if err == nil {
+		err = standingInEachExtraRegion(policy.Regions, nodes, policy.StandingRegions)
+	}
+	if err == nil {
 		control, err = control.WithStanding(sfu, nodes)
 	}
 	if err != nil {

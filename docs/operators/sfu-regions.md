@@ -55,7 +55,10 @@ region by region:
    fit rule within that region.
 2. When no node there has room for the whole class, or every node there is full,
    draining, guarded or silent, the next region in the list is tried, then any
-   region the list leaves out, then nodes with no region (window nodes).
+   region the list leaves out, then nodes with no region (window nodes a
+   one-region controller opened). Within a region, standing nodes come before
+   window nodes, so a Saudi call fills `fra1`'s standing node, then a `fra1`
+   window node, and only then spills to `sgp1`.
 3. Only when no node anywhere holds the whole class does the class start where its
    first join fits, again nearest first. A full region therefore never refuses a
    call that another region has room for.
@@ -64,14 +67,69 @@ A caller with no country, or a country missing from the table, counts as near th
 fleet's home region: `CHALK_SFU_HOME_REGION` when set, else the first node in
 `CHALK_SFU_NODES`. Keep the region most calls come from first.
 
-Demand window nodes have no region: the window controller opens them in
-`CHALK_SFU_WINDOW_REGION`, and placement uses them only after every standing
-node. A standing node the controller keeps (see below) has its region and places
-like a static one.
+With one window region, demand window nodes have no region: the window
+controller opens them in `CHALK_SFU_WINDOW_REGION`, and placement uses them only
+after every standing node. With more, each names its region (see the next
+section). A standing node the controller keeps (see below) has its region and
+places like a static one.
 
 An operator can start a proof call on one named node instead, with
 `--sfu-node` in [`scripts/prod-proof`](../../scripts/prod-proof/README.md). Such
 an Episode runs on that node or is refused, and its row carries `operator_node`.
+
+## Window nodes in more than one region
+
+With only `CHALK_SFU_WINDOW_REGION` set, the window controller opens every
+window node there and records no region on it, so placement uses window nodes
+only after every standing node, exactly as before regions.
+
+`CHALK_SFU_WINDOW_EXTRA_REGIONS` in the controller's `controller.env` adds
+regions, each with the VPC its nodes join there:
+
+```sh
+CHALK_SFU_WINDOW_REGION=sgp1
+CHALK_SFU_WINDOW_VPC_UUID=<sgp1 vpc uuid>
+CHALK_SFU_WINDOW_EXTRA_REGIONS=fra1=<fra1 vpc uuid>
+```
+
+`CHALK_SFU_WINDOW_REGION` stays the home region. Each region then plans on its
+own: its standing nodes' headroom and its window nodes are its supply, and its
+demand is the live classes on its nodes and the classes refused for room whose
+caller is nearest it (the API records that region with the refusal). Bookings
+name no caller, so they count in the home region, as do a standing node or
+class in a region with no window nodes, and a class whose node is lost. Every
+region with a standing node keeps room for two more unbooked classes, so when
+`fra1-a` nears its last two classes the controller opens a window node in
+`fra1`, not `sgp1`. Every extra region needs a standing node, static in
+`CHALK_SFU_NODES` or kept by the controller through `CHALK_SFU_STANDING_REGIONS`,
+and the controller refuses to start without one: a refused call names the nearest region a node runs in, so a region with no node would
+never be named. `MaxWindowNodes` and the node-hour budget still cap all
+the demand nodes together, and regions short of room take the free slots in turn. Each window node
+records its region, and placement ranks it there.
+
+Every region boots the one pinned snapshot ID. A DigitalOcean image transfer
+copies a snapshot to another region under the same ID, and each copy is billed
+as snapshot storage there (a few GiB, well under a dollar a month).
+
+To add a region:
+
+1. Create the VPC in the region, or take its default one. The window firewall
+   follows the window tags, so it covers the new region's nodes as they start.
+2. Add `CHALK_SFU_WINDOW_EXTRA_REGIONS` to the controller's SecureString
+   (`sfu-window-controller/controller.env` under the production parameter
+   prefix). A region also in `CHALK_SFU_STANDING_REGIONS` must name the same VPC
+   in both.
+3. Ship a managed release so the controller reads the settings. Promote copies
+   the pinned snapshot to the new region first, and every later snapshot before
+   pinning it. The controller's first plan line logs `regions` with each region's new nodes.
+
+To remove a region, drop it from the setting and ship. The controller opens no
+more nodes there. One still serving counts toward the home region's room, drains
+when the plan no longer needs it or at `sfufleet.MaxWindowNodeAge` at the latest,
+and is then deleted. To empty the region sooner, set
+`CHALK_SFU_WINDOW_MODE=retire` first, which drains every demand window node. The
+database change is additive: an older API or controller ignores the region of a
+refused call, and rows it writes read as the home region.
 
 ## Watching it
 
@@ -161,7 +219,8 @@ old node's longest class.
 
 Promote needs nothing else from the operator. Its `sfu-window-image` job
 rebuilds the snapshot when the release moves the SFU, copies it to the
-controller's demand region (`CHALK_SFU_WINDOW_REGION`) and every standing region
+controller's demand regions (`CHALK_SFU_WINDOW_REGION` and
+`CHALK_SFU_WINDOW_EXTRA_REGIONS`) and every standing region
 (`infrastructure/sfu/window-image transfer`) before pinning it, and also copies
 an already pinned snapshot to a region added since it was built.
 The controller refuses to start while the pinned snapshot is missing from a

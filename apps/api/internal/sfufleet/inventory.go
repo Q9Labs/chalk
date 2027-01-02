@@ -16,6 +16,7 @@ const (
 	Deleted  Phase = "deleted"
 )
 
+// Node is one window node as the journal records it.
 type Node struct {
 	ID               string
 	ProviderID       int64
@@ -24,7 +25,8 @@ type Node struct {
 	CreatedAt        time.Time
 	EmptySince       time.Time
 	EmptyIncarnation string
-	// Region is where the Droplet runs; empty is the controller's own region. Standing marks a node the controller
+	// Region is where the Droplet runs; empty is the controller's home region, which a demand node records only when
+	// the controller opens windows in more than one (see journalRegion). Standing marks a node the controller
 	// keeps serving in Region whatever the demand (see keepStanding).
 	Region   string
 	Standing bool

@@ -25,19 +25,32 @@ func twoStanding() standingStub {
 	}
 }
 
-// unbooked is n classes refused for room with no booking.
-func unbooked(n int) []int {
-	classes := make([]int, n)
+// unbooked is n classes refused for room with no booking, in the home region.
+func unbooked(n int) []PendingClass {
+	classes := make([]PendingClass, n)
 	for i := range classes {
-		classes[i] = DefaultExpectedParticipants
+		classes[i] = PendingClass{Expected: DefaultExpectedParticipants}
+	}
+	return classes
+}
+
+// pending is refused classes of these sizes in the home region.
+func pending(sizes ...int) []PendingClass {
+	classes := make([]PendingClass, len(sizes))
+	for i, size := range sizes {
+		classes[i] = PendingClass{Expected: size}
 	}
 	return classes
 }
 
 type fakeWindowProvider struct{ f *windowFixture }
 
-func (p fakeWindowProvider) Create(context.Context, string, string) (int64, bool, error) {
+func (p fakeWindowProvider) Create(_ context.Context, _, region string) (int64, bool, error) {
 	p.f.creates++
+	p.f.createdIn = append(p.f.createdIn, region)
+	if failure, ok := p.f.createFails[region]; ok {
+		return 0, failure.pending, failure.err
+	}
 	return p.f.createID, !p.f.createRefused, p.f.createErr
 }
 

@@ -52,6 +52,9 @@ type Policy struct {
 	// StandingRegions are the regions where the controller keeps one standing node serving at all times, replaced
 	// blue/green when its build changes or it ages out (see keepStanding). Empty keeps none.
 	StandingRegions []string
+	// Regions are the regions demand opens window nodes in, the home region first (see regions.go). None is one
+	// unnamed home region.
+	Regions []string
 }
 
 type Reconciler struct {
@@ -74,7 +77,7 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 		capacity.NodeBudget < defaultSizes[DefaultExpectedParticipants-1] ||
 		capacity.MaxNodes < 1 || capacity.MaxNodes > MaxWindowNodes ||
 		policy.MonthlyNodeTime < minimumNodeTime || policy.MonthlyNodeTime > MaxBudgetNodeHours*time.Hour ||
-		store == nil || provider == nil || control == nil || !validStandingRegions(policy.StandingRegions) {
+		store == nil || provider == nil || control == nil || !validRegions(policy.StandingRegions) || !validRegions(policy.Regions) {
 		return nil, errors.New("invalid SFU window policy")
 	}
 	return &Reconciler{store: store, provider: provider, control: control, policy: policy, log: slog.Default(),
@@ -83,6 +86,8 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 
 type Result struct {
 	Plan
+	// Regions is each window region's new nodes, as "sgp1=0 fra1=1"; empty with one region.
+	Regions string
 	// Standing counts the standing nodes and StandingAdmitting those that take new classes this pass.
 	Standing          int
 	StandingAdmitting int
@@ -133,20 +138,27 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 		return result, problems
 	}
 	supply = append(supply, windows...)
-	// Standing nodes go first, so the plan counts a standing node this pass starts and opens no demand node for it.
+	// Standing nodes go first, so the plan counts a standing node this pass starts, in its region, and opens no demand
+	// node for it.
 	started, err := r.keepStanding(ctx, state, observed)
 	problems = errors.Join(problems, err)
-	for range started {
-		supply = append(supply, Supply{Budget: r.policy.Capacity.NodeBudget, Admitting: true})
+	for _, region := range started {
+		supply = append(supply, Supply{Region: region, Budget: r.policy.Capacity.NodeBudget, Admitting: true})
 		result.Starting++
 		result.StandingNodes++
 	}
-	result.Plan = PlanPackets(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
-	if result.NewNodes == 0 {
-		result.Release = releasable(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
+	regions := splitByRegion(r.windowRegions(), state.Demand, supply)
+	for i := range regions {
+		region := &regions[i]
+		region.plan = planPackets(region.demand, region.supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead, region.reserve)
+		if region.plan.NewNodes == 0 {
+			region.plan.Release = releasable(region.demand, region.supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead, region.reserve)
+		}
+		result.Plan.add(region.plan)
 	}
+	result.Regions = regionSummary(regions)
 	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
-	problems = errors.Join(problems, r.addCapacity(ctx, state, &result))
+	problems = errors.Join(problems, r.addCapacity(ctx, state, regions, &result))
 	problems = errors.Join(problems, r.retireExcess(ctx, state, result, observed))
 	if err := r.store.RecordGrowth(ctx, r.policy.Application, state.ObservedAt, r.canGrow(state, result)); err != nil {
 		problems = errors.Join(problems, fmt.Errorf("record SFU window growth: %w", err))
@@ -161,7 +173,7 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 	r.forgetGone(state.Nodes)
 	for _, node := range state.Nodes {
 		// A standing node is never the plan's to release, so it counts as standing supply.
-		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: !node.Standing, CreatedAt: node.CreatedAt}
+		window := Supply{Boot: NodeBoot{Node: node.ID}, Region: node.Region, Window: !node.Standing, CreatedAt: node.CreatedAt}
 		if node.Standing {
 			result.StandingNodes++
 		}
@@ -192,39 +204,6 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 		}
 	}
 	return observed, supply, false, problems
-}
-
-func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Result) error {
-	var problems error
-	needed := result.NewNodes
-	if r.policy.Retire || result.BudgetLimited {
-		needed = 0
-	}
-	for _, node := range state.Nodes {
-		if node.Phase != Draining {
-			continue
-		}
-		// A drained standing node was replaced, so demand opens a fresh node rather than reopen it.
-		reopened, err := r.advanceDrain(ctx, node, state.ObservedAt, needed > 0 && !node.Standing)
-		problems = errors.Join(problems, err)
-		if reopened {
-			needed--
-		}
-	}
-	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together. Stop at the
-	// first failed create rather than repeat a request the provider just refused.
-	for nodes := demandNodes(state.Nodes); needed > 0 && nodes < r.policy.Capacity.MaxNodes; nodes++ {
-		result.BudgetLimited = !r.budgetCovers(state, nodes)
-		if result.BudgetLimited {
-			break
-		}
-		if err := r.create(ctx, Node{}, r.policy.Capacity.MaxNodes); err != nil {
-			return errors.Join(problems, err)
-		}
-		needed--
-		result.Starting++
-	}
-	return problems
 }
 
 // retireExcess drains at most one window node a pass. Retiring, or out of budget, it drains the newest serving node

@@ -256,11 +256,11 @@ func TestOverdueNodeIsReportedHourly(t *testing.T) {
 
 func TestStandingRegionsMustBeDistinctSlugs(t *testing.T) {
 	for _, regions := range [][]string{{"SGP1"}, {"sgp1", "sgp1"}, {""}, {"sgp1;"}} {
-		if validStandingRegions(regions) {
+		if validRegions(regions) {
 			t.Errorf("accepted %q", regions)
 		}
 	}
-	if !validStandingRegions([]string{"sgp1", "fra1"}) || !validStandingRegions(nil) {
+	if !validRegions([]string{"sgp1", "fra1"}) || !validRegions(nil) {
 		t.Error("rejected valid regions")
 	}
 }
