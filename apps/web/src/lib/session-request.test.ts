@@ -10,11 +10,11 @@ it("holds an answer that is already here until React has taken over the page, an
   vi.useFakeTimers();
   const answer = new Response(null, { status: 401 });
   vi.stubGlobal("window", { chalkEarlySession: Promise.resolve(answer) });
-  const given = vi.fn();
-  void takeEarlySession()?.then(given);
+  let given: Response | undefined;
+  void takeEarlySession()?.then((response) => (given = response));
   await vi.advanceTimersByTimeAsync(0);
-  expect(given).not.toHaveBeenCalled();
+  expect(given).toBeUndefined();
   await vi.runAllTimersAsync();
-  expect(given).toHaveBeenCalledWith(answer);
+  expect(given).toBe(answer);
   expect(takeEarlySession()).toBeUndefined();
 });
