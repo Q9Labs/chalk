@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
 	"github.com/q9labs/chalk/apps/api/internal/synctokens"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -16,11 +17,19 @@ const (
 	ThumbnailEdgePixels  = 240
 	ZoomEdgePixels       = 3200
 	RenderJobPageRange   = 4
-	RenderLeaseDuration  = 4 * time.Minute
 	RenderAttemptLimit   = 4
 	PageURLLifetime      = 2 * time.Minute
 	renderJobContentType = "image/webp"
 )
+
+// InfrastructureFailure is the renderer reporting trouble of its own, the only failure worth another attempt.
+const InfrastructureFailure = "infrastructure"
+
+var renderLease = jobqueue.Lease{Owner: "document-renderer", Duration: 4 * time.Minute}
+
+// RenderBackoff keeps the four attempts apart long enough to outlast a brief renderer outage, and short enough
+// for the person waiting to present.
+var RenderBackoff = jobqueue.Backoff{First: 15 * time.Second, Max: 2 * time.Minute}
 
 var (
 	ErrInvalidInput      = errors.New("invalid presenting input")
@@ -153,7 +162,7 @@ type Repository interface {
 	CompleteInventory(context.Context, InventoryReport, int) ([]RenderJob, error)
 	MarkPageReady(context.Context, RenderLease, int) error
 	CompleteRenderJob(context.Context, RenderLease) error
-	FailRenderJob(context.Context, RenderLease, RenderFailure) error
+	FailRenderJob(context.Context, RenderLease, RenderFailure, time.Time) error
 	CompleteZoom(context.Context, RenderLease) error
 	EnsureZoomJob(context.Context, Document, int, time.Time) (RenderJob, bool, error)
 	ListStaleRenderJobs(context.Context, time.Time, int) ([]RenderJob, error)

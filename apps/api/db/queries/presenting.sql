@@ -481,7 +481,7 @@ where tenant_id = sqlc.arg(tenant_id)
 
 -- name: RequeuePresentingRenderJob :execrows
 update presenting_render_jobs
-set status = 'queued', lease_token = null, lease_owner = null, lease_expires_at = null, available_at = now(), error_code = sqlc.arg(error_code), error_message = sqlc.arg(error_message), updated_at = now()
+set status = 'queued', lease_token = null, lease_owner = null, lease_expires_at = null, available_at = sqlc.arg(available_at), error_code = sqlc.arg(error_code), error_message = sqlc.arg(error_message), updated_at = now()
 where tenant_id = sqlc.arg(tenant_id)
     and space_id = sqlc.arg(space_id)
     and document_id = sqlc.arg(document_id)

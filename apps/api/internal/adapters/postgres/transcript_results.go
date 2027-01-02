@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -110,7 +111,7 @@ func (r TranscriptRepository) AcceptResult(ctx context.Context, input transcript
 	if _, err := q.FinishTranscriptionAttempt(ctx, sqlc.FinishTranscriptionAttemptParams{ID: uuid(attemptID), State: "accepted", BilledAudioSeconds: pgtype.Int4{}, ExecutionIdentity: text(stringPtr(input.ExecutionIdentity)), ProviderRequestID: text(stringPtr(input.ProviderRequestID)), MeasuredAudioMs: pgtype.Int8{Int64: measuredAudioMS, Valid: true}, ProviderObservedDurationMs: int64Value(input.ProviderObservedDurationMS), Quality: jsonBytes(input.Quality)}); err != nil {
 		return transcripts.Result{}, err
 	}
-	if _, err := q.CompleteArtifactJob(ctx, sqlc.CompleteArtifactJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: leaseHash(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}}); err != nil {
+	if _, err := q.CompleteArtifactJob(ctx, sqlc.CompleteArtifactJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: jobqueue.HashToken(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}}); err != nil {
 		return transcripts.Result{}, transcripts.ErrStaleLease
 	}
 	finalizerID, err := utilities.NewID()

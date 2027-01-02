@@ -1,15 +1,13 @@
 package postgres
 
 import (
-	crand "crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -18,19 +16,10 @@ func leaseMatches(job sqlc.ArtifactJob, attempt int, owner, token string, now ti
 	if job.AttemptCount != int32(attempt) || !job.LeaseOwner.Valid || job.LeaseOwner.String != owner || !job.LeaseExpiresAt.Valid || !job.LeaseExpiresAt.Time.After(now) {
 		return false
 	}
-	hash := leaseHash(token)
+	hash := jobqueue.HashToken(token)
 	return len(job.LeaseTokenHash) == len(hash) && subtle.ConstantTimeCompare(job.LeaseTokenHash, hash) == 1
 }
 
-func leaseToken() (string, error) {
-	var raw [32]byte
-	if _, err := crand.Read(raw[:]); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
-}
-
-func leaseHash(token string) []byte             { sum := sha256.Sum256([]byte(token)); return sum[:] }
 func chunkJobKey(base string, index int) string { return fmt.Sprintf("%s-%d", base, index) }
 func inputPtr(value string) *string {
 	if value == "" {

@@ -33,7 +33,7 @@ func TestPresentingZoomFailureLeavesReadyDocumentIntegration(t *testing.T) {
 		t.Fatalf("claim zoom job: %v", err)
 	}
 	lease := claimed.Job.RenderLease
-	if err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "zoom render failed"}); err != nil {
+	if err := repository.FailRenderJob(ctx, lease, presenting.RenderFailure{Code: "corrupt", Message: "zoom render failed"}, time.Now().UTC()); err != nil {
 		t.Fatalf("fail zoom job: %v", err)
 	}
 	var jobStatus, documentStatus string

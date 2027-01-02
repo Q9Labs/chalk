@@ -320,7 +320,7 @@ func (q *Queries) RecoverExpiredTranscriptionCleanupJobs(ctx context.Context, ar
 
 const retryTranscriptionCleanupJob = `-- name: RetryTranscriptionCleanupJob :one
 update transcription_cleanup_jobs
-set state = case when $1::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
+set state = case when $1::boolean then 'dead_letter' else 'retryable' end,
     due_at = $2, error_code = $3, error_detail = $4,
     lease_token_hash = null, lease_owner = null, lease_expires_at = null, updated_at = now()
 where id = $5 and state = 'leased' and attempt_count = $6
@@ -341,6 +341,7 @@ type RetryTranscriptionCleanupJobParams struct {
 	Now            pgtype.Timestamptz `json:"now"`
 }
 
+// terminal is the finished decision to give up, made by the Go jobqueue package with the attempt limit in hand.
 func (q *Queries) RetryTranscriptionCleanupJob(ctx context.Context, arg RetryTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error) {
 	row := q.db.QueryRow(ctx, retryTranscriptionCleanupJob,
 		arg.Terminal,

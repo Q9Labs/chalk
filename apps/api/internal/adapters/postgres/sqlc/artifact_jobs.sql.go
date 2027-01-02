@@ -1044,7 +1044,7 @@ func (q *Queries) RequeueArtifactJob(ctx context.Context, arg RequeueArtifactJob
 const retryArtifactJob = `-- name: RetryArtifactJob :one
 with updated as (
     update artifact_jobs
-    set state = case when $1::boolean then 'retryable' when $2::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
+    set state = case when $1::boolean then 'retryable' when $2::boolean then 'dead_letter' else 'retryable' end,
         attempt_count = case when $1::boolean then attempt_count - 1 else attempt_count end,
         available_at = case when $1::boolean then greatest(
             $3::timestamptz,
@@ -1052,7 +1052,7 @@ with updated as (
         ) else $3::timestamptz end,
         error_code = $5,
         error_detail = $6, lease_token_hash = null, lease_owner = null,
-        lease_expires_at = null, terminal_at = case when not $1::boolean and ($2::boolean or attempt_count >= attempt_limit) then now() end,
+        lease_expires_at = null, terminal_at = case when not $1::boolean and $2::boolean then now() end,
         updated_at = now()
     where artifact_jobs.id = $7 and artifact_jobs.state = 'leased' and artifact_jobs.attempt_count = $8
       and artifact_jobs.lease_owner = $9 and artifact_jobs.lease_token_hash = $10
@@ -1102,6 +1102,7 @@ type RetryArtifactJobParams struct {
 	LeaseTokenHash []byte             `json:"lease_token_hash"`
 }
 
+// terminal is the finished decision to give up, made by the Go jobqueue package with the attempt limit in hand.
 // A deferred retry is the provider refusing for quota (credit, in-flight budget or rate limit), not this
 // chunk failing, so it gives the attempt back and waits a quarter of the job's age, between one minute and
 // one hour. It never dead-letters; the transcription source's hard deadline still bounds how long it waits.

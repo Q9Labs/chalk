@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/jobqueue"
 	"github.com/q9labs/chalk/apps/api/internal/presenting"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -200,7 +201,7 @@ func (r PresentingRepository) CompleteRenderJob(ctx context.Context, lease prese
 	return nil
 }
 
-func (r PresentingRepository) FailRenderJob(ctx context.Context, lease presenting.RenderLease, failure presenting.RenderFailure) error {
+func (r PresentingRepository) FailRenderJob(ctx context.Context, lease presenting.RenderLease, failure presenting.RenderFailure, now time.Time) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin presenting render failure: %w", err)
@@ -210,21 +211,27 @@ func (r PresentingRepository) FailRenderJob(ctx context.Context, lease presentin
 	if err := lockPresentingRenderDocument(ctx, q, lease); err != nil {
 		return err
 	}
-	var rows int64
-	if failure.Code == "infrastructure" {
-		rows, err = q.RequeuePresentingRenderJob(ctx, sqlc.RequeuePresentingRenderJobParams{
-			ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
+	decision := presenting.RenderBackoff.Decide(now, jobqueue.Failure{Attempt: lease.Attempt, Limit: presenting.RenderAttemptLimit, Permanent: failure.Code != presenting.InfrastructureFailure})
+	if !decision.GiveUp {
+		rows, err := q.RequeuePresentingRenderJob(ctx, sqlc.RequeuePresentingRenderJobParams{
+			AvailableAt: pgtype.Timestamptz{Time: decision.RetryAt, Valid: true}, ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
 			TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
 		})
-		if err == nil && rows == 1 {
-			return tx.Commit(ctx)
+		if err != nil {
+			return fmt.Errorf("requeue presenting render job: %w", err)
 		}
-	} else {
-		rows, err = q.FailPresentingRenderJob(ctx, sqlc.FailPresentingRenderJobParams{
-			ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
-			TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
-		})
+		if rows != 1 {
+			return presenting.ErrLeaseLost
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit presenting render retry: %w", err)
+		}
+		return nil
 	}
+	rows, err := q.FailPresentingRenderJob(ctx, sqlc.FailPresentingRenderJobParams{
+		ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
+		TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
+	})
 	if err != nil {
 		return fmt.Errorf("fail presenting render job: %w", err)
 	}
