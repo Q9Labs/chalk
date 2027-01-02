@@ -156,7 +156,7 @@ func signalSFUTracks(ctx context.Context, request sfuTracksEndpointRequest, spac
 // The seat's own tracks pass.
 func requireSubscribe(ctx context.Context, tracks []mediaplane.Track) error {
 	remote := slices.ContainsFunc(tracks, func(track mediaplane.Track) bool { return track.Location != "local" })
-	if remote && !accessgrants.CapabilitiesFromContext(ctx).CanSubscribe() {
+	if remote && !accessgrants.RoleFromContext(ctx).CanSubscribe() {
 		return apiErrorParticipantCapabilityDenied
 	}
 	return nil
@@ -202,8 +202,10 @@ func listPublications(ctx context.Context, publications mediapublications.Regist
 	if err != nil {
 		return mediaplane.PublicationList{}, err
 	}
-	list := mediaplane.PublicationList{Incarnation: snapshot.Incarnation, Sequence: snapshot.Sequence, Publications: make([]mediaplane.ListedPublication, 0, len(snapshot.Publications))}
-	canSubscribe := accessgrants.CapabilitiesFromContext(ctx).CanSubscribe()
+	role := accessgrants.RoleFromContext(ctx)
+	// A seat that gains or loses subscribe gets a different list, and an SDK only takes a different list under a higher sequence.
+	list := mediaplane.PublicationList{Incarnation: snapshot.Incarnation, Sequence: snapshot.Sequence + role.SubscribeChanges, Publications: make([]mediaplane.ListedPublication, 0, len(snapshot.Publications))}
+	canSubscribe := role.CanSubscribe()
 	for _, publication := range snapshot.Listed() {
 		if !canSubscribe && publication.ParticipantID != participantID {
 			continue

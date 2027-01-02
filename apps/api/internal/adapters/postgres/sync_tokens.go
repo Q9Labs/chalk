@@ -29,7 +29,7 @@ func (r EpisodeLifecycleRepository) GetSyncTokenSubject(ctx context.Context, key
 			TenantID: utilities.IDFromBytes(row.TenantID.Bytes), SpaceID: utilities.IDFromBytes(row.SpaceID.Bytes),
 			EpisodeID: utilities.IDFromBytes(row.EpisodeID.Bytes), StartedAt: nullableTimestamp(row.StartedAt), ParticipantID: utilities.IDFromBytes(row.ParticipantID.Bytes),
 			ParticipantGeneration: row.Generation, AdmissionLifecycleIntentID: utilities.IDFromBytes(row.AdmissionLifecycleIntentID.Bytes),
-			DisplayName: row.Name.String, Role: row.Role, Capabilities: append([]string(nil), row.Capabilities...), Agent: row.Agent,
+			DisplayName: row.Name.String, Role: row.Role, Capabilities: append([]string(nil), row.Capabilities...), SubscribeChanges: row.SubscribeChanges, Agent: row.Agent,
 		}
 		return nil
 	})

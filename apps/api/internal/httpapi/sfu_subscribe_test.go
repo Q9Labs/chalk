@@ -92,16 +92,17 @@ func TestASeatWithoutSubscribePublishesButReceivesNobody(t *testing.T) {
 		"list the publications":         {body: sfuSignalRequest{Op: sfuSignalOpPublications}, ownListing: true},
 		"pull every microphone at join": {body: sfuSignalRequest{Op: sfuSignalOpTracks, PullPublishedAudio: true}, ownListing: true, pulled: 1},
 	} {
-		for _, capabilities := range []accessgrants.Capabilities{{"publishAudio", "subscribe"}, {"publishAudio"}, nil} {
+		for _, capabilities := range [][]string{{"publishAudio", "subscribe"}, {"publishAudio"}, nil} {
+			role := accessgrants.Role{Capabilities: capabilities, SubscribeChanges: 3}
 			call := &subscribeCall{seat: newTestID(t), other: newTestID(t)}
 			subject := accessgrants.Subject{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, ParticipantID: call.seat, ParticipantGeneration: 1, Provider: accessgrants.ProviderChalkSFU, ConnectionID: "seat-connection"}
-			ctx := accessgrants.WithCapabilities(accessgrants.WithSubject(context.Background(), subject), capabilities)
+			ctx := accessgrants.WithRole(accessgrants.WithSubject(context.Background(), subject), role)
 			tc.body.ConnectionID = subject.ConnectionID
 
 			response, err := signalSFU(ctx, sfuSignalEndpointRequest{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, ParticipantID: call.seat, Body: tc.body}, call, call, call, call, call)
 
 			wantPulled, wantListed := tc.pulled, 2
-			if !capabilities.CanSubscribe() {
+			if !role.CanSubscribe() {
 				wantPulled, wantListed = 0, 1
 				if refused := errors.Is(err, apiErrorParticipantCapabilityDenied); refused != tc.refused {
 					t.Errorf("%s with %v: error %v, want refused %v", name, capabilities, err, tc.refused)
@@ -113,7 +114,12 @@ func TestASeatWithoutSubscribePublishesButReceivesNobody(t *testing.T) {
 				t.Errorf("%s with %v: pulled %v and pushed %v, want %d and %d", name, capabilities, call.pulled, call.pushed, wantPulled, tc.pushed)
 			}
 			if tc.ownListing {
-				listed := listedPublications(t, response)
+				list := publicationList(t, response)
+				listed := list.Publications
+				// Three role changes moved the registry's sequence 2 on, so an SDK takes the list that changed with them.
+				if list.Sequence != 5 {
+					t.Errorf("%s with %v: sequence %d, want 5", name, capabilities, list.Sequence)
+				}
 				// Its own publication must stay listed: an SDK publishes again whatever is missing.
 				if len(listed) != wantListed || listed[0].ParticipantID != call.seat.String() {
 					t.Errorf("%s with %v: listed %v, want %d with its own first", name, capabilities, listed, wantListed)
@@ -123,15 +129,15 @@ func TestASeatWithoutSubscribePublishesButReceivesNobody(t *testing.T) {
 	}
 }
 
-func listedPublications(t *testing.T, response any) []mediaplane.ListedPublication {
+func publicationList(t *testing.T, response any) mediaplane.PublicationList {
 	t.Helper()
 	switch answer := response.(type) {
 	case mediaplane.PublicationList:
-		return answer.Publications
+		return answer
 	case mediaplane.TracksResponse:
-		return answer.Publications.Publications
+		return *answer.Publications
 	default:
 		t.Fatalf("response %T lists no publications", response)
-		return nil
+		return mediaplane.PublicationList{}
 	}
 }

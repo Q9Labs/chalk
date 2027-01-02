@@ -86,8 +86,8 @@ type activeAnswer struct {
 	err    error
 }
 
-func (a activeAnswer) AuthorizeActiveParticipant(context.Context, accessgrants.Subject) (accessgrants.Capabilities, bool, error) {
-	return nil, a.active, a.err
+func (a activeAnswer) AuthorizeActiveParticipant(context.Context, accessgrants.Subject) (accessgrants.Role, bool, error) {
+	return accessgrants.Role{}, a.active, a.err
 }
 
 func TestAMediaRequestFromALeftOrReplacedSeatSaysWhich(t *testing.T) {

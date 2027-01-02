@@ -1,6 +1,7 @@
 import type { MediaPublicationSource } from "./plane";
 import { markMediaFailure, markMediaFetchFailure } from "./failure-diagnostics";
 import type { MediaFailureStep } from "./failure-diagnostics";
+import { roleRefused } from "./role-refused";
 import { SFUError } from "./types";
 import type { SFUCredentialProvider, SFUHTTPTransportOptions, SFUPublicationSnapshot, SFUSignalingTransport, SFUTracksResponse, SFUSubscriptionState } from "./types";
 import { DIRECT_PATH_ATTEMPT_TIMEOUT_MS, directOrigin, directPathBlocked, markDirectPathFailed, sharedDirectPathMemory } from "../direct-path";
@@ -83,6 +84,7 @@ export function createSFUHTTPTransport(options: SFUHTTPTransportOptions): SFUSig
             notifyObserver(() => options.onDiagnostic?.({ event: "media_http_error", http_status: response.status, duration_ms: performance.now() - startedAt }));
             throw new SFUError(`Chalk SFU signaling failed with HTTP ${response.status}`, "signaling_failed", {
               status: response.status,
+              refusalCode: response.status === 403 ? await refusalCode(response) : undefined,
               retryableConnection: response.status === 404 || response.status === 410 || (response.status >= 500 && response.status < 600),
             });
           }
@@ -93,7 +95,7 @@ export function createSFUHTTPTransport(options: SFUHTTPTransportOptions): SFUSig
         try {
           return await send(origin);
         } catch (error) {
-          if (!options.refreshCredential || !(error instanceof SFUError) || error.options.status !== 403) throw error;
+          if (!options.refreshCredential || !(error instanceof SFUError) || error.options.status !== 403 || roleRefused(error)) throw error;
           const refresh = options.refreshCredential;
           token = nonEmptyToken(await withDeadline(CREDENTIAL_TIMEOUT_MS, (signal) => refresh(signal)));
           return await send(origin);
@@ -270,4 +272,9 @@ function isSignalingTimeout(error: unknown): boolean {
 function neverReachedApi(error: unknown): boolean {
   if (error instanceof SFUError) return error.options.status === 429 || error.options.status === 502 || error.options.status === 503;
   return error instanceof TypeError;
+}
+
+async function refusalCode(response: Response): Promise<string | undefined> {
+  const body = (await response.json().catch(() => null)) as { readonly error?: { readonly code?: string } } | null;
+  return body?.error?.code;
 }

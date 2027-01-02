@@ -103,23 +103,27 @@ func SubjectFromContext(ctx context.Context) (Subject, bool) {
 	return subject, ok
 }
 
-// Capabilities is what a seat's role allows, as stored when the request was authorized.
+// Role is what a seat's role allows, as stored when the request was authorized.
 // It is not a credential claim: a role change applies to the next request.
-type Capabilities []string
-
-// CanSubscribe reports whether the seat may receive other Participants' media.
-func (c Capabilities) CanSubscribe() bool { return slices.Contains(c, "subscribe") }
-
-type capabilitiesContextKey struct{}
-
-func WithCapabilities(ctx context.Context, capabilities Capabilities) context.Context {
-	return context.WithValue(ctx, capabilitiesContextKey{}, capabilities)
+type Role struct {
+	Capabilities []string
+	// SubscribeChanges counts how often the seat gained or lost subscribe.
+	SubscribeChanges int64
 }
 
-// CapabilitiesFromContext answers none for a request whose seat was never authorized.
-func CapabilitiesFromContext(ctx context.Context) Capabilities {
-	capabilities, _ := ctx.Value(capabilitiesContextKey{}).(Capabilities)
-	return capabilities
+// CanSubscribe reports whether the seat may receive other Participants' media.
+func (r Role) CanSubscribe() bool { return slices.Contains(r.Capabilities, "subscribe") }
+
+type roleContextKey struct{}
+
+func WithRole(ctx context.Context, role Role) context.Context {
+	return context.WithValue(ctx, roleContextKey{}, role)
+}
+
+// RoleFromContext answers a role that allows nothing for a request whose seat was never authorized.
+func RoleFromContext(ctx context.Context) Role {
+	role, _ := ctx.Value(roleContextKey{}).(Role)
+	return role
 }
 
 func RequireRouteSubject(subject Subject, route RouteSubject) error {

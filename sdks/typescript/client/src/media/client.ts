@@ -250,6 +250,7 @@ export class SFUClient implements ClientMediaPlane {
   remoteMediaAllowedChanged(allowed: boolean): void {
     if (this.#pulls.remoteMediaAllowed === allowed) return;
     this.#pulls.setRemoteMediaAllowed(allowed);
+    this.#pulls.clearRetries();
     this.#pulls.noteInputChanged();
     this.remotePublicationsChanged();
   }
