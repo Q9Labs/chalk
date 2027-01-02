@@ -8,12 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"os/signal"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -167,30 +165,30 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
-	standingVPCs, err := parseStandingRegions(os.Getenv(standingRegionsSetting))
+	home, vpcs, err := loadRegions(os.Getenv, &policy)
 	if err != nil {
 		return provider, control, policy, "", err
 	}
-	policy.StandingRegions = slices.Sorted(maps.Keys(standingVPCs))
 
 	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
 	logWindowTelemetry(slog.Default(), state)
-	do, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
+	client, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
 		Token:           os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
 		OwnerTag:        "chalk-sfu-window-" + env,
 		FirewallTag:     "chalk-sfu-window-" + env + "-firewall",
 		FirewallID:      os.Getenv("CHALK_SFU_WINDOW_FIREWALL_ID"),
 		SnapshotID:      snapshot,
-		Region:          os.Getenv("CHALK_SFU_WINDOW_REGION"),
-		VPCUUID:         os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
-		StandingVPCs:    standingVPCs,
+		Region:          home.region,
+		VPCUUID:         home.vpc,
+		RegionVPCs:      vpcs,
 		Telemetry:       telemetry,
 		CaptureIdentity: captureIdentity,
 	})
 	if err != nil {
 		return provider, control, policy, "", fmt.Errorf("configure SFU window provider: %w", err)
 	}
+	provider.SFUWindow = client
 	sfu := config.ChalkSFUConfig{
 		ApplicationID:  policy.Application,
 		ServerName:     os.Getenv(config.ChalkSFUServerName),
@@ -205,7 +203,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	if control, err = withStanding(control, sfu, &policy); err != nil {
 		return provider, control, policy, "", err
 	}
-	return windowProvider{do}, control, policy, capture, nil
+	return provider, control, policy, capture, nil
 }
 
 // The capture CA's settings in controller.env.

@@ -111,6 +111,14 @@ class PlanTest(unittest.TestCase):
         settings += 'CHALK_SFU_STANDING_REGIONS=sgp1=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee,fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\n'
         self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['snapshot_regions'], 'ams3,sgp1,fra1')
 
+    def test_an_extra_demand_region_gets_the_snapshot(self):
+        settings = SETTINGS + 'CHALK_SFU_WINDOW_EXTRA_REGIONS=fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\n'
+        self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['snapshot_regions'], 'sgp1,fra1')
+        settings += 'CHALK_SFU_STANDING_REGIONS=ams3=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee,fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\n'
+        self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['snapshot_regions'], 'sgp1,fra1,ams3')
+        with self.assertRaisesRegex(WindowError, 'EXTRA_REGIONS names a region that is not a slug'):
+            self.plan(self.pinned, self.unrelated, SETTINGS + 'CHALK_SFU_WINDOW_EXTRA_REGIONS=FRA1=x\n')
+
     def test_settings_that_set_the_revision_twice_stop_the_plan(self):
         settings = SETTINGS + f'CHALK_SFU_WINDOW_REVISION={OLD}\n'
         with self.assertRaisesRegex(WindowError, 'REVISION 2 times'):

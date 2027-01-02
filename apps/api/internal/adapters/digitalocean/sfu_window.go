@@ -70,10 +70,10 @@ type SFUWindowConfig struct {
 	SnapshotID  int64
 	Region      string
 	VPCUUID     string
-	// StandingVPCs names, for each other region the controller keeps a standing node in, the VPC its nodes join.
+	// RegionVPCs names, for each other region a node may run in (an extra window region or a standing one), its VPC.
 	// The snapshot must be available in each (see SnapshotRegions).
-	StandingVPCs map[string]string
-	Telemetry    SFUWindowTelemetry
+	RegionVPCs map[string]string
+	Telemetry  SFUWindowTelemetry
 	// CaptureIdentity issues a node's capture worker certificate and key, sent with the Droplet; nil sends none.
 	CaptureIdentity func(node string) (certificatePEM, keyPEM []byte, err error)
 }
@@ -102,7 +102,7 @@ type SFUWindow struct {
 	snapshotID  int64
 	region      string
 	vpcUUID     string
-	// vpcs is the VPC of every region a node may run in: the controller's own and each standing region.
+	// vpcs is the VPC of every region a node may run in: the home region, each extra window region and each standing region.
 	vpcs      map[string]string
 	telemetry SFUWindowTelemetry
 	capture   func(string) ([]byte, []byte, error)
@@ -122,7 +122,7 @@ func NewSFUWindow(config SFUWindowConfig) (*SFUWindow, error) {
 		return nil, fmt.Errorf("%w: %w", ErrSFUWindowInvalid, err)
 	}
 	vpcs := map[string]string{config.Region: config.VPCUUID}
-	for region, vpc := range config.StandingVPCs {
+	for region, vpc := range config.RegionVPCs {
 		if !validRegionSlug(region) || !canonicalUUID(vpc) || region == config.Region && vpc != config.VPCUUID {
 			return nil, ErrSFUWindowInvalid
 		}
@@ -205,7 +205,7 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 	return a.CreateIn(ctx, name, "")
 }
 
-// CreateIn is Create in region, the controller's own when empty; any other must be a configured standing region.
+// CreateIn is Create in region, the controller's own when empty; any other must be configured.
 func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, error) {
 	if region == "" {
 		region = a.region

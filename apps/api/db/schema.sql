@@ -6972,6 +6972,7 @@ create table sfu_pending_demand (
     expected_size integer not null check (expected_size between 1 and 64),
     first_waiting_at timestamptz not null,
     last_seen_at timestamptz not null,
+    region text not null default '' check (region ~ '^([a-z][a-z0-9-]{0,31})?$'),
     primary key (tenant_id, space_id),
     foreign key (tenant_id, space_id) references spaces(tenant_id, id) on delete cascade
 );

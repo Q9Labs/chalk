@@ -173,7 +173,7 @@ func (q *Queries) ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandPa
 }
 
 const listSFUPendingDemand = `-- name: ListSFUPendingDemand :many
-select pending.tenant_id, pending.space_id, pending.expected_size
+select pending.tenant_id, pending.space_id, pending.expected_size, pending.region
 from sfu_pending_demand pending
 where pending.last_seen_at > $1::timestamptz - interval '2 minutes'
   and not exists (
@@ -187,10 +187,11 @@ type ListSFUPendingDemandRow struct {
 	TenantID     pgtype.UUID `json:"tenant_id"`
 	SpaceID      pgtype.UUID `json:"space_id"`
 	ExpectedSize int32       `json:"expected_size"`
+	Region       string      `json:"region"`
 }
 
-// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
-// expected size.
+// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space, expected
+// size and the region nearest the caller (empty: the home region).
 func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]ListSFUPendingDemandRow, error) {
 	rows, err := q.db.Query(ctx, listSFUPendingDemand, observedAt)
 	if err != nil {
@@ -200,7 +201,12 @@ func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Ti
 	var items []ListSFUPendingDemandRow
 	for rows.Next() {
 		var i ListSFUPendingDemandRow
-		if err := rows.Scan(&i.TenantID, &i.SpaceID, &i.ExpectedSize); err != nil {
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.SpaceID,
+			&i.ExpectedSize,
+			&i.Region,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -347,22 +353,28 @@ with expired as (
     where last_seen_at < clock_timestamp() - interval '10 minutes'
       and (tenant_id, space_id) <> ($1, $2)
 )
-insert into sfu_pending_demand (tenant_id, space_id, expected_size, first_waiting_at, last_seen_at)
-values ($1, $2, $3, clock_timestamp(), clock_timestamp())
+insert into sfu_pending_demand (tenant_id, space_id, expected_size, region, first_waiting_at, last_seen_at)
+values ($1, $2, $3, $4, clock_timestamp(), clock_timestamp())
 on conflict (tenant_id, space_id) do update
-set expected_size = excluded.expected_size, last_seen_at = excluded.last_seen_at
+set expected_size = excluded.expected_size, region = excluded.region, last_seen_at = excluded.last_seen_at
 `
 
 type RecordSFUPendingDemandParams struct {
 	TenantID     pgtype.UUID `json:"tenant_id"`
 	SpaceID      pgtype.UUID `json:"space_id"`
 	ExpectedSize int32       `json:"expected_size"`
+	Region       string      `json:"region"`
 }
 
-// One row per Space: a refused Episode keeps its first wait and refreshes its size and last sighting. Rows past
-// their window are dropped in the same statement, so the table holds only Spaces that waited recently.
+// One row per Space: a refused Episode keeps its first wait and refreshes its size, region and last sighting. Rows
+// past their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 func (q *Queries) RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error {
-	_, err := q.db.Exec(ctx, recordSFUPendingDemand, arg.TenantID, arg.SpaceID, arg.ExpectedSize)
+	_, err := q.db.Exec(ctx, recordSFUPendingDemand,
+		arg.TenantID,
+		arg.SpaceID,
+		arg.ExpectedSize,
+		arg.Region,
+	)
 	return err
 }
 

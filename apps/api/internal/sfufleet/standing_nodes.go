@@ -18,7 +18,8 @@ const maxNodeLife = MaxWindowNodeAge + 24*time.Hour
 
 var regionSlug = regexp.MustCompile(`^[a-z]{3}[0-9]{1,2}$`)
 
-func validStandingRegions(regions []string) bool {
+// validRegions reports whether every region is a region slug named once.
+func validRegions(regions []string) bool {
 	for i, region := range regions {
 		if !regionSlug.MatchString(region) || slices.Contains(regions[:i], region) {
 			return false
@@ -32,10 +33,8 @@ func validStandingRegions(regions []string) bool {
 // region serves; only then does it drain, and its live Episodes, their late joiners and their captures stay on it
 // until they end, after which the ordinary drain deletes it. A replacement that never becomes ready is deleted at the
 // boot timeout and the old node keeps serving, so a failed rollout costs no call. Retiring creates nothing; a region
-// taken out of the policy drains its nodes. It returns how many standing nodes it started.
-func (r *Reconciler) keepStanding(ctx context.Context, state Snapshot, observed map[string]Health) (int, error) {
-	var problems error
-	started := 0
+// taken out of the policy drains its nodes. It returns the region of each standing node it started.
+func (r *Reconciler) keepStanding(ctx context.Context, state Snapshot, observed map[string]Health) (started []string, problems error) {
 	for _, node := range state.Nodes {
 		if node.Standing && node.Phase == Serving && !slices.Contains(r.policy.StandingRegions, node.Region) {
 			problems = errors.Join(problems, r.drain(ctx, node, DrainExcess, observed[node.ID]))
@@ -45,7 +44,7 @@ func (r *Reconciler) keepStanding(ctx context.Context, state Snapshot, observed 
 		start, err := r.keepRegion(ctx, state, region, observed)
 		problems = errors.Join(problems, err)
 		if start {
-			started++
+			started = append(started, region)
 		}
 	}
 	return started, problems
@@ -61,7 +60,7 @@ func (r *Reconciler) keepRegion(ctx context.Context, state Snapshot, region stri
 		}
 		r.log.InfoContext(ctx, "SFU standing node starting", "event", "sfu_window.standing_start", "region", region,
 			"replacing", len(stale))
-		err := r.create(ctx, Node{Region: region, Standing: true}, standingNodesPerRegion*len(r.policy.StandingRegions))
+		_, err := r.create(ctx, Node{Region: region, Standing: true}, standingNodesPerRegion*len(r.policy.StandingRegions))
 		return err == nil, err
 	}
 	// The newest compatible node serves the region; every other one drains, but only while it admits new Episodes. A

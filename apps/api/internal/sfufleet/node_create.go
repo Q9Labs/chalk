@@ -20,16 +20,17 @@ func demandNodes(nodes []Node) int {
 }
 
 // create launches a node shaped like node (its Region and Standing; the ID is new) while fewer than maxNodes of its
-// kind are live.
-func (r *Reconciler) create(ctx context.Context, node Node, maxNodes int) error {
+// kind are live. held says whether the node's reservation still holds a slot: always after a create that may have
+// launched it, never after one the provider refused and the journal forgot.
+func (r *Reconciler) create(ctx context.Context, node Node, maxNodes int) (held bool, err error) {
 	suffix, err := utilities.NewID()
 	if err != nil {
-		return err
+		return false, err
 	}
 	id := mediaplane.WindowNodePrefix + suffix.String()
 	node.ID, node.Phase = id, Starting
 	if err := r.store.Reserve(ctx, r.policy.Application, node, maxNodes); err != nil {
-		return err
+		return false, err
 	}
 	// DO has no idempotency key on create. Never send a second create for this
 	// name, even if the first response timed out. A returned or observed
@@ -41,11 +42,12 @@ func (r *Reconciler) create(ctx context.Context, node Node, maxNodes int) error 
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), journalTimeout)
 	defer cancel()
 	if !pending {
-		return errors.Join(err, r.store.ForgetIntent(record, id))
+		forgetErr := r.store.ForgetIntent(record, id)
+		return forgetErr != nil, errors.Join(err, forgetErr)
 	}
 	if providerID > 0 {
 		node.ProviderID = providerID
-		return errors.Join(err, r.store.Save(record, id, Starting, node))
+		return true, errors.Join(err, r.store.Save(record, id, Starting, node))
 	}
-	return err
+	return true, err
 }

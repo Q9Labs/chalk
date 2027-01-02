@@ -12,7 +12,7 @@ import (
 const testStandingVPC = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
 
 func standingAdapter(fake *fakeDigitalOcean) *SFUWindow {
-	return fake.adapter(func(config *SFUWindowConfig) { config.StandingVPCs = map[string]string{"sgp1": testStandingVPC} })
+	return fake.adapter(func(config *SFUWindowConfig) { config.RegionVPCs = map[string]string{"sgp1": testStandingVPC} })
 }
 
 // A standing node launches in its own region and VPC, and a Droplet there is owned like one in the controller's region.
@@ -82,12 +82,12 @@ func TestStandingRegionDropletInTheWrongVPCIsDrift(t *testing.T) {
 	}
 }
 
-func TestStandingVPCsMustBeValid(t *testing.T) {
+func TestRegionVPCsMustBeValid(t *testing.T) {
 	fake := newFakeDigitalOcean(t, nil)
 	for _, vpcs := range []map[string]string{{"SGP1": testStandingVPC}, {"sgp1": "not-a-uuid"}, {testWindowRegion: testStandingVPC}} {
 		config := SFUWindowConfig{
 			Token: testWindowToken, BaseURL: fake.server.URL, OwnerTag: testWindowOwnerTag, FirewallTag: testWindowFirewallTag,
-			FirewallID: testWindowFirewallID, SnapshotID: testWindowSnapshot, Region: testWindowRegion, VPCUUID: testWindowVPC, StandingVPCs: vpcs,
+			FirewallID: testWindowFirewallID, SnapshotID: testWindowSnapshot, Region: testWindowRegion, VPCUUID: testWindowVPC, RegionVPCs: vpcs,
 		}
 		if _, err := NewSFUWindow(config); !errors.Is(err, ErrSFUWindowInvalid) {
 			t.Errorf("accepted standing VPCs %v", vpcs)

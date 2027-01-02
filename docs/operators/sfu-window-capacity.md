@@ -119,7 +119,8 @@ credentials.
 | `CHALK_SFU_SERVER_NAME`, `CHALK_SFU_CA_FILE`, `CHALK_SFU_CLIENT_CERT_FILE`, `CHALK_SFU_CLIENT_KEY_FILE` | Same control trust settings as in the API; the file paths are the managed paths under `/home/chalk-sfu-window/secrets/`                                                                                    |
 | `CHALK_SFU_WINDOW_PROVIDER_TOKEN`                                                                       | Dedicated DigitalOcean token for this environment; read Droplets and firewalls; create and delete Droplets                                                                                                 |
 | `CHALK_SFU_WINDOW_SNAPSHOT_ID`, `CHALK_SFU_WINDOW_REVISION`                                             | Ready-to-boot 2 vCPU snapshot and the exact SFU SHA it runs                                                                                                                                                |
-| `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool region and VPC                                                                                                                                                                                 |
+| `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool home region and its VPC                                                                                                                                                                        |
+| `CHALK_SFU_WINDOW_EXTRA_REGIONS`                                                                        | Optional: more window regions, each with its VPC, as `fra1=<vpc uuid>,lon1=<vpc uuid>` (see [SFU regions](sfu-regions.md#window-nodes-in-more-than-one-region)); unset runs the home region alone          |
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                                                                                                             |
 | `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                                                                                                              |
 | `CHALK_SFU_NODES`                                                                                       | The static standing nodes, exactly as the API lists them; the plan reads their live headroom every pass. Empty only with `CHALK_SFU_STANDING_REGIONS` set                                                  |
@@ -172,7 +173,9 @@ must also have the capture worker's source, as on a standing node. Otherwise the
 `infrastructure/sfu/window-image build` and `verify` at the release commit,
 writes the new `CHALK_SFU_WINDOW_SNAPSHOT_ID` and `CHALK_SFU_WINDOW_REVISION`
 into the controller's SecureString and changes nothing else in it
-(`scripts/releases/sfu_window.py pin`). The release's live-call wait and
+(`scripts/releases/sfu_window.py pin`). Before the pin the job copies the
+snapshot to every region window nodes run in, `CHALK_SFU_WINDOW_EXTRA_REGIONS`
+included (a DigitalOcean image transfer keeps its ID). The release's live-call wait and
 deploy need the job, so the deploy that follows hands the controller the new
 pin, and the controller then drains window nodes still on the old build. Once
 that deploy succeeds, `sfu-window-prune` deletes every production window
