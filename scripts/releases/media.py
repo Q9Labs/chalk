@@ -14,13 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / 'scripts/recorder'))
 from release_core import check_image, digest, env_values, require, validate_config
 from release_io import Provider, private_json
-import importlib.util
-_recorder_spec = importlib.util.spec_from_file_location("recorder_archive_release", ROOT / "scripts/recorder/release.py")
-recorder_release = importlib.util.module_from_spec(_recorder_spec)
-_recorder_spec.loader.exec_module(recorder_release)
 from dispatcher_binding import dispatcher_inputs, binding_target, release_config_digest, release_environment, verify_dispatcher
 from alchemy_dispatcher import run_plan
 from media_members import validate_members
+from recorder_archives import is_published, materialize_archives, recorder_release
 import renderer_media
 from github_release import GitHub, payload, retain, retained
 
@@ -89,14 +86,6 @@ def check_configuration(args):
             'dispatcher infrastructure configuration changed; this media release path cannot migrate root inputs; apply a separately reviewed infrastructure migration before updating the supported configuration checksum')
 
 
-def is_published(provider, bucket, key, sha):
-    try:
-        recorder_release.verify_object(provider, bucket, key, sha)
-    except RuntimeError:
-        return False
-    return True
-
-
 def build_archives(args):
     provider, config = settings(args)
     args.directory.mkdir(parents=True, exist_ok=True)
@@ -117,23 +106,6 @@ def build_archives(args):
         key = recorder_release.publish(provider, bucket, role, built, path)
         result[role] = dict(built, base_snapshot_id=values['CHALK_RECORDER_FLEET_IMAGE_ID'], archive_key=key, input_sha256=checksum)
     private_json(args.output, result)
-
-
-def materialize_archives(provider, media, bucket):
-    source = media['recorder_source_bucket']
-    for role in ('capture', 'render'):
-        member = media[role]
-        key, sha = member['archive_key'], member['archive_sha256']
-        # The target keeps its archives, so going back to an old release works after the source expired.
-        if source != bucket and not is_published(provider, bucket, key, sha):
-            observed = recorder_release.verify_object(provider, source, key, sha)
-            with tempfile.TemporaryDirectory(prefix='chalk-recorder-promote-') as directory:
-                path = Path(directory) / 'archive.tar.gz'
-                provider.aws('s3api', 'get-object', '--bucket', source, '--key', key,
-                             '--if-match', observed['ETag'], path, timeout=600)
-                require(digest(path.read_bytes()) == sha, 'promoted recorder archive SHA256 mismatch')
-                recorder_release.publish(provider, bucket, role, member, path)
-        recorder_release.verify_object(provider, bucket, key, sha)
 
 
 def dispatcher_matches(provider, config, archive):
