@@ -18,7 +18,7 @@ func TestRecordingExportScopeMigrationKeepsExistingKeysExporting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(t.Context(), 20270102120000); err != nil {
+	if _, err := provider.DownTo(t.Context(), 20270102133000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `
@@ -47,7 +47,7 @@ from tenant, (values
 				t.Fatalf("%s key has %v, want %v (error %v)", name, got, want, err)
 			}
 		}
-		if _, err := provider.DownTo(t.Context(), 20270102120000); err != nil {
+		if _, err := provider.DownTo(t.Context(), 20270102133000); err != nil {
 			t.Fatal(err)
 		}
 	}
