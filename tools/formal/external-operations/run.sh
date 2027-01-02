@@ -89,7 +89,7 @@ expect_breaks() {
 }
 
 echo "== Real code: every rule holds"
-expect_holds real-rem "remove_participant, two nodes" rem n1,n2 none RemovedNeverPublishes,AppliedOnce,RetryKeepsOthersLease
+expect_holds real-rem "remove_participant, two nodes" rem n1,n2 none RemovedNeverPublishes,RemovedNeverListens,AppliedOnce,RetryKeepsOthersLease
 expect_holds real-end "end Episode, two nodes" end n1,n2 none EndedNeverPublishes,AppliedOnce,RetryKeepsOthersLease
 expect_holds real-rt "role-transition source stop, two nodes" rt n1,n2 none \
   DemotedPublishesOnlyWhileCleanupRuns,GivingUpLeavesNothingLive,AppliedOnce
@@ -98,13 +98,13 @@ for ops in rem end rt; do
 done
 for ops in rem end rt; do
   expect_holds "one-$ops" "$ops, one node, every rule" "$ops" n1 none \
-    RemovedNeverPublishes,DemotedPublishesOnlyWhileCleanupRuns,GivingUpLeavesNothingLive,EndedNeverPublishes,AppliedOnce
+    RemovedNeverPublishes,RemovedNeverListens,DemotedPublishesOnlyWhileCleanupRuns,GivingUpLeavesNothingLive,EndedNeverPublishes,AppliedOnce
 done
 
 echo "== Real code without provider ordering: every rule holds"
 for ops in rem end rt; do
   ORDERED=FALSE expect_holds "unordered-$ops" "$ops, one node" "$ops" n1 none \
-    RemovedNeverPublishes,DemotedPublishesOnlyWhileCleanupRuns,GivingUpLeavesNothingLive,EndedNeverPublishes,AppliedOnce
+    RemovedNeverPublishes,RemovedNeverListens,DemotedPublishesOnlyWhileCleanupRuns,GivingUpLeavesNothingLive,EndedNeverPublishes,AppliedOnce
 done
 
 echo "== Broken variants: each must break its rule"

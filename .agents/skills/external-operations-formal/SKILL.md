@@ -5,7 +5,7 @@ description: 'Model-check the Sync external-operation queue with TLA+. Use when 
 
 # Sync external-operation queue model
 
-When a host removes someone, ends an Episode or takes publishAudio away, Sync queues an operation and a consumer on some node tells the SFU to switch the source off. The model checks that nobody keeps publishing afterwards, whatever order the grants, claims, crashes and late answers land in.
+When a host removes someone, ends an Episode or takes publishAudio away, Sync queues an operation and a consumer on some node tells the SFU to switch the source off. The model checks that nobody keeps publishing afterwards, and that a removed person is left with no SFU session, whatever order the grants, claims, crashes and late answers land in.
 
 ```sh
 tools/formal/external-operations/run.sh

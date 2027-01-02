@@ -616,11 +616,21 @@ func knownSubscriptionState(state, reason string) bool {
 	}
 }
 
-// RemoveParticipant is unsupported: public-access removal gets
-// a provider subject, not the SFU connection ID the remove route needs. Leaving
+// RemoveParticipant is unsupported: public access calls it when somebody leaves, and a new entry
+// may undo a leave at the same generation, which CloseParticipant would fence. Leaving
 // the Episode closes the session through track cleanup and the Episode end.
 func (a *Adapter) RemoveParticipant(context.Context, mediaplane.RemoveParticipantInput) error {
 	return mediaplane.ErrUnsupportedOperation
+}
+
+// CloseParticipant closes the Participant's session on the node and fences its generation. The
+// route never answers 404 itself, so a 404 comes from a node that predates it.
+func (a *Adapter) CloseParticipant(ctx context.Context, scope mediaplane.Scope) error {
+	err := a.call(ctx, protocol.RouteParticipantsRemove, protocol.RemoveParticipantRequest{Scope: wireScopeOf(scope)}, nil)
+	if errors.Is(err, mediaplane.ErrConnectionNotFound) {
+		return fmt.Errorf("%w: %w", mediaplane.ErrUnsupportedOperation, err)
+	}
+	return err
 }
 
 func (a *Adapter) EndEpisode(ctx context.Context, input mediaplane.EndEpisodeInput) error {

@@ -1,6 +1,6 @@
 # Sync external-operation queue model
 
-A TLA+ model of how Sync takes a media source away from a person and how it grants one: role transitions (`role_transition_source_stop`), publication grants and fences, `remove_participant` and end-Episode operations, and the provider-lane consumer in `apps/sync` that claims an operation, calls the SFU and finalizes in a separate transaction. TLC checks six rules over every order of those steps, with nodes that can stop, claims that expire, requests that expire and provider answers that arrive late or never.
+A TLA+ model of how Sync takes a media source away from a person and how it grants one: role transitions (`role_transition_source_stop`), publication grants and fences, `remove_participant` and end-Episode operations, and the provider-lane consumer in `apps/sync` that claims an operation, calls the SFU and finalizes in a separate transaction. It also follows a removal into the API and the SFU, which revoke the source and then close the person's session. TLC checks its rules over every order of those steps, with nodes that can stop, claims that expire, requests that expire and provider answers that arrive late or never.
 
 Run `./run.sh` (about 2 minutes on the Mac mini, Java 11 or later; `--deep` adds a third attempt and a fifth control revision). CI runs it when a covered Sync file changes.
 
@@ -31,6 +31,8 @@ Because a source stop never gives up, `OperationsSettle` for it assumes the SFU 
 - `Claim`: `apps/sync/lib/chalk_sync/stateholder/postgres/sql/external_operation_claims.ex` (`claim_operations_where`: the 60-second lease, the attempt count capped at 100, and the three reservation blocks for a source stop, `remove_participant` and end operations).
 - `NodeCalls`, `NodeHears`, `NodePending`: `apps/sync/lib/chalk_sync/external_operation_consumer.ex` (`dispatch_with_context`, `execute_operation`, `@max_attempts`).
 - `NodeRetriesSoon`: a call that is known to have failed ends its claim lease early. `apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex` (`@known_failures`), `apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex` (the `:retry_soon` clause of `settle`, `schedule_retry`) and `apps/sync/lib/chalk_sync/stateholder/postgres/sql/external_operation_claims.ex` (`retry_operation_soon`, which changes the row only while `attempt_count` is the one this node claimed). The rule `RetryKeepsOthersLease` checks that it never ends another node's lease.
+- `ProviderRevokes`, `ProviderCloses`: a removal at the provider. `apps/api/internal/providerbridge/sfu_executor.go` (`revokeSources`, then `closeRemovedParticipant`) answers confirmed only after both, and `features/media/sfu/internal/media/node_remove.go` (`RemoveParticipant`) closes the session and raises the fence in one step.
+- `SessionOpens`, `SessionDrops`: a create or a disconnect at the SFU, at any time. `staleCreate` in `features/media/sfu/internal/media/node_create.go` refuses a create below the fence. `RemovedNeverListens` checks that a removed person is left with no session.
 - `NodeFinalizes`: `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex` (`finalize_transaction`) and `apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_settlement.ex` (`settle_child`, the parent status).
 
 Each Postgres action is one transaction under the Episode control row lock. `Claim` and `NodeRetriesSoon` lock only the operation row.
@@ -54,6 +56,7 @@ The cases that every model shares are in [the formal models README](../README.md
 ## What the model leaves out
 
 - One participant, one source (the microphone), one Episode. Camera and screen share, several participants and publication fences from other sources are not modeled.
+- An SFU node that predates the remove-participant route. The API then confirms a removal on the revoke alone, so `RemovedNeverListens` does not hold on such a node until it is updated.
 - One operation kind per run (`rt`, `rem` or `end`). The three together are more than TLC can enumerate. Interactions between a remove and an end in the same Episode are not checked.
 - The role-transition parent and its cleanup are one status. Settlement of the parent from several children is not modeled.
 - The 100 attempts are 2 (3 with `--deep`), and control revisions stop at 4 (5), with at most 2 role changes. A bug that needs more than that is not found.

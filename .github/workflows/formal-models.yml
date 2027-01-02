@@ -66,6 +66,8 @@ on:
       - apps/sync/test/chalk_sync/episode_lifecycle_replay_test.exs
       - apps/sync/test/chalk_sync/external_operations_findings_test.exs
       - apps/sync/test/chalk_sync/stateholder/screen_share_lease_postgres_test.exs
+      - features/media/sfu/internal/media/node_create.go
+      - features/media/sfu/internal/media/node_remove.go
       - sdks/typescript/client/src/access/grant.ts
       - sdks/typescript/client/src/access/manager.ts
       - sdks/typescript/client/src/connection/lifecycle.ts

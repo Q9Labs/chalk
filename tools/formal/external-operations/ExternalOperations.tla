@@ -13,6 +13,8 @@
 (* is end_episode, tenant_end_episode or maximum_duration_expired. Every    *)
 (* Sync node runs a provider-lane consumer that claims an operation for 60 *)
 (* seconds, calls the provider, and finalizes in a separate transaction.   *)
+(* "rem" takes two provider steps: the API revokes the source, then closes *)
+(* the person's SFU session, and only then answers that it is done.        *)
 (*                                                                         *)
 (* Each Postgres action below is one transaction under the Episode control *)
 (* row lock (`Authority.lock_control`, `for update`). The exception is     *)
@@ -52,6 +54,8 @@ BreakNames == {
     "rt_skips_provider",             \* external_operation_consumer.ex dispatches role_transition_source_stop as local
     "rem_skips_provider",            \* ... dispatches remove_participant as local
     "end_skips_provider",            \* ... dispatches end operations as local
+    "rem_skips_close",               \* apps/api sfu_executor.go confirms a remove on the revoke alone
+    "close_leaves_fence",            \* the SFU's RemoveParticipant closes the session but does not raise the fence
     "grant_settles_stop",            \* publication_grants.ex complete_transaction settles the pending source stop when a grant fails
     "rt_gives_up",                   \* external_operation_consumer.ex fails a source stop after @max_attempts, as it does the other operations
     "retry_ignores_claim",           \* sql/external_operation_claims.ex retry_operation_soon drops `attempt_count = $5`
@@ -82,6 +86,8 @@ VARIABLES
     pRev,      \* the provider's newest control revision for the source
     pState,    \* the provider's source authority: "none", "granted" or "revoked"
     pEnded,    \* the provider retired the Episode
+    pSess,     \* the provider holds a session for the participant (only runs with "rem" move it)
+    pKick,     \* how far the remove got at the provider: "none", "revoked" or "closed"
     fence,     \* the sync_publication_fences row for the source: "none", "active" or "expired"
     fOwner,    \* external operation that owns that row
     st,        \* sync_external_operations.status of each operation
@@ -97,8 +103,10 @@ VARIABLES
     natt       \* attempt_count each node read when it claimed
 
 vars == <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent, gans,
-          pRev, pState, pEnded, fence, fOwner, st, orev, att, claim, osent,
-          oans, why, applied, nop, nph, natt>>
+          pRev, pState, pEnded, pSess, pKick, fence, fOwner, st, orev, att,
+          claim, osent, oans, why, applied, nop, nph, natt>>
+
+sess == <<pSess, pKick>>
 
 Revs == 1..MaxRev
 Live == pState = "granted"
@@ -120,6 +128,8 @@ TypeOK ==
     /\ pRev \in 0..MaxRev
     /\ pState \in {"none", "granted", "revoked"}
     /\ pEnded \in BOOLEAN
+    /\ pSess \in BOOLEAN
+    /\ pKick \in {"none", "revoked", "closed"}
     /\ fence \in {"none", "active", "expired"}
     /\ fOwner \in Ops \cup {"none"}
     /\ st \in [Ops -> {"none", "pending", "applied", "failed"}]
@@ -134,7 +144,8 @@ TypeOK ==
     /\ nph \in [Nodes -> {"idle", "claimed", "sent", "got", "pending"}]
     /\ natt \in [Nodes -> 0..MaxAttempts]
 
-(* The participant is active with publishAudio and has published nothing.   *)
+(* The participant is active with publishAudio, is connected to the SFU    *)
+(* and has published nothing.                                              *)
 Init ==
     /\ ep = "active"
     /\ part = "active"
@@ -150,6 +161,8 @@ Init ==
     /\ pRev = 0
     /\ pState = "none"
     /\ pEnded = FALSE
+    /\ pSess = ("rem" \in Ops)
+    /\ pKick = "none"
     /\ fence = "none"
     /\ fOwner = "none"
     /\ st = [o \in Ops |-> "none"]
@@ -192,7 +205,7 @@ Reserve ==
     /\ rev' = rev + 1
     /\ res' = "pending" /\ resRev' = rev + 1 /\ resExp' = FALSE
     /\ lp' = "reserved"
-    /\ UNCHANGED <<ep, part, cap, rc, gsent, gans, pRev, pState, pEnded, fence,
+    /\ UNCHANGED <<ep, part, cap, rc, gsent, gans, pRev, pState, pEnded, sess, fence,
                    fOwner, st, orev, att, claim, osent, oans, why, applied,
                    nop, nph, natt>>
 
@@ -208,7 +221,7 @@ ResendGrant ==
     /\ lp \in {"done", "dead"}
     /\ lp' = "reserved"
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, gsent, gans,
-                   pRev, pState, pEnded, fence, fOwner, st, orev, att, claim,
+                   pRev, pState, pEnded, sess, fence, fOwner, st, orev, att, claim,
                    osent, oans, why, applied, nop, nph, natt>>
 
 (* The Live Episode process calls the provider (module.grant_publication).  *)
@@ -217,7 +230,7 @@ SendGrant ==
     /\ gsent' = gsent \cup {resRev}
     /\ lp' = "sent"
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, gans,
-                   pRev, pState, pEnded, fence, fOwner, st, orev, att, claim,
+                   pRev, pState, pEnded, sess, fence, fOwner, st, orev, att, claim,
                    osent, oans, why, applied, nop, nph, natt>>
 
 (* The provider runs a grant request once and records its answer. A grant  *)
@@ -232,14 +245,14 @@ DeliverGrant ==
               /\ gans' = [gans EXCEPT ![r] = "refused"]
               /\ UNCHANGED <<pState, pRev>>
         /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, 
-                       gsent, pEnded, fence, fOwner, st, orev, att, claim,
+                       gsent, pEnded, sess, fence, fOwner, st, orev, att, claim,
                        osent, oans, why, applied, nop, nph, natt>>
 
 LiveDies ==
     /\ lp \in {"reserved", "sent"}
     /\ lp' = "dead"
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    claim, osent, oans, why, applied, nop, nph, natt>>
 
 (* The reservation row passes its expires_at (30 seconds, or 5 minutes     *)
@@ -251,7 +264,7 @@ ExpireReservation ==
     /\ lp # "reserved"
     /\ resExp' = TRUE
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, lp, gsent, gans,
-                   pRev, pState, pEnded, fence, fOwner, st, orev, att, claim,
+                   pRev, pState, pEnded, sess, fence, fOwner, st, orev, att, claim,
                    osent, oans, why, applied, nop, nph, natt>>
 
 (* The effects of finalizing operation o. A role-transition child settles *)
@@ -302,7 +315,7 @@ CompleteGrant ==
               /\ lp' = "done"
               /\ IF satisfy THEN AppliedUpdate("rt") ELSE NoUpdate
     /\ UNCHANGED <<cap, rc, rev, resRev, gsent, gans, pRev, pState,
-                   pEnded, orev, att, claim, osent, oans, nop, nph, natt>>
+                   pEnded, sess, orev, att, claim, osent, oans, nop, nph, natt>>
 
 (***************************************************************************)
 (* Commands that start operations                                          *)
@@ -339,7 +352,7 @@ RoleDemote ==
                   /\ fence' = "active" /\ fOwner' = "rt"
                   /\ UNCHANGED applied
     /\ UNCHANGED <<ep, part, res, resRev, resExp, lp, gsent, gans, pRev,
-                   pState, pEnded, nop, nph, natt>>
+                   pState, pEnded, sess, nop, nph, natt>>
 
 (* assign_roles gives the capability back. No source is lost, so no        *)
 (* operation starts and no fence is checked.                               *)
@@ -347,7 +360,7 @@ RolePromote ==
     /\ ep = "active" /\ part = "active" /\ ~cap /\ rc < MaxRoleChanges
     /\ cap' = TRUE /\ rc' = rc + 1
     /\ UNCHANGED <<ep, part, rev, res, resRev, resExp, lp, gsent, gans,
-                   pRev, pState, pEnded, fence, fOwner, st, orev, att, claim,
+                   pRev, pState, pEnded, sess, fence, fOwner, st, orev, att, claim,
                    osent, oans, why, applied, nop, nph, natt>>
 
 (* remove_participant is accepted: the participant is "leaving" and the    *)
@@ -363,7 +376,7 @@ AcceptRemove ==
     /\ orev' = [orev EXCEPT !["rem"] = rev + 1]
     /\ fence' = "active" /\ fOwner' = "rem"
     /\ UNCHANGED <<ep, cap, rc, res, resRev, resExp, lp, gsent, gans,
-                   pRev, pState, pEnded, att, claim, osent, oans, why, applied,
+                   pRev, pState, pEnded, sess, att, claim, osent, oans, why, applied,
                    nop, nph, natt>>
 
 (* An end operation is accepted: the Episode is "ending", and the          *)
@@ -381,14 +394,14 @@ AcceptEnd ==
           THEN fence' = "active" /\ fOwner' = "end"
           ELSE UNCHANGED <<fence, fOwner>>
     /\ UNCHANGED <<part, cap, rc, res, resRev, resExp, lp, gsent, gans,
-                   pRev, pState, pEnded, att, claim, osent, oans, why, applied,
+                   pRev, pState, pEnded, sess, att, claim, osent, oans, why, applied,
                    nop, nph, natt>>
 
 FenceExpires ==
     /\ fence = "active"
     /\ fence' = "expired"
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fOwner, st, orev, att, claim,
+                   gans, pRev, pState, pEnded, sess, fOwner, st, orev, att, claim,
                    osent, oans, why, applied, nop, nph, natt>>
 
 (***************************************************************************)
@@ -413,14 +426,14 @@ Claim(n, o) ==
     /\ nop' = [nop EXCEPT ![n] = o]
     /\ nph' = [nph EXCEPT ![n] = "claimed"]
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, osent,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, osent,
                    oans, why, applied>>
 
 ClaimLeaseExpires(o) ==
     /\ claim[o] # "none"
     /\ claim' = [claim EXCEPT ![o] = "none"]
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    osent, oans, why, applied, nop, nph, natt>>
 
 SkipsProvider(o) ==
@@ -438,31 +451,79 @@ NodeCalls(n) ==
              ELSE /\ nph' = [nph EXCEPT ![n] = "sent"]
                   /\ osent' = [osent EXCEPT ![o] = TRUE]
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    claim, oans, why, applied, nop, natt>>
 
-(* The provider runs an operation once. A revoke or a remove is stale when *)
-(* the provider already holds a newer grant; the provider still answers    *)
-(* confirmed, because there is nothing left to take away.                  *)
+(* What the provider does with a revoke. It is stale when the provider     *)
+(* already holds a newer grant, and then there is nothing left to take     *)
+(* away, so the provider still answers confirmed.                          *)
+RevokeSource(r) ==
+    IF Stale(r, FALSE)
+       THEN UNCHANGED <<pState, pRev>>
+       ELSE pState' = "revoked" /\ pRev' = r
+
+(* The provider runs a source stop or an end operation once.               *)
 ProviderRuns(o) ==
+    /\ o # "rem"
     /\ osent[o] /\ ~oans[o]
     /\ oans' = [oans EXCEPT ![o] = TRUE]
     /\ IF o = "end"
-          THEN /\ pEnded' = TRUE /\ pState' = "revoked"
-               /\ UNCHANGED pRev
-          ELSE IF Stale(orev[o], FALSE)
-                  THEN UNCHANGED <<pEnded, pState, pRev>>
-                  ELSE /\ pState' = "revoked" /\ pRev' = orev[o]
-                       /\ UNCHANGED pEnded
+          THEN pEnded' = TRUE /\ pState' = "revoked" /\ UNCHANGED pRev
+          ELSE RevokeSource(orev[o]) /\ UNCHANGED pEnded
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, fence, fOwner, st, orev, att, claim, osent, why,
-                   applied, nop, nph, natt>>
+                   gans, sess, fence, fOwner, st, orev, att, claim, osent,
+                   why, applied, nop, nph, natt>>
+
+(* A remove, first step (sfu_executor.go, revokeSources): the provider     *)
+(* revokes the source. Nobody hears an answer yet. When the API fails      *)
+(* between the steps, a retry goes on from here.                           *)
+ProviderRevokes ==
+    /\ "rem" \in Ops
+    /\ osent["rem"] /\ pKick = "none"
+    /\ pKick' = "revoked"
+    /\ RevokeSource(orev["rem"])
+    /\ oans' = [oans EXCEPT !["rem"] = (Break = "rem_skips_close")]
+    /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
+                   gans, pEnded, pSess, fence, fOwner, st, orev, att, claim,
+                   osent, why, applied, nop, nph, natt>>
+
+(* A remove, second step (closeRemovedParticipant, and RemoveParticipant   *)
+(* in the SFU's node_remove.go): one step closes the session, if there is  *)
+(* one, and raises the participant's fence past this generation.           *)
+ProviderCloses ==
+    /\ pKick = "revoked" /\ Break # "rem_skips_close"
+    /\ pKick' = "closed"
+    /\ pSess' = FALSE
+    /\ oans' = [oans EXCEPT !["rem"] = TRUE]
+    /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
+                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   claim, osent, why, applied, nop, nph, natt>>
+
+(* A create for the participant's generation reaches the provider. The API *)
+(* checked the participant when it sent it, which may be before the remove *)
+(* was accepted, so only the provider's own fence refuses a late one.      *)
+SessionOpens ==
+    /\ "rem" \in Ops
+    /\ ~pSess
+    /\ pKick # "closed" \/ Break = "close_leaves_fence"
+    /\ pSess' = TRUE
+    /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
+                   gans, pRev, pState, pEnded, pKick, fence, fOwner, st, orev,
+                   att, claim, osent, oans, why, applied, nop, nph, natt>>
+
+(* The participant's connection ends by itself.                            *)
+SessionDrops ==
+    /\ pSess
+    /\ pSess' = FALSE
+    /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
+                   gans, pRev, pState, pEnded, pKick, fence, fOwner, st, orev,
+                   att, claim, osent, oans, why, applied, nop, nph, natt>>
 
 HearsAnswer(n) ==
     /\ nph[n] = "sent"
     /\ oans[nop[n]] /\ nph' = [nph EXCEPT ![n] = "got"]
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    claim, osent, oans, why, applied, nop, natt>>
 
 NodeHears(n) ==
@@ -470,7 +531,7 @@ NodeHears(n) ==
     /\ \/ oans[nop[n]] /\ nph' = [nph EXCEPT ![n] = "got"]
        \/ nph' = [nph EXCEPT ![n] = "pending"]
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    claim, osent, oans, why, applied, nop, natt>>
 
 NodeIdle(n) ==
@@ -504,7 +565,7 @@ NodeFinalizes(n) ==
                         ELSE FailedUpdate(o, "obsolete", FALSE)
              ELSE NoUpdate
     /\ UNCHANGED <<rev, cap, rc, res, resRev, resExp, lp, gsent, gans,
-                   pRev, pState, pEnded, orev, att, claim, osent, oans>>
+                   pRev, pState, pEnded, sess, orev, att, claim, osent, oans>>
 
 (* The call stayed ambiguous. The operation stays pending for the next     *)
 (* claim, until the claim that read attempt_count = MaxAttempts, which     *)
@@ -522,7 +583,7 @@ NodePending(n) ==
                         ELSE FailedUpdate(o, "obsolete", FALSE)
                 ELSE NoUpdate
     /\ UNCHANGED <<rev, cap, rc, res, resRev, resExp, lp, gsent, gans,
-                   pRev, pState, pEnded, orev, att, claim, osent, oans>>
+                   pRev, pState, pEnded, sess, orev, att, claim, osent, oans>>
 
 (* The call failed for certain: it never reached the provider, or the      *)
 (* provider side answered that it did not run it. The node ends its lease  *)
@@ -540,7 +601,7 @@ NodeRetriesSoon(n) ==
                       ELSE claim
     /\ NodeIdle(n)
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    osent, oans, why, applied>>
 
 (* The node stops, or the transaction fails: the claim stays until its     *)
@@ -550,7 +611,7 @@ NodeStops(n) ==
     /\ nph[n] # "idle"
     /\ NodeIdle(n)
     /\ UNCHANGED <<ep, part, cap, rc, rev, res, resRev, resExp, lp, gsent,
-                   gans, pRev, pState, pEnded, fence, fOwner, st, orev, att,
+                   gans, pRev, pState, pEnded, sess, fence, fOwner, st, orev, att,
                    claim, osent, oans, why, applied>>
 
 (* Nothing is pending, so a quiet state is not a deadlock.                 *)
@@ -575,6 +636,10 @@ Next ==
     \/ \E o \in Ops : ClaimLeaseExpires(o)
     \/ \E n \in Nodes : NodeCalls(n)
     \/ \E o \in Ops : ProviderRuns(o)
+    \/ ProviderRevokes
+    \/ ProviderCloses
+    \/ SessionOpens
+    \/ SessionDrops
     \/ \E n \in Nodes : NodeHears(n)
     \/ \E n \in Nodes : NodeFinalizes(n)
     \/ \E n \in Nodes : NodePending(n)
@@ -594,6 +659,7 @@ Fairness ==
     /\ \A n \in Nodes : WF_vars(NodeCalls(n)) /\ WF_vars(NodeHears(n))
                         /\ WF_vars(NodeFinalizes(n)) /\ WF_vars(NodePending(n))
     /\ \A o \in Ops : WF_vars(ProviderRuns(o))
+    /\ WF_vars(ProviderRevokes) /\ WF_vars(ProviderCloses)
     /\ \A n \in Nodes : SF_vars(HearsAnswer(n) /\ nop[n] = "rt")
     /\ WF_vars(FenceExpires)
 
@@ -605,6 +671,10 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 
 (* A removed participant has no live source at the provider.               *)
 RemovedNeverPublishes == part = "gone" => ~Live
+
+(* A removed participant has no session at the provider, so a client that  *)
+(* ignores the removal receives nothing either.                            *)
+RemovedNeverListens == (part = "gone" /\ "rem" \in Ops) => ~pSess
 
 (* A participant who lost publishAudio publishes only while the cleanup    *)
 (* the role change started is still pending, or after Sync gave up on it.  *)

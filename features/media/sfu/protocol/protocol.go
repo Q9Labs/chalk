@@ -164,6 +164,12 @@ type RemoveSessionRequest struct {
 	Scope Scope `json:"scope"`
 }
 
+// RemoveParticipantRequest closes the Participant's session, at the scope's generation or an older
+// one, and refuses a later create at those generations. An absent session is already removed.
+type RemoveParticipantRequest struct {
+	Scope Scope `json:"scope"`
+}
+
 // EndEpisodeRequest closes every session of one Tenant's Episode.
 type EndEpisodeRequest struct {
 	TenantID  string `json:"tenantId"`
