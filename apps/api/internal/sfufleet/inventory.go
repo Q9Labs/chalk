@@ -24,12 +24,19 @@ type Node struct {
 	CreatedAt        time.Time
 	EmptySince       time.Time
 	EmptyIncarnation string
+	// Region is where the Droplet runs; empty is the controller's own region. Standing marks a node the controller
+	// keeps serving in Region whatever the demand (see keepStanding).
+	Region   string
+	Standing bool
 }
 
+// Route is a window node as the API places on it. A standing one ranks with the static standing nodes by its region.
 type Route struct {
 	ID        string
 	Address   netip.Addr
 	Accepting bool
+	Region    string
+	Standing  bool
 }
 
 type Snapshot struct {
@@ -41,7 +48,9 @@ type Snapshot struct {
 
 type Store interface {
 	Load(ctx context.Context, application string, lookahead time.Duration) (Snapshot, error)
-	Reserve(ctx context.Context, application, id string, maxNodes int) error
+	// Reserve journals the intent to create node (its ID, Region and Standing) while fewer than maxNodes nodes of its
+	// kind, standing or not, are live.
+	Reserve(ctx context.Context, application string, node Node, maxNodes int) error
 	Save(ctx context.Context, id string, from Phase, next Node) error
 	Unbound(ctx context.Context, id string) (bool, error)
 	ForgetIntent(ctx context.Context, id string) error
@@ -58,20 +67,25 @@ type Droplet struct {
 }
 
 type Provider interface {
-	Create(context.Context, string) (providerID int64, possiblyCreated bool, err error)
+	// Create launches the Droplet of a node ID in a region; an empty region is the controller's own.
+	Create(ctx context.Context, id, region string) (providerID int64, possiblyCreated bool, err error)
 	Observe(context.Context, string) (Droplet, bool, error)
 	Inspect(context.Context, string, int64) (Droplet, bool, error)
 	Destroy(context.Context, string, int64) error
 }
 
 // Why the controller drains a serving node. The first three come from the node's own answer; DrainAge means the
-// node reached MaxWindowNodeAge; DrainExcess means the plan needs fewer nodes than are serving.
+// node reached MaxWindowNodeAge; DrainExcess means the plan needs fewer nodes than are serving. DrainReplaced means a
+// standing node's replacement in its region serves, and DrainLost that a standing node stopped answering while
+// another in its region serves.
 const (
 	DrainProtocol     = "protocol"
 	DrainRevision     = "revision"
 	DrainPacketBudget = "packet_budget"
 	DrainAge          = "age"
 	DrainExcess       = "excess"
+	DrainReplaced     = "replaced"
+	DrainLost         = "lost"
 )
 
 // MaxWindowNodeAge is how long a window node takes new Episodes. The identity of the capture worker beside it lasts a

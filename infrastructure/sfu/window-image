@@ -6,12 +6,15 @@
 #   window-image build <staging|production> --revision <sha> --control-addresses <cidr,...> [--region sgp1] [--size s-2vcpu-2gb] [--keep-builder]
 #   window-image verify <staging|production> <snapshot id> [--region sgp1] [--size s-2vcpu-2gb] [--revision <sha>]
 #   window-image templates <directory> <staging|production> <revision> <image id> [<capture image id>]
+#   window-image transfer <staging|production> <snapshot id> <region>...
 #
 # build makes a clean Ubuntu 24.04 builder with the production cloud-init, loads the SFU image built at the
 # pinned revision into its rootless Podman, installs the environment's window server certificate as Podman
 # secrets, runs the node once through the same boot unit a clone uses, seals the builder, powers it off,
 # snapshots it and deletes it. verify boots a clone from the snapshot with the user data a controller would
-# send and checks the node answers. Neither command deploys to production or changes any running node; the
+# send and checks the node answers. transfer copies a snapshot to each region the window controller keeps a
+# standing node in (CHALK_SFU_STANDING_REGIONS), since a Droplet boots only from a snapshot in its own region; a
+# region that already has it is skipped, so it is safe to rerun. Neither command deploys to production or changes any running node; the
 # snapshot becomes the fleet's image only when an operator puts its ID in the controller's settings.
 #
 # With capture.conf in the environment's directory the snapshot also holds the capture worker's image, its templates
@@ -27,7 +30,8 @@
 set -euo pipefail
 
 usage="usage: window-image build <staging|production> --revision <sha> --control-addresses <cidr,...> [--region R] [--size S] [--keep-builder]
-       window-image verify <staging|production> <snapshot id> [--region R] [--size S] [--revision <sha>]"
+       window-image verify <staging|production> <snapshot id> [--region R] [--size S] [--revision <sha>]
+       window-image transfer <staging|production> <snapshot id> <region>..."
 command="${1:?$usage}"
 shift
 
@@ -436,8 +440,29 @@ verify_cleanup() {
   exit "$code"
 }
 
+# transfer copies this environment's window snapshot to every region named that lacks it, waiting for each copy.
+transfer() {
+  local snapshot="${1:?$usage}" found have region
+  shift
+  [[ "$snapshot" =~ ^[1-9][0-9]*$ ]] || die "the snapshot ID must be a number"
+  (($# > 0)) || die "$usage"
+  found="$(doctl compute snapshot get "$snapshot" --output json)"
+  [[ "$(jq -r '.[0].name // ""' <<<"$found")" == "${tag_prefix}-${environment}-"* ]] ||
+    die "snapshot ${snapshot} is not a ${environment} window image"
+  have="$(jq -r '.[0].regions[]?' <<<"$found")"
+  for region in "$@"; do
+    [[ "$region" =~ ^[a-z]{3}[0-9]{1,2}$ ]] || die "region ${region} is not a region slug"
+    if grep -qx "$region" <<<"$have"; then
+      echo "snapshot ${snapshot} is already in ${region}"
+      continue
+    fi
+    echo "==> copying snapshot ${snapshot} to ${region}"
+    doctl compute image-action transfer "$snapshot" --region "$region" --wait >/dev/null
+  done
+}
+
 case "$command" in
-  build | verify)
+  build | verify | transfer)
     environment="${1:?$usage}"
     shift
     environment_values "$environment"

@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -137,6 +138,16 @@ class RunTest(RunHarness):
         self.nodes('# nothing\n')
         with self.assertRaisesRegex(NodeError, 'lists no node'):
             self.run_command('deploy')
+        self.nodes('none\n10.0.0.1\n')
+        with self.assertRaisesRegex(NodeError, 'lists no node'):
+            self.run_command('deploy')
+
+    def test_a_fleet_without_static_nodes_deploys_nothing(self):
+        self.nodes('# the window controller keeps the standing nodes\nnone\n')
+        for command in ('check', 'deploy'):
+            lines = self.run_command(command)
+            self.assertIn('no static standing node', lines[0])
+        self.assertEqual(self.deployed(), [])
 
     def test_a_node_that_does_not_answer_with_json_fails(self):
         self.nodes('10.0.0.1\n')
@@ -160,6 +171,18 @@ class CertificateTest(unittest.TestCase):
             self.issue(directory, 'operator.crt', 30)
             (directory / 'server.crt').unlink()
             with self.assertRaisesRegex(NodeError, r'missing .*server\.crt'):
+                sfu_nodes.check_certificates(directory)
+
+    def test_capture_without_static_nodes_checks_no_worker_identity(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            self.issue(directory, 'operator.crt', 30)
+            self.issue(directory, 'server.crt', 90)
+            (directory / 'capture.conf').write_text('')
+            (directory / 'nodes').write_text('none\n')
+            sfu_nodes.check_certificates(directory)
+            (directory / 'nodes').write_text('10.0.0.1\n')
+            with self.assertRaisesRegex(NodeError, r'10\.0\.0\.1 names none'):
                 sfu_nodes.check_certificates(directory)
 
     def test_a_certificate_that_does_not_match_its_key_refuses_before_a_node_is_touched(self):
@@ -206,6 +229,35 @@ class BundleTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('lacks nodes', result.stderr)
             self.assertIn('ci-secret publish production', result.stderr)
+
+    def test_a_bundle_without_static_nodes_unpacks_with_an_empty_known_hosts(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            source = root / 'source'
+            source.mkdir()
+            self.bundle(source, ['ca.crt', 'server.crt', 'server.key', 'operator.crt', 'operator.key', 'ssh_key'])
+            (source / 'nodes').write_text('# the window controller keeps the standing nodes\nnone\n')
+            (source / 'known_hosts').write_text('')
+            result = self.unpack(self.bundle(source, []), root / 'out')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (source / 'nodes').write_text('10.0.0.1 node-1\n')
+            result = self.unpack(self.bundle(source, []), root / 'again')
+            self.assertNotEqual(result.returncode, 0, 'a static node still needs its host key')
+            self.assertIn('lacks known_hosts', result.stderr)
+
+    def test_publish_issues_a_worker_identity_per_static_node_and_none_for_none(self):
+        reader = Path(sfu_nodes.__file__).with_name('sfu_bundle.py')
+        with tempfile.TemporaryDirectory() as name:
+            nodes = Path(name) / 'nodes'
+            for listed, expected in (('none\n', ''), ('10.0.0.1 node-1\n10.0.0.2 node-2 # second\n', 'node-1\nnode-2\n')):
+                nodes.write_text(listed)
+                result = subprocess.run([sys.executable, str(reader), 'worker-ids', str(nodes)], capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (0, expected), result.stderr)
+            nodes.write_text('10.0.0.1\n')
+            result = subprocess.run([sys.executable, str(reader), 'worker-ids', str(nodes)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('10.0.0.1 names none', result.stderr)
+        self.assertIn('sfu_bundle.py" worker-ids', self.CI_SECRET.read_text(), 'ci-secret publish reads node IDs with the same reader')
 
     def test_an_empty_secret_fails_with_the_command_that_fixes_it(self):
         with tempfile.TemporaryDirectory() as name:

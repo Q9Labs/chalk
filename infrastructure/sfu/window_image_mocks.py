@@ -36,7 +36,7 @@ elif tool == 'doctl':
         networks = [] if os.environ.get('MOCK_NO_ADDRESS') else [{'type': 'public', 'ip_address': builder}]
         print(json.dumps([{'id': 777, 'networks': {'v4': networks}}]))
     elif args[:3] == ['compute', 'snapshot', 'get'] and os.environ.get('MOCK_VERIFY'):
-        print(json.dumps([{'name': 'chalk-sfu-window-staging-mock'}]))
+        print(json.dumps([{'name': 'chalk-sfu-window-staging-mock', 'regions': os.environ.get('MOCK_REGIONS', 'sgp1').split(',')}]))
     elif args[:3] == ['compute', 'firewall', 'create']:
         print(json.dumps([{'id': 'test-firewall'}]))
     elif args[:3] == ['compute', 'droplet', 'get']:

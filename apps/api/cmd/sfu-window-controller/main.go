@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,6 +49,9 @@ func main() {
 func run(ctx context.Context) error {
 	provider, control, policy, capture, err := loadRuntime()
 	if err != nil {
+		return err
+	}
+	if err := requireSnapshotRegions(ctx, provider); err != nil {
 		return err
 	}
 	conn, err := connectControllerDatabase(ctx)
@@ -162,6 +167,12 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
+	standingVPCs, err := parseStandingRegions(os.Getenv(standingRegionsSetting))
+	if err != nil {
+		return provider, control, policy, "", err
+	}
+	policy.StandingRegions = slices.Sorted(maps.Keys(standingVPCs))
+
 	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
 	logWindowTelemetry(slog.Default(), state)
@@ -173,6 +184,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 		SnapshotID:      snapshot,
 		Region:          os.Getenv("CHALK_SFU_WINDOW_REGION"),
 		VPCUUID:         os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
+		StandingVPCs:    standingVPCs,
 		Telemetry:       telemetry,
 		CaptureIdentity: captureIdentity,
 	})
@@ -234,23 +246,6 @@ func loadCaptureIssuer(env string) (*workeridentity.ColocatedIssuer, error) {
 	return issuer, nil
 }
 
-// withStanding watches the standing nodes, whose live /readyz headroom is the plan's first supply. They are required:
-// without them the plan would see no standing room and keep a window node open for every class.
-func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, policy *sfufleet.Policy) (chalksfu.WindowControl, error) {
-	nodes, err := config.ParseChalkSFUNodes(os.Getenv(config.ChalkSFUNodes))
-	if err == nil && len(nodes) == 0 {
-		err = fmt.Errorf("set %s to the standing nodes, as the API lists them", config.ChalkSFUNodes)
-	}
-	if err == nil {
-		control, err = control.WithStanding(sfu, nodes)
-	}
-	if err != nil {
-		return control, fmt.Errorf("configure standing SFU nodes: %w", err)
-	}
-	policy.Standing = control
-	return control, nil
-}
-
 func logWindowTelemetry(logger *slog.Logger, state digitalocean.SFUWindowTelemetryState) {
 	level := slog.LevelInfo
 	if !state.Logs {
@@ -275,8 +270,8 @@ func (p windowProvider) Inspect(ctx context.Context, id string, providerID int64
 	return sfufleet.Droplet(droplet), found, err
 }
 
-func (p windowProvider) Create(ctx context.Context, id string) (int64, bool, error) {
-	providerID, err := p.SFUWindow.Create(ctx, id)
+func (p windowProvider) Create(ctx context.Context, id, region string) (int64, bool, error) {
+	providerID, err := p.SFUWindow.CreateIn(ctx, id, region)
 	return providerID, err == nil || errors.Is(err, digitalocean.ErrSFUWindowCreateUnknown) ||
 		errors.Is(err, digitalocean.ErrSFUWindowExists), err
 }

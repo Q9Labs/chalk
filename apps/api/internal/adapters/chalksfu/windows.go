@@ -101,13 +101,13 @@ func (f *Fleet) replaceWindows(entries []sfufleet.Route) error {
 		index := slices.IndexFunc(f.windows, func(item windowAdapter) bool { return item.ID == entry.ID })
 		if index >= 0 {
 			existing := f.windows[index]
-			if existing.Address != entry.Address {
-				return fmt.Errorf("window node control address changed")
+			if existing.Address != entry.Address || existing.Region != entry.Region || existing.Standing != entry.Standing {
+				return fmt.Errorf("window node control address, region or role changed")
 			}
 			next = append(next, windowAdapter{entry, existing.adapter, existing.addedAt})
 			continue
 		}
-		node := runtimeconfig.ChalkSFUNode{ID: entry.ID, ControlURL: "https://" + netip.AddrPortFrom(entry.Address, windowControlPort).String()}
+		node := runtimeconfig.ChalkSFUNode{ID: entry.ID, ControlURL: "https://" + netip.AddrPortFrom(entry.Address, windowControlPort).String(), Region: entry.Region}
 		adapter, err := newAdapter(f.config, node, f.client)
 		if err != nil {
 			return err
@@ -141,11 +141,19 @@ func (f *Fleet) nodeLocked(id string) *Adapter {
 	return nil
 }
 
+// rebuildPlacement orders placement: the static standing nodes, the window controller's standing nodes, which place
+// like static ones by their region, and then the demand window nodes, which take a class only when no standing node
+// holds it.
 func (f *Fleet) rebuildPlacement() {
 	f.placementOrder = append(f.placementOrder[:0], f.nodes...)
-	for _, window := range f.windows {
-		if window.Accepting {
-			f.placementOrder = append(f.placementOrder, window.adapter)
+	for _, standing := range []bool{true, false} {
+		for _, window := range f.windows {
+			if window.Accepting && window.Standing == standing {
+				f.placementOrder = append(f.placementOrder, window.adapter)
+			}
+		}
+		if standing {
+			f.standingPlaced = len(f.placementOrder)
 		}
 	}
 }

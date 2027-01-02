@@ -250,15 +250,16 @@ func (f *windowFixture) Load(context.Context, string, time.Duration) (Snapshot, 
 	return state, nil
 }
 
-func (f *windowFixture) Reserve(_ context.Context, _, id string, _ int) error {
-	f.state.Nodes = append(f.state.Nodes, Node{ID: id, Phase: Starting, CreatedAt: f.state.ObservedAt})
+func (f *windowFixture) Reserve(_ context.Context, _ string, node Node, _ int) error {
+	node.CreatedAt = f.state.ObservedAt
+	f.state.Nodes = append(f.state.Nodes, node)
 	return nil
 }
 
 func (f *windowFixture) Save(_ context.Context, id string, from Phase, node Node) error {
 	for i, existing := range f.state.Nodes {
 		if existing.ID == id && existing.Phase == from {
-			node.CreatedAt = existing.CreatedAt
+			node.CreatedAt, node.Region, node.Standing = existing.CreatedAt, existing.Region, existing.Standing
 			f.state.Nodes[i] = node
 			return nil
 		}

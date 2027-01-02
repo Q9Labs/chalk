@@ -69,11 +69,14 @@ duplicate_flag="$(awk -F= '
 [[ -z "${duplicate_flag}" ]] || fail "${duplicate_flag} must occur at most once"
 
 env_enabled CHALK_SFU_ENABLED || fail "CHALK_SFU_ENABLED must be true (true, yes, on, or 1)"
-for name in CHALK_SFU_APPLICATION_ID CHALK_SFU_NODES CHALK_SFU_SERVER_NAME CHALK_SFU_CA_FILE CHALK_SFU_CLIENT_CERT_FILE CHALK_SFU_CLIENT_KEY_FILE; do
+for name in CHALK_SFU_APPLICATION_ID CHALK_SFU_SERVER_NAME CHALK_SFU_CA_FILE CHALK_SFU_CLIENT_CERT_FILE CHALK_SFU_CLIENT_KEY_FILE; do
   require_env "$name"
 done
-nodes="$(env_value "${api_env}" CHALK_SFU_NODES | tr ',' '\n' | awk '{gsub(/[[:space:]]/, ""); if (length($0) > 0) n++} END {print n + 0}')"
-((nodes > 0)) || fail "CHALK_SFU_NODES must name at least one node"
+# A fleet whose standing nodes the window controller keeps lists no static node and names its home region instead.
+home_region="$(env_value "${api_env}" CHALK_SFU_HOME_REGION || true)"
+[[ -z "${home_region}" || "${home_region}" =~ ^[a-z]{3}[0-9]{1,2}$ ]] || fail "CHALK_SFU_HOME_REGION must be a region slug such as sgp1"
+nodes="$( (env_value "${api_env}" CHALK_SFU_NODES || true) | tr ',' '\n' | awk '{gsub(/[[:space:]]/, ""); if (length($0) > 0) n++} END {print n + 0}')"
+((nodes > 0)) || [[ -n "${home_region}" ]] || fail "CHALK_SFU_NODES must name at least one node, or CHALK_SFU_HOME_REGION the home region of a fleet the window controller keeps"
 # New Episodes have no other media plane to fall back to, so a paused floor would refuse every new call.
 if env_value "${api_env}" CHALK_SFU_NEW_EPISODES >/dev/null 2>&1 && ! env_enabled CHALK_SFU_NEW_EPISODES; then
   fail "CHALK_SFU_NEW_EPISODES must be unset or on: off refuses every new Episode"
