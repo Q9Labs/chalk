@@ -8,12 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"os/signal"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -167,32 +165,22 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
-	standingVPCs, err := parseStandingRegions(os.Getenv(standingRegionsSetting))
+	home, vpcs, err := loadRegions(os.Getenv, &policy)
 	if err != nil {
 		return provider, control, policy, "", err
 	}
-	policy.StandingRegions = slices.Sorted(maps.Keys(standingVPCs))
 
 	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
 	logWindowTelemetry(slog.Default(), state)
-	regions, err := readWindowRegions(os.Getenv)
-	if err != nil {
-		return provider, control, policy, "", err
-	}
-	vpcs, err := regionVPCs(regions, standingVPCs)
-	if err != nil {
-		return provider, control, policy, "", err
-	}
-	policy.Regions = regionNames(regions)
 	client, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
 		Token:           os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
 		OwnerTag:        "chalk-sfu-window-" + env,
 		FirewallTag:     "chalk-sfu-window-" + env + "-firewall",
 		FirewallID:      os.Getenv("CHALK_SFU_WINDOW_FIREWALL_ID"),
 		SnapshotID:      snapshot,
-		Region:          regions[0].region,
-		VPCUUID:         regions[0].vpc,
+		Region:          home.region,
+		VPCUUID:         home.vpc,
 		RegionVPCs:      vpcs,
 		Telemetry:       telemetry,
 		CaptureIdentity: captureIdentity,

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
 // extraRegionsKey lists the regions window nodes open in beyond the home region (CHALK_SFU_WINDOW_REGION and
@@ -39,6 +40,22 @@ func readWindowRegions(getenv func(string) string) ([]windowRegion, error) {
 		regions = append(regions, windowRegion{region, vpc})
 	}
 	return regions, nil
+}
+
+// loadRegions reads the regions demand opens windows in and those the controller keeps a standing node in into the
+// policy, and returns the home region and the VPC of every region a node may run in.
+func loadRegions(getenv func(string) string, policy *sfufleet.Policy) (home windowRegion, vpcs map[string]string, err error) {
+	standing, err := parseStandingRegions(getenv(standingRegionsSetting))
+	if err != nil {
+		return home, nil, err
+	}
+	regions, err := readWindowRegions(getenv)
+	if err != nil {
+		return home, nil, err
+	}
+	policy.StandingRegions, policy.Regions = slices.Sorted(maps.Keys(standing)), regionNames(regions)
+	vpcs, err = regionVPCs(regions, standing)
+	return regions[0], vpcs, err
 }
 
 // regionNames is each window region's slug, the home region first.
