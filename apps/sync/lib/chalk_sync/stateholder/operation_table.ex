@@ -45,8 +45,12 @@ defmodule ChalkSync.Stateholder.OperationTable do
     },
     %{name: :tenant_assign_roles, plane: :none},
     %{name: :role_transition_cleanup, plane: :none},
-    %{name: :role_transition_source_stop, plane: :media}
+    %{name: :role_transition_source_stop, plane: :media},
+    %{name: :role_transition_subscription_stop, plane: :media}
   ]
+
+  # The children of a role transition, which take away what the new role no longer allows.
+  @role_stop_names [:role_transition_source_stop, :role_transition_subscription_stop]
 
   @local_names for %{plane: :local, name: name} <- @rows, do: name
   @media_names for %{plane: :media, name: name} <- @rows, do: name
@@ -57,9 +61,13 @@ defmodule ChalkSync.Stateholder.OperationTable do
   defguard is_media_name(name) when name in @media_names
   defguard is_recording_name(name) when name in @recording_names
   defguard is_episode_end_name(name) when name in @episode_end_names
+  defguard is_role_stop_name(name) when name in @role_stop_names
 
   @spec local_names() :: [name()]
   def local_names, do: @local_names
+
+  @spec role_stop_names() :: [name()]
+  def role_stop_names, do: @role_stop_names
 
   @spec episode_end_names() :: [name()]
   def episode_end_names, do: @episode_end_names

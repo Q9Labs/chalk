@@ -6,6 +6,7 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner.Persist do
   alias ChalkSync.Episodes.Reducer
   alias ChalkSync.Stateholder.Decision
   alias ChalkSync.Stateholder.ExternalOperation
+  alias ChalkSync.Stateholder.OperationTable
   alias ChalkSync.Stateholder.Postgres.CommandPersistence
   alias ChalkSync.Stateholder.Postgres.Control
   alias ChalkSync.Stateholder.Postgres.PublicationFences
@@ -24,9 +25,15 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner.Persist do
         event,
         state,
         affected,
-        sources
+        sources,
+        loses_subscribe
       ) do
-    ensure_transition_operation_capacity(connection, identity.episode, length(sources) + 1)
+    # Sync does not know what a seat receives, so losing subscribe always asks the SFU.
+    stops =
+      Enum.map(sources, &{:role_transition_source_stop, &1}) ++
+        if(loses_subscribe, do: [{:role_transition_subscription_stop, nil}], else: [])
+
+    ensure_transition_operation_capacity(connection, identity.episode, length(stops) + 1)
     event_id = UUID.generate()
     digest = Reducer.digest(state)
     stored_event = Control.stored_event(event, event_id, command.id, digest)
@@ -59,7 +66,7 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner.Persist do
     )
 
     insert_role_transition_parent(connection, identity, command, affected, parent_id)
-    insert_role_transition_children(connection, identity.episode, affected, parent_id, sources)
+    insert_role_transition_children(connection, identity.episode, affected, parent_id, stops)
 
     parent = role_transition_parent(identity, command, affected, parent_id)
     PublicationFences.install(connection, identity.episode, parent, affected, sources)
@@ -142,11 +149,12 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner.Persist do
     ])
   end
 
-  defp insert_role_transition_children(connection, episode, affected, parent_id, sources) do
-    Enum.each(sources, fn source ->
+  defp insert_role_transition_children(connection, episode, affected, parent_id, stops) do
+    Enum.each(stops, fn {name, source} ->
       child_id = UUID.generate()
-      request_key = "rt_#{String.replace(parent_id, "-", "")}_#{source}"
-      payload = %{"participantId" => affected.id, "source" => Atom.to_string(source)}
+      source = source && Atom.to_string(source)
+      request_key = "rt_#{String.replace(parent_id, "-", "")}_#{source || "subscription"}"
+      payload = %{"participantId" => affected.id, "source" => source}
 
       Postgrex.query!(
         connection,
@@ -159,8 +167,9 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner.Persist do
             :crypto.hash(:sha256, request_key),
             Scope.uuid(affected.id),
             affected.generation,
-            Atom.to_string(source),
-            payload
+            source,
+            payload,
+            OperationTable.stored_name(name)
           ]
       )
     end)

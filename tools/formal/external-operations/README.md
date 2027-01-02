@@ -58,6 +58,7 @@ The cases that every model shares are in [the formal models README](../README.md
 - One participant, one source (the microphone), one Episode. Camera and screen share, several participants and publication fences from other sources are not modeled.
 - An SFU node that predates the remove-participant route. The API then confirms a removal on the revoke alone, so `RemovedNeverListens` does not hold on such a node until it is updated.
 - One operation kind per run (`rt`, `rem` or `end`). The three together are more than TLC can enumerate. Interactions between a remove and an end in the same Episode are not checked.
+- `role_transition_subscription_stop`, which closes what a seat receives when its role loses `subscribe`, is not modeled. It is claimed, retried and settled like a source stop, but no grant competes with it: the signalling route reads the role on every pull, and the API reads it again before it closes anything.
 - The role-transition parent and its cleanup are one status. Settlement of the parent from several children is not modeled.
 - The 100 attempts are 2 (3 with `--deep`), and control revisions stop at 4 (5), with at most 2 role changes. A bug that needs more than that is not found.
 - The waits after a known failure (at most 3 seconds for half a minute, then doubling to 60) are not modeled: once `NodeRetriesSoon` ends the lease, the next claim may come at once.

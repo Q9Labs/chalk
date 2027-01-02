@@ -12,7 +12,7 @@ ResendGrant	apps/sync/lib/chalk_sync/stateholder/postgres/sql/publication_grants
 CompleteGrant	apps/sync/lib/chalk_sync/stateholder/postgres/publication_grants.ex	publication_cleanup_required?(connection, episode, policy, participant, reservation)
 CompleteGrant	apps/sync/lib/chalk_sync/stateholder/postgres/sql/publication_grants.ex	expires_at = greatest(expires_at, now() + interval '5 minutes')
 RoleDemote	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_planner.ex	reservations = lock_publication_reservations(connection, identity.episode, affected)
-RoleDemote	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_planner.ex	if exercised_sources == [] do
+RoleDemote	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_planner.ex	if exercised_sources == [] and not loses_subscribe do
 RoleDemote	apps/sync/lib/chalk_sync/stateholder/postgres/sql/role_transition_planner.ex	and participant_id = $4 and participant_generation = $5 and expires_at > now()
 RoleDemote	apps/sync/lib/chalk_sync/stateholder/postgres/sql/role_transition_planner.ex	payload, fence_active, control_revision
 Claim	apps/sync/lib/chalk_sync/stateholder/postgres/sql/external_operation_claims.ex	@lease_seconds 60
@@ -25,7 +25,7 @@ NodeCalls	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	when 
 NodeCalls	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	when OperationTable.is_media_name(name) do
 NodeCalls	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	when OperationTable.is_episode_end_name(name) do
 NodeHears	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	@max_attempts 100
-NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	defp settle(_episode, %{name: :role_transition_source_stop}, :pending, _finalize), do: :pending
+NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	defp settle(_episode, %{name: name}, :pending, _finalize) when OperationTable.is_role_stop_name(name), do: :pending
 NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	if operation.attempt_count >= @max_attempts, do: finalize_terminal_failure(episode, operation, :retry_exhausted, finalize), else: :pending
 ProviderRevokes	apps/api/internal/providerbridge/sfu_remove.go	revoked := e.revokeSources(ctx, chalk, input)
 ProviderCloses	apps/api/internal/providerbridge/sfu_remove.go	return closeRemovedParticipant(ctx, chalk, input, revoked)
@@ -36,7 +36,7 @@ NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_f
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex	{:error, reason} -> Postgrex.rollback(connection, {:error, reason})
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_settlement.ex	PublicationFences.delete(connection, episode, parent)
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_settlement.ex	Enum.all?(statuses, &(&1 == "applied"))
-NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	do: keep_source_stop_pending(operation, reason)
+NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	do: keep_role_stop_pending(operation, reason)
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex	{:confirmed, :provider}
 NodeRetriesSoon	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	:pending when operation.attempt_count < @max_attempts -> :retry_soon
 NodeRetriesSoon	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	defp adapter_outcome({:retryable_failure, reason}, _authority) when reason in @known_failures, do: :retry_soon

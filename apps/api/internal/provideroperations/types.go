@@ -22,10 +22,12 @@ type Effect string
 const (
 	EffectGrantPublication  Effect = "media.grant_publication"
 	EffectRevokePublication Effect = "media.revoke_publication"
-	EffectRemoveParticipant Effect = "media.remove_participant"
-	EffectEndEpisode        Effect = "media.end_episode"
-	EffectStartRecording    Effect = "recording.start"
-	EffectStopRecording     Effect = "recording.stop"
+	// EffectCloseSubscriptions stops everything a seat receives, after its role lost subscribe.
+	EffectCloseSubscriptions Effect = "media.close_subscriptions"
+	EffectRemoveParticipant  Effect = "media.remove_participant"
+	EffectEndEpisode         Effect = "media.end_episode"
+	EffectStartRecording     Effect = "recording.start"
+	EffectStopRecording      Effect = "recording.stop"
 )
 
 type Outcome string
@@ -451,8 +453,13 @@ func (input ObservationInput) Cursor() Cursor {
 	return Cursor{Incarnation: input.Incarnation, Sequence: input.Sequence}
 }
 
+// ForParticipant reports whether the effect acts on one seat.
+func (e Effect) ForParticipant() bool {
+	return e == EffectGrantPublication || e == EffectRevokePublication || e == EffectCloseSubscriptions || e == EffectRemoveParticipant
+}
+
 func validateEffectFields(input OperationInput) error {
-	participantRequired := input.Effect == EffectGrantPublication || input.Effect == EffectRevokePublication || input.Effect == EffectRemoveParticipant
+	participantRequired := input.Effect.ForParticipant()
 	if participantRequired && input.ParticipantID.IsZero() {
 		return ErrInvalidParticipantID
 	}
@@ -496,7 +503,7 @@ func validOperationID(value string) bool {
 
 func validEffect(value Effect) bool {
 	switch value {
-	case EffectGrantPublication, EffectRevokePublication, EffectRemoveParticipant, EffectEndEpisode, EffectStartRecording, EffectStopRecording:
+	case EffectGrantPublication, EffectRevokePublication, EffectCloseSubscriptions, EffectRemoveParticipant, EffectEndEpisode, EffectStartRecording, EffectStopRecording:
 		return true
 	default:
 		return false

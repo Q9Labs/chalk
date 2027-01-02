@@ -35,6 +35,7 @@ defmodule ChalkSync.Operations.Metrics do
   @external_operations ~w(
     mute_participant stop_participant_camera stop_participant_screen_share
     remove_participant participant_leave role_transition_source_stop
+    role_transition_subscription_stop
     end_episode tenant_end_episode maximum_duration_expired
     start_recording stop_recording
   )

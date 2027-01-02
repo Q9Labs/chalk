@@ -38,13 +38,15 @@ const (
 // An empty provider marks a historical Episode without a binding.
 type EpisodeProviders interface {
 	BindingOf(ctx context.Context, tenantID, episodeID utilities.ID) (provider, node string, generation int64, err error)
+	UnsubscribedSeats
 }
 
 // ChalkNode is the Chalk SFU node's control surface: it grants and revokes sources,
-// closes tracks, ends one Participant's session and ends the Episode's sessions and reservations.
+// reads a session, closes tracks, ends one Participant's session and ends the Episode's sessions and reservations.
 type ChalkNode interface {
 	TrackCloser
 	ParticipantCloser
+	InspectSession(context.Context, mediaplane.InspectSessionRequest) (mediaplane.SessionState, error)
 	EndEpisodeSessions(context.Context, mediaplane.EndEpisodeInput) ([]mediaplane.SessionOutcome, error)
 	ControlSources(context.Context, mediaplane.ControlSourcesInput) ([]mediaplane.SourceControlResult, error)
 }
@@ -108,17 +110,15 @@ func (e SFUExecutor) Reconcile(ctx context.Context, input provideroperations.Ope
 }
 
 func (e SFUExecutor) execute(ctx context.Context, input provideroperations.OperationInput) ExecutionResult {
+	if input.Effect.ForParticipant() && input.ParticipantGeneration <= 0 {
+		return ExecutionResult{Outcome: provideroperations.OutcomeTerminalFailure, Reason: "participant_generation_required"}
+	}
 	switch input.Effect {
 	case provideroperations.EffectGrantPublication:
-		if input.ParticipantGeneration <= 0 {
-			return ExecutionResult{Outcome: provideroperations.OutcomeTerminalFailure, Reason: "participant_generation_required"}
-		}
 		return e.resumePublication(ctx, input)
-	case provideroperations.EffectRevokePublication, provideroperations.EffectRemoveParticipant:
-		if input.ParticipantGeneration <= 0 {
-			return ExecutionResult{Outcome: provideroperations.OutcomeTerminalFailure, Reason: "participant_generation_required"}
-		}
-	case provideroperations.EffectEndEpisode:
+	case provideroperations.EffectCloseSubscriptions:
+		return e.closeSubscriptions(ctx, input)
+	case provideroperations.EffectRevokePublication, provideroperations.EffectRemoveParticipant, provideroperations.EffectEndEpisode:
 	case provideroperations.EffectStartRecording:
 		if input.RecordingID.IsZero() {
 			return ExecutionResult{Outcome: provideroperations.OutcomeTerminalFailure, Reason: "recording_id_required"}

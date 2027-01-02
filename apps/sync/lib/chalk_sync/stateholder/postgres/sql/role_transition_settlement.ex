@@ -1,6 +1,7 @@
 defmodule ChalkSync.Stateholder.Postgres.SQL.RoleTransitionSettlement do
   @moduledoc false
 
+  alias ChalkSync.Stateholder.OperationTable
   alias ChalkSync.Stateholder.Postgres.SQL.ExternalOperationColumns
 
   def apply_role_transition_child do
@@ -8,11 +9,19 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.RoleTransitionSettlement do
     update sync_external_operations
     set status = 'applied', completed_at = now(), last_error_code = null
     where tenant_id = $1 and space_id = $2 and episode_id = $3
-      and external_operation_id = $4 and operation_name = 'role_transition_source_stop'
+      and external_operation_id = $4 and operation_name in (#{role_stop_names()})
       and status = 'pending'
     returning parent_external_operation_id
     """
   end
+
+  defp role_stop_names,
+    do:
+      Enum.map_join(
+        OperationTable.role_stop_names(),
+        ", ",
+        &"'#{OperationTable.stored_name(&1)}'"
+      )
 
   def lock_role_transition_parent do
     """

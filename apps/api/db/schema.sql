@@ -2350,7 +2350,7 @@ create table sync_external_operations (
         'recording_capture_ready', 'recording_capture_stopped', 'recording_capture_failed',
         'participant_leave', 'end_episode', 'extend_episode', 'tenant_assign_roles', 'tenant_set_deadline',
         'tenant_end_episode', 'maximum_episode_duration_expired',
-        'role_transition_cleanup', 'role_transition_source_stop'
+        'role_transition_cleanup', 'role_transition_source_stop', 'role_transition_subscription_stop'
     )),
     check (source is null or source in ('microphone', 'camera', 'screen')),
     check ((actor_participant_id is null) = (actor_generation is null)),
@@ -2376,10 +2376,12 @@ create table sync_external_operations (
     ),
     check (producing_traceparent is not null or producing_tracestate is null),
     check (attempt_count between 0 and 100),
-    check (
+    constraint sync_external_operations_parent_operation_check check (
         (operation_name = 'role_transition_cleanup' and parent_external_operation_id is null and source is null)
         or (operation_name = 'role_transition_source_stop' and parent_external_operation_id is not null and source is not null)
-        or (operation_name not in ('role_transition_cleanup', 'role_transition_source_stop') and parent_external_operation_id is null)
+        or (operation_name = 'role_transition_subscription_stop' and parent_external_operation_id is not null and source is null)
+        or (operation_name not in ('role_transition_cleanup', 'role_transition_source_stop', 'role_transition_subscription_stop')
+            and parent_external_operation_id is null)
     ),
     check (
         (
@@ -4065,7 +4067,7 @@ create table provider_operation_receipts (
         operation_id ~ '^[A-Za-z0-9_-]{16,128}$'
     ),
     constraint provider_operation_receipts_effect_check check (effect in (
-        'media.grant_publication', 'media.revoke_publication',
+        'media.grant_publication', 'media.revoke_publication', 'media.close_subscriptions',
         'media.remove_participant', 'media.end_episode',
         'recording.start', 'recording.stop'
     )),
@@ -4100,7 +4102,7 @@ create table provider_operation_receipts (
             and recording_id is null
         )
         or (
-            effect = 'media.remove_participant'
+            effect in ('media.close_subscriptions', 'media.remove_participant')
             and participant_id is not null
             and publication_source is null
             and recording_id is null

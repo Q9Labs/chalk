@@ -9,7 +9,9 @@ defmodule ChalkSync.ExternalOperationConsumer.Execution do
   alias ChalkSync.Stateholder
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.ExternalOperation
+  alias ChalkSync.Stateholder.OperationTable
   alias ChalkSync.Telemetry
+  require OperationTable
 
   @max_attempts 100
   # The database sets the time after the lane reads the clock, so the lane wakes a little later.
@@ -54,16 +56,19 @@ defmodule ChalkSync.ExternalOperationConsumer.Execution do
 
   defp settle(
          _episode,
-         %{name: :role_transition_source_stop} = operation,
+         %{name: name} = operation,
          {:terminal_failure, reason},
          _finalize
-       ),
-       do: keep_source_stop_pending(operation, reason)
+       )
+       when OperationTable.is_role_stop_name(name),
+       do: keep_role_stop_pending(operation, reason)
 
   defp settle(episode, operation, {:terminal_failure, reason}, finalize),
     do: finalize_terminal_failure(episode, operation, reason, finalize)
 
-  defp settle(_episode, %{name: :role_transition_source_stop}, :pending, _finalize), do: :pending
+  defp settle(_episode, %{name: name}, :pending, _finalize)
+       when OperationTable.is_role_stop_name(name),
+       do: :pending
 
   defp settle(episode, operation, :pending, finalize) do
     if operation.attempt_count >= @max_attempts,
@@ -79,12 +84,12 @@ defmodule ChalkSync.ExternalOperationConsumer.Execution do
     end
   end
 
-  # A person lost the right to publish, so Sync asks the SFU to stop the source until the SFU
-  # confirms. Giving up would leave the source live with nothing left to revoke it, and a failed
+  # A person lost the right to publish or to receive, so Sync asks the SFU to stop it until the SFU
+  # confirms. Giving up would leave the media flowing with nothing left to stop it, and a failed
   # stop would reject a role change that has already taken effect.
-  defp keep_source_stop_pending(operation, reason) do
+  defp keep_role_stop_pending(operation, reason) do
     Logger.warning(
-      "sync external operation source stop stays pending: " <>
+      "sync external operation role stop stays pending: " <>
         "operation=#{operation.external_operation_id} reason=#{reason}"
     )
 

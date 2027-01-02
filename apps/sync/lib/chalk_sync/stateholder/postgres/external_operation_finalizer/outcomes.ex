@@ -3,6 +3,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Outcomes do
   Apply one external operation outcome: confirmed facts, failures and obsolete targets.
   """
 
+  alias ChalkSync.Stateholder.OperationTable
   alias ChalkSync.Stateholder.Postgres.ExternalOperationDecision
   alias ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Admission
   alias ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.ConfirmedFact
@@ -12,6 +13,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Outcomes do
   alias ChalkSync.Stateholder.Postgres.PublicationFences
   alias ChalkSync.Stateholder.Postgres.Recording
   alias ChalkSync.Stateholder.Postgres.RoleTransitionSettlement
+  require OperationTable
 
   def finalize_pending_operation(
         connection,
@@ -103,10 +105,11 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Outcomes do
   def finalize_pending_operation(
         connection,
         episode,
-        %{name: :role_transition_source_stop} = external,
+        %{name: name} = external,
         _state,
         {:confirmed, _provider}
-      ) do
+      )
+      when OperationTable.is_role_stop_name(name) do
     RoleTransitionSettlement.settle_child(
       connection,
       episode,
@@ -119,10 +122,11 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Outcomes do
   def finalize_pending_operation(
         connection,
         episode,
-        %{name: :role_transition_source_stop} = external,
+        %{name: name} = external,
         _state,
         {:applied, _name, _payload}
-      ) do
+      )
+      when OperationTable.is_role_stop_name(name) do
     RoleTransitionSettlement.settle_child(
       connection,
       episode,
@@ -132,16 +136,17 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Outcomes do
     ExternalOperationDecision.build(%{external | status: :applied}, :original)
   end
 
-  # The role change has already taken effect, so a source stop that failed would leave the host
-  # reading "failed" about a change that happened and the source live.
+  # The role change has already taken effect, so a stop that failed would leave the host
+  # reading "failed" about a change that happened and the media flowing.
   def finalize_pending_operation(
         connection,
         _episode,
-        %{name: :role_transition_source_stop},
+        %{name: name},
         _state,
         {:failed, _reason}
-      ),
-      do: Postgrex.rollback(connection, {:error, :source_stop_cannot_fail})
+      )
+      when OperationTable.is_role_stop_name(name),
+      do: Postgrex.rollback(connection, {:error, :role_stop_cannot_fail})
 
   def finalize_pending_operation(connection, episode, external, state, {:failed, reason})
       when is_atom(reason) do
