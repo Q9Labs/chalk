@@ -80,3 +80,16 @@ it("gives up after about three minutes of waiting with a failure that says the c
     client.dispose();
   }
 });
+
+it("fails a join at once when the call is full, without asking for access again", async () => {
+  const full = () => Response.json({ error: { code: "episode.participant_limit_reached", message: "This call is full" } }, { status: 409 });
+  const { client, time, asked } = waitingClient(full);
+  try {
+    await expect(client.join({ microphone: false, camera: false })).rejects.toMatchObject({ code: "episode.participant_limit_reached", recoverable: false });
+    expect(asked()).toBe(1);
+    expect(time.waits.filter((ms) => ms >= 1000)).toEqual([]);
+    expect(client.getSnapshot().connection).toMatchObject({ status: "failed", lastError: { code: "episode.participant_limit_reached" } });
+  } finally {
+    client.dispose();
+  }
+});

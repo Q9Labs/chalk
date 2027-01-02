@@ -1539,7 +1539,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
+            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "episode.participant_limit_reached", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
           },
           "429": {
             "content": {
@@ -1674,7 +1674,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
+            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "episode.participant_limit_reached", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
           },
           "429": {
             "content": {
@@ -1832,7 +1832,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["access.media_proof_expired", "episode.capacity_exceeded", "episode.not_active", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
+            "x-chalk-error-codes": ["access.media_proof_expired", "episode.capacity_exceeded", "episode.not_active", "episode.participant_limit_reached", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
           },
           "413": {
             "content": {
@@ -2002,7 +2002,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
+            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "episode.participant_limit_reached", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
           },
           "413": {
             "content": {
@@ -2285,7 +2285,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
+            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "episode.participant_limit_reached", "media.client_unsupported", "request.idempotency_conflict", "tenant.live_episode_limit_reached"]
           },
           "413": {
             "content": {
@@ -10228,7 +10228,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "identity.kind_conflict", "media.client_unsupported", "participant.not_active", "request.idempotency_conflict"]
+            "x-chalk-error-codes": ["episode.capacity_exceeded", "episode.not_active", "episode.participant_limit_reached", "identity.kind_conflict", "media.client_unsupported", "participant.not_active", "request.idempotency_conflict"]
           },
           "413": {
             "content": {
@@ -10449,7 +10449,7 @@
               }
             },
             "description": "Conflict",
-            "x-chalk-error-codes": ["media.client_unsupported", "participant.connection_superseded", "participant.generation_mismatch", "participant.media_replacement_pending"]
+            "x-chalk-error-codes": ["episode.participant_limit_reached", "media.client_unsupported", "participant.connection_superseded", "participant.generation_mismatch", "participant.media_replacement_pending"]
           },
           "413": {
             "content": {
@@ -21129,6 +21129,7 @@
                     "invalid_state",
                     "invalid_access",
                     "access_unavailable",
+                    "participant_limit_reached",
                     "permission_denied",
                     "device_not_found",
                     "device_busy",

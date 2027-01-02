@@ -1,5 +1,5 @@
 import type { AccessGrant, GetAccess, PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { arrivalErrorCode, arriveRetryingEndingEpisode, createChalkPublicClient, createPublicSpaceSession, entranceStep, isTerminalArrivalError } from "@q9labsai/chalk-client/invites";
+import { arrivalErrorCode, arriveRetryingEndingEpisode, createChalkPublicClient, createPublicSpaceSession, entranceStep, isCallFullError, isTerminalArrivalError } from "@q9labsai/chalk-client/invites";
 import { isTestLab } from "../../modules/test-lab";
 import { clearArrival, loadArrival, persistArrival, type StoredSpaceArrival } from "./arrival-store";
 import { parseSpaceLink, type SpaceRoute } from "./space-link";
@@ -67,8 +67,18 @@ export type SpaceArrivalStep =
 export async function prepareSpaceArrival(context: ArrivalContext): Promise<SpaceArrivalStep> {
   context.onOperation?.("arrive", "observed");
   const stored = await loadArrival(context.route.spaceInviteToken);
-  const resumed = stored ? await resumeStoredArrival({ ...context, credential: stored }) : undefined;
-  return resumed ?? arriveAsNewParticipant(context);
+  return orFull(context, async () => (stored ? await resumeStoredArrival({ ...context, credential: stored }) : undefined) ?? (await arriveAsNewParticipant(context)));
+}
+
+/** Runs one arrival request and answers `full` when the call has no room, so the full-call page shows at once. */
+async function orFull({ route, onOperation }: ArrivalContext, arrive: () => Promise<SpaceArrivalStep>): Promise<SpaceArrivalStep> {
+  try {
+    return await arrive();
+  } catch (cause) {
+    if (!isCallFullError(cause) && arrivalErrorCode(cause) !== "episode.capacity_exceeded") throw cause;
+    onOperation?.("arrive", "failed");
+    return { state: "full", spaceName: route.spaceName ?? route.space };
+  }
 }
 
 /** Resumes the stored arrival while the server still knows it. One that has ended is forgotten, and the result is undefined. */
@@ -85,26 +95,22 @@ async function resumeStoredArrival(context: ArrivalContext & { readonly credenti
 }
 
 async function arriveAsNewParticipant(context: ArrivalContext): Promise<SpaceArrivalStep> {
-  const { apiBaseURL, route, displayName, onOperation } = context;
-  try {
-    const arrived = await arriveRetryingEndingEpisode(() => publicClient(apiBaseURL).arriveBySpacePublicInvite({ displayName, spaceInviteToken: route.spaceInviteToken }));
-    const credential = storedArrival(arrived, { slug: route.space, spaceInviteToken: route.spaceInviteToken });
-    await persistArrival(credential);
-    return arrivalStep(arrived, { ...context, credential });
-  } catch (cause) {
-    if (arrivalErrorCode(cause) !== "episode.capacity_exceeded") throw cause;
-    onOperation?.("arrive", "failed");
-    return { state: "full", spaceName: route.spaceName ?? route.space };
-  }
+  const { apiBaseURL, route, displayName } = context;
+  const arrived = await arriveRetryingEndingEpisode(() => publicClient(apiBaseURL).arriveBySpacePublicInvite({ displayName, spaceInviteToken: route.spaceInviteToken }));
+  const credential = storedArrival(arrived, { slug: route.space, spaceInviteToken: route.spaceInviteToken });
+  await persistArrival(credential);
+  return arrivalStep(arrived, { ...context, credential });
 }
 
 /** Checks a knocking arrival once more, after the `retryAfterMs` its last step asked for. */
 export async function waitForAdmission(context: ArrivalContext & { readonly credential: StoredSpaceArrival }): Promise<SpaceArrivalStep> {
   const { apiBaseURL, credential } = context;
-  const status = await publicClient(apiBaseURL, credential.guestCredential).getSpacePublicInviteArrival({ arrivalHandle: credential.arrivalHandle, guestCredential: credential.guestCredential });
-  // An admitted arrival without access gets it by arriving again with the same handle.
-  if (entranceStep(status).state === "admitted_without_access") return resumeArrival(context);
-  return arrivalStep(status, context);
+  return orFull(context, async () => {
+    const status = await publicClient(apiBaseURL, credential.guestCredential).getSpacePublicInviteArrival({ arrivalHandle: credential.arrivalHandle, guestCredential: credential.guestCredential });
+    // An admitted arrival without access gets it by arriving again with the same handle.
+    if (entranceStep(status).state === "admitted_without_access") return resumeArrival(context);
+    return arrivalStep(status, context);
+  });
 }
 
 async function resumeArrival(context: ArrivalContext & { readonly credential: StoredSpaceArrival }): Promise<SpaceArrivalStep> {

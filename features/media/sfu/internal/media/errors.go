@@ -18,7 +18,8 @@ var (
 	ErrUnsupportedOperation = errors.New("unsupported operation")
 	ErrDraining             = errors.New("node is draining")
 
-	errEpisodeFull = fmt.Errorf("%w: the Episode is full", ErrCapacityExceeded)
+	// errEpisodeFull names its reason, so the API can tell the person the call is full instead of asking them to wait.
+	errEpisodeFull = labeled{fmt.Errorf("%w: the Episode is full", ErrCapacityExceeded), RefusedEpisodeFull}
 	errNodeFull    = fmt.Errorf("%w: the node packet budget is reserved", ErrCapacityExceeded)
 	// errCaptureLimit refuses a capture session past the Episode's capture limit.
 	errCaptureLimit = fmt.Errorf("%w: the Episode holds the most capture sessions", ErrCapacityExceeded)
@@ -31,26 +32,26 @@ var (
 	errAdmissionClosed = fmt.Errorf("%w: the node admits no new Episodes", ErrCapacityExceeded)
 )
 
-// invalidRequest is an ErrInvalidRequest that also names why, so the trail can say it without
-// exporting the message, which quotes what the peer sent.
-type invalidRequest struct {
+// labeled is a failure that also names why, so the trail and the answer can say it without
+// exporting the message, which may quote what the peer sent.
+type labeled struct {
 	error
 	reason string
 }
 
-func (e invalidRequest) Unwrap() error { return e.error }
+func (e labeled) Unwrap() error { return e.error }
 
 // Invalid refuses a request as malformed. The reason is a short snake_case label from the node's
 // own code, never built from the request: it is the one part of the failure that leaves the node.
 func Invalid(reason, format string, args ...any) error {
-	return invalidRequest{fmt.Errorf("%w: "+format, append([]any{ErrInvalidRequest}, args...)...), reason}
+	return labeled{fmt.Errorf("%w: "+format, append([]any{ErrInvalidRequest}, args...)...), reason}
 }
 
-// ReasonOf is the label Invalid gave a failure, or "" when the failure has none.
+// ReasonOf is the label a failure carries, or "" when it has none.
 func ReasonOf(err error) string {
-	var invalid invalidRequest
-	if errors.As(err, &invalid) {
-		return invalid.reason
+	var named labeled
+	if errors.As(err, &named) {
+		return named.reason
 	}
 	return ""
 }

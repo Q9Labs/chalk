@@ -42,6 +42,19 @@ func TestACallRefusedWhileRoomStartsIsToldHowLongToWait(t *testing.T) {
 	}
 }
 
+// A full call answers 409 episode.participant_limit_reached with no Retry-After, from every route a person joins by, so no
+// client waits for room that only comes back when somebody leaves.
+func TestAFullCallSaysSoAndAsksNobodyToWait(t *testing.T) {
+	full := fmt.Errorf("join: %w: %w", mediaplane.ErrEpisodeFull, mediaplane.ErrProviderRateLimited)
+	for name, rules := range map[string]errorRules{"episodes": episodeLifecycleRules, "public invites": publicInviteRules} {
+		response := httptest.NewRecorder()
+		writeAPIError(response, rules.apiError(full))
+		if response.Code != http.StatusConflict || response.Header().Get("Retry-After") != "" || !strings.Contains(response.Body.String(), `"episode.participant_limit_reached"`) {
+			t.Errorf("%s answered %d %s with Retry-After %q, want 409 episode.participant_limit_reached and none", name, response.Code, response.Body, response.Header().Get("Retry-After"))
+		}
+	}
+}
+
 // A browser reads Retry-After from a cross-origin answer only when CORS exposes it, so a call waiting for room waits
 // as long as the API asked instead of the SDK's default.
 func TestBrowsersCanReadHowLongToWait(t *testing.T) {

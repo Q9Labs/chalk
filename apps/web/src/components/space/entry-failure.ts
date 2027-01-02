@@ -1,7 +1,7 @@
-import { AccessMediaProofRejectedError, ArrivalUnavailableError, MediaCapacityWaitError, MediaUnavailableError, SpacePublicInviteUnavailableError } from "@q9labsai/chalk-client";
+import { AccessMediaProofRejectedError, ArrivalUnavailableError, MediaCapacityWaitError, MediaUnavailableError, SpacePublicInviteUnavailableError, isCallFullError } from "@q9labsai/chalk-client";
 import { browserSaysOnline } from "../../lib/online";
 
-export type EntryFailure = { readonly message: string; readonly retryable: boolean; readonly retryLabel?: string; readonly reason?: "declined" | "expired"; /** Nothing answered, so a lost network may be why. */ readonly unreachable?: true | undefined };
+export type EntryFailure = { readonly message: string; readonly retryable: boolean; readonly retryLabel?: string; readonly reason?: "declined" | "expired" | "full"; /** Nothing answered, so a lost network may be why. */ readonly unreachable?: true | undefined };
 
 export const neutralSpaceError = "This Space is unavailable. Please check the invite link and try again.";
 
@@ -14,7 +14,7 @@ export function declinedFailure(state: string): EntryFailure {
 
 export function resumeFailure(cause: unknown): EntryFailure {
   if (cause instanceof AccessMediaProofRejectedError) return { message: "Could not return to this call. It may be open in another tab or device. Join as a new participant to continue here.", retryable: true, retryLabel: "Join as a new participant" };
-  if (cause instanceof MediaUnavailableError) return entryFailure(cause);
+  if (cause instanceof MediaUnavailableError || isCallFullError(cause)) return entryFailure(cause);
   if (!browserSaysOnline()) return connectionFailure(cause);
   return { message: "Could not return to the Episode. Check your access before joining again.", retryable: true };
 }
@@ -25,6 +25,7 @@ export function entryFailure(cause: unknown): EntryFailure {
 
 /** Generated public-invite errors keep their contract code across Promise rejection. */
 function contractFailure(cause: unknown): EntryFailure | undefined {
+  if (isCallFullError(cause)) return { message: "This call is full", retryable: true, reason: "full" };
   if (cause instanceof SpacePublicInviteUnavailableError) return { message: "This invite link is unavailable. Ask the host for a new link.", retryable: false };
   if (cause instanceof ArrivalUnavailableError) return { message: "Your request to join is no longer available. Open the invite link and join again.", retryable: false };
   if (cause instanceof MediaUnavailableError) return { message: "Calls are unavailable right now. Try again in a few minutes.", retryable: true };

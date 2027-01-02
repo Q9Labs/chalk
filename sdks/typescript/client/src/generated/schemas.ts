@@ -1715,6 +1715,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
             "invalid_state",
             "invalid_access",
             "access_unavailable",
+            "participant_limit_reached",
             "permission_denied",
             "device_not_found",
             "device_busy",
@@ -5514,6 +5515,25 @@ export const EpisodeNotFoundErrorSchema = EpisodeNotFoundErrorWireSchema.pipe(
   }),
 );
 
+export class EpisodeParticipantLimitReachedError extends Schema.TaggedErrorClass<EpisodeParticipantLimitReachedError>()("EpisodeParticipantLimitReachedError", {
+  error: Schema.Struct({
+    code: Schema.Literal("episode.participant_limit_reached"),
+    message: Schema.String,
+  }),
+}) {}
+export const EpisodeParticipantLimitReachedErrorWireSchema = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.Literal("episode.participant_limit_reached"),
+    message: Schema.String,
+  }),
+});
+export const EpisodeParticipantLimitReachedErrorSchema = EpisodeParticipantLimitReachedErrorWireSchema.pipe(
+  Schema.decodeTo(EpisodeParticipantLimitReachedError, {
+    decode: SchemaGetter.transform((wire) => ({ _tag: "EpisodeParticipantLimitReachedError", ...wire })),
+    encode: SchemaGetter.transform((error) => ({ error: error.error })),
+  }),
+);
+
 export class IdentityKindConflictError extends Schema.TaggedErrorClass<IdentityKindConflictError>()("IdentityKindConflictError", {
   error: Schema.Struct({
     code: Schema.Literal("identity.kind_conflict"),
@@ -7953,6 +7973,7 @@ export const AdmitEpisodeParticipantErrorSchema = Schema.Union([
   EpisodeInvalidIdErrorSchema,
   EpisodeNotActiveErrorSchema,
   EpisodeNotFoundErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   IdentityKindConflictErrorSchema,
   IdentityKindForbiddenErrorSchema,
   MediaCapacityWaitErrorSchema,
@@ -8013,6 +8034,7 @@ export const ArriveBySpacePublicInviteErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
@@ -8176,6 +8198,7 @@ export const CreatePublicSpaceErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
@@ -8612,6 +8635,7 @@ export const GetSpacePublicInviteArrivalErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
@@ -8787,6 +8811,7 @@ export const IssueAccessGrantErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
   EpisodeInvalidIdErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaTokenExpiredErrorSchema,
@@ -8841,6 +8866,7 @@ export const LeaveSpacePublicInviteArrivalErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
@@ -9096,6 +9122,7 @@ export const RefreshSpacePublicInviteAccessErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  EpisodeParticipantLimitReachedErrorSchema,
   MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,

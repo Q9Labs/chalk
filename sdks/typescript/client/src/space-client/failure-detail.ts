@@ -6,6 +6,7 @@ const ICE_BLOCKED_DETAIL = "Your network or VPN is blocking the call connection.
 const FAILURE_DETAILS: Readonly<Partial<Record<ErrorCode, string>>> = {
   "access.invalid": "Access to this call was rejected. Refresh the page and try again.",
   "access.unavailable": "Couldn’t get access to the call. Try again.",
+  "episode.participant_limit_reached": "Ask the host to make room, then try again.",
   "connection.sync_start_failed": "Couldn’t reach the call service. Try again.",
   "connection.sync_hello_timeout": "The call service did not respond in time. Try again.",
   "connection.sync_recovery_exhausted": "You’re disconnected from the call. Rejoin to continue.",

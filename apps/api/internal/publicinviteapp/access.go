@@ -114,54 +114,6 @@ func NewAccessPort(config AccessConfig) (publicinvites.Access, error) {
 	}, nil
 }
 
-func (a accessPort) GrantPublicAccess(ctx context.Context, input publicinvites.PublicAccessInput) (publicinvites.PublicAccessGrant, error) {
-	arrival := input.Arrival
-	// An authenticated arrival can collect its approved grant before it has a
-	// media proof. Reuse the admitted Participant and provider connection.
-	if arrival.State == publicinvites.ArrivalAdmitted {
-		return a.resumePublicAccess(ctx, arrival, input.MediaClients, false)
-	}
-	var result episodes.PublicJoinResult
-	var err error
-	if input.Admission != nil {
-		result, err = a.episodes.FindPublic(ctx, episodes.PublicAccessInput{
-			TenantID: arrival.TenantID, SpaceID: arrival.SpaceID, AccountID: arrival.AccountID,
-			IdentityMode: string(arrival.IdentityMode), EpisodeID: input.Admission.EpisodeID,
-			ParticipantID: input.Admission.ParticipantID, ParticipantGeneration: input.Admission.ParticipantGeneration,
-		})
-		if errors.Is(err, episodes.ErrEpisodeNotActive) || errors.Is(err, episodes.ErrEpisodeNotFound) || errors.Is(err, episodes.ErrParticipantNotActive) {
-			return publicinvites.PublicAccessGrant{}, publicinvites.ErrArrivalUnavailable
-		}
-	} else {
-		pendingArrivalID := utilities.ID{}
-		if input.RequireAdmission != "" {
-			pendingArrivalID = arrival.ArrivalHandle
-		}
-		role := input.Role
-		if role == "" {
-			role = publicinvites.PublicRoleCollaborator
-		}
-		result, err = a.episodes.JoinPublic(ctx, episodes.PublicJoinInput{
-			PendingArrivalID: pendingArrivalID,
-			AdmissionMode:    string(input.RequireAdmission),
-			TenantID:         arrival.TenantID, SpaceID: arrival.SpaceID, AccountID: arrival.AccountID,
-			IdentityMode: string(arrival.IdentityMode), DisplayName: arrival.DisplayName,
-			Role:    role,
-			Request: episodes.Request{Key: arrival.IdempotencyKey, Fingerprint: arrival.IdempotencyFingerprint},
-
-			MediaClients: input.MediaClients,
-		})
-	}
-	if err != nil {
-		return publicinvites.PublicAccessGrant{}, err
-	}
-	ready, err := a.waitReady(ctx, result)
-	if err != nil {
-		return publicinvites.PublicAccessGrant{}, err
-	}
-	return a.issue(ctx, arrival, ready, input.MediaClients, false, false)
-}
-
 func (a accessPort) RefreshPublicAccess(ctx context.Context, input publicinvites.PublicAccessInput) (publicinvites.PublicAccessGrant, error) {
 	arrival := input.Arrival
 	if arrival.Provider == "" || arrival.ProviderSubject == "" {

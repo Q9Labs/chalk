@@ -75,7 +75,7 @@
     "apps/api/internal/providerbridge/service.go": 329,
     "apps/api/internal/providerbridge/sfu_executor.go": 506,
     "apps/api/internal/provideroperations/types.go": 523,
-    "apps/api/internal/publicinviteapp/access.go": 439,
+    "apps/api/internal/publicinviteapp/access.go": 391,
     "apps/api/internal/publicinvites/lifecycle_worker.go": 346,
     "apps/api/internal/publicinvites/types.go": 573,
     "apps/api/internal/recordercapture/coordinator.go": 752,

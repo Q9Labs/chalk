@@ -83,24 +83,29 @@ export class AccessUnavailableError extends Error {
   constructor(
     status: number,
     readonly retryAfterMs?: number,
+    /** Room comes back only when somebody leaves, so a join fails at once instead of waiting. */
+    readonly callFull?: true,
   ) {
     super(`Access grant request failed with HTTP ${status}`);
     this.name = "AccessUnavailableError";
   }
 }
+/** The API error code for a join the call has no room for. */
+export const CALL_FULL_CODE = "episode.participant_limit_reached";
 async function requireSuccessfulResponse(response: Response): Promise<void> {
   if (response.ok) return;
   const status = response.status;
   if (status === 408 || status === 425 || status === 429 || status >= 500) throw new AccessUnavailableError(status, await capacityWaitOfResponse(response));
-  if (status === 409) {
-    const body: unknown = await response.json().catch(() => null);
-    const code = conflictResponseCode(body);
-    if (code === "participant.media_replacement_pending") throw new AccessUnavailableError(status);
-    if (code === "participant.connection_superseded") throw new AccessGrantError(undefined, "connection_superseded");
-  }
+  if (status === 409) throwConflict(responseErrorCode(await response.json().catch(() => null)));
   throw new AccessGrantError(`Access grant request failed with HTTP ${status}`);
 }
-function conflictResponseCode(body: unknown): unknown {
+function throwConflict(code: unknown): void {
+  if (code === CALL_FULL_CODE) throw new AccessUnavailableError(409, undefined, true);
+  if (code === "participant.media_replacement_pending") throw new AccessUnavailableError(409);
+  if (code === "participant.connection_superseded") throw new AccessGrantError(undefined, "connection_superseded");
+}
+/** The `error.code` of an API error body. */
+export function responseErrorCode(body: unknown): unknown {
   return typeof body === "object" && body !== null && "error" in body && typeof body.error === "object" && body.error !== null && "code" in body.error ? body.error.code : undefined;
 }
 export function parseParsedAccessGrant(value: unknown): ParsedAccessGrant {

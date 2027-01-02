@@ -221,7 +221,7 @@ function SpaceExperience(
   if (connection.status === "failed" && !keepsCallOnFailure(connection.lastError?.code)) {
     return (
       <StatusSurface
-        phase="failed"
+        phase={connection.lastError?.code === "episode.participant_limit_reached" ? "full" : "failed"}
         callName={callName}
         {...statusFailure(connection.lastError)}
         reason={connection.lastError?.code === "access.invalid" ? connection.lastError.message : undefined}

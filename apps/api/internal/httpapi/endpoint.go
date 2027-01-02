@@ -324,7 +324,7 @@ func errorAsAPIError(err error) (APIError, bool) {
 	if errors.As(err, &apiErr) {
 		return apiErr, true
 	}
-	return capacityWaitAPIError(err)
+	return roomAPIError(err)
 }
 
 func decodeJSONBody[Request any](r *http.Request) (Request, error) {

@@ -32,7 +32,7 @@ func TestClassifyAcceptsANodeThatSendsNoReason(t *testing.T) {
 // status and reason stay on the error for the request log.
 func TestAJoinTheNodeRefusesForRoomWaitsForRoom(t *testing.T) {
 	refused := classify(http.StatusTooManyRequests, []byte(`{"error":{"code":"capacity_exceeded","message":"x","detail":"node_full"}}`))
-	err := waitForRoom(refused)
+	err := refusedForRoom(refused)
 	var wait *mediaplane.CapacityWaitError
 	if !errors.As(err, &wait) || wait.RetryAfter != joinRoomWait || !errors.Is(err, mediaplane.ErrCapacityWait) {
 		t.Fatalf("err %v, want a capacity wait of %s", err, joinRoomWait)
@@ -42,7 +42,26 @@ func TestAJoinTheNodeRefusesForRoomWaitsForRoom(t *testing.T) {
 		t.Fatalf("upstream %+v, want 429 node_full", upstream)
 	}
 	other := classify(http.StatusTooManyRequests, []byte(`{"error":{"code":"forbidden","message":"x"}}`))
-	if err := waitForRoom(other); err != other {
+	if err := refusedForRoom(other); err != other {
 		t.Fatalf("a 429 that is not a refusal for room became %v", err)
+	}
+}
+
+// A node that says the Episode is full makes the refusal final: waiting does not help until somebody leaves.
+func TestAJoinTheNodeRefusesBecauseTheEpisodeIsFullDoesNotWait(t *testing.T) {
+	err := refusedForRoom(classify(http.StatusTooManyRequests, []byte(`{"error":{"code":"capacity_exceeded","message":"x","detail":"episode_full"}}`)))
+	if !errors.Is(err, mediaplane.ErrEpisodeFull) || errors.Is(err, mediaplane.ErrCapacityWait) {
+		t.Fatalf("err %v, want the Episode is full and no capacity wait", err)
+	}
+	if upstream, ok := mediaplane.UpstreamOf(err); !ok || upstream.UpstreamDetail() != "episode_full" {
+		t.Fatalf("upstream %+v, want episode_full kept for the request log", upstream)
+	}
+}
+
+// During a rolling deploy an older node sends no detail, and the join keeps waiting for room as before.
+func TestAnOlderNodesRefusalForRoomStillWaits(t *testing.T) {
+	err := refusedForRoom(classify(http.StatusTooManyRequests, []byte(`{"error":{"code":"capacity_exceeded","message":"x"}}`)))
+	if !errors.Is(err, mediaplane.ErrCapacityWait) || errors.Is(err, mediaplane.ErrEpisodeFull) {
+		t.Fatalf("err %v, want a capacity wait", err)
 	}
 }

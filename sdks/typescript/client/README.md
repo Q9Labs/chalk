@@ -52,7 +52,7 @@ server-only state from `getAccessRefreshState`. Chalk selects media replacement
 when recovery needs it and retains healthy media for ordinary refresh and Sync
 recovery. No conditional is needed.
 
-HTTP 408, 425, 429, and 5xx responses, network failures, and provider timeouts are `access.unavailable` (recoverable). Scheduled refresh retries these failures while retaining the current grant. Other non-OK responses (including 401 and 403) and malformed grants are `access.invalid`. Initial join does not automatically retry unavailable Access: show the failure and let the person check their network and try again. Return the `Response` unchanged so Chalk can classify its status; throwing a generic error for every non-OK response loses that distinction.
+HTTP 408, 425, 429, and 5xx responses, network failures, and provider timeouts are `access.unavailable` (recoverable). Scheduled refresh retries these failures while retaining the current grant. Other non-OK responses (including 401 and 403) and malformed grants are `access.invalid`. A 409 with `episode.participant_limit_reached` means the call is full: the join fails at once with that code and is not retried, because room comes back only when somebody leaves. Initial join does not automatically retry unavailable Access: show the failure and let the person check their network and try again. Return the `Response` unchanged so Chalk can classify its status; throwing a generic error for every non-OK response loses that distinction.
 
 ## Server SDK operations
 
@@ -159,6 +159,7 @@ Events are `participantJoined`, `participantLeft`, `episodeEnded`, `screenShareS
 | --------------------------------------------------------- | ------------------------------------- |
 | Rejected or invalid access grant                          | `access.invalid`                      |
 | Access provider unavailable                               | `access.unavailable`                  |
+| The call is full                                          | `episode.participant_limit_reached`   |
 | Sync could not start                                      | `connection.sync_start_failed`        |
 | Sync hello/recovery handshake missed the startup deadline | `connection.sync_hello_timeout`       |
 | SFU/ICE media startup                                     | `connection.media_start_failed`       |

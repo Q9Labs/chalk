@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Chalk` shows the full-call page as soon as a join is refused because the call is full. The page no longer names a number of people.
 - An app that embeds the SDK ships about half the JavaScript: the client SDK no longer pulls in all of the `effect` library. Chalk's own app went from 10.7 MB to 5.1 MB (Android, minified).
 
 ## 6.6.11
