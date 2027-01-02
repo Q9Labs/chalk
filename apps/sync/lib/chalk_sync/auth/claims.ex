@@ -6,6 +6,8 @@ defmodule ChalkSync.Auth.Claims do
   Current authorization is still checked against the Stateholder.
   """
 
+  alias ChalkSync.Contract.GeneratedV1
+
   @enforce_keys [:tenant_id, :space_id]
   defstruct [
     :tenant_id,
@@ -35,12 +37,12 @@ defmodule ChalkSync.Auth.Claims do
           capabilities: [String.t()]
         }
 
-  @capabilities ~w(publishAudio publishVideo publishScreen subscribe raiseHand renameSelf sendChat sendReaction drawWhiteboard manageWhiteboard manageAdmission assignRoles muteOthers stopVideoOthers stopScreenOthers requestMediaOthers removeParticipant manageRecording startEpisode extendEpisode endEpisode manageMembers clearSpaceContent focus.view focus.manage focus.exempt)
+  @capabilities GeneratedV1.capabilities()
 
   @spec valid_authorization?(term(), term()) :: boolean()
   def valid_authorization?(role, capabilities) do
     is_binary(role) and byte_size(role) in 1..64 and role == String.trim(role) and
-      is_list(capabilities) and length(capabilities) <= 26 and
+      is_list(capabilities) and length(capabilities) <= length(@capabilities) and
       Enum.uniq(capabilities) == capabilities and Enum.all?(capabilities, &(&1 in @capabilities))
   end
 end

@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/capabilities"
 	"github.com/q9labs/chalk/apps/api/internal/config"
-	"github.com/q9labs/chalk/apps/api/internal/spaces"
 )
 
 func TestDashboardParticipantCanReenterWithoutReusingOldAdmission(t *testing.T) {
@@ -45,7 +45,7 @@ func TestDashboardParticipantCanReenterWithoutReusingOldAdmission(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	for _, role := range spaces.DefaultRoles() {
+	for _, role := range capabilities.DefaultRoles() {
 		if _, err := tx.Exec(ctx, `insert into space_roles(id,tenant_id,space_id,name,capabilities) values($1,$2,$3,$4,$5)`, uuid(accountTenantIntegrationID(t)), uuid(tenantID), uuid(spaceID), role.Name, role.Capabilities); err != nil {
 			t.Fatal(err)
 		}

@@ -917,6 +917,10 @@ export const RejectionReasonSchema = Schema.Union([
 export const RetryableErrorCodeSchema = Schema.Union([Schema.Literal("overloaded"), Schema.Literal("server_draining"), Schema.Literal("dependency_unavailable"), Schema.Literal("decision_unavailable"), Schema.Literal("external_operation_pending")]);
 export const ProtocolErrorCodeSchema = Schema.Union([Schema.Literal("protocol_error"), Schema.Literal("invalid_frame"), Schema.Literal("unsupported_protocol")]);
 
+const UniqueCapabilityArraySchema = Schema.Array(CapabilitySchema).check(
+  Schema.isMaxLength(26),
+  Schema.makeFilter((capabilities) => (uniqueStrings(capabilities) ? undefined : { path: [], issue: "must contain unique capabilities" })),
+);
 export const ParticipantSchema = Schema.Struct({
   participant_id: UuidSchema,
   display_name: boundedUtf8String(256, 1),
@@ -925,17 +929,10 @@ export const ParticipantSchema = Schema.Struct({
   role: boundedUtf8String(64, 1).check(Schema.makeFilter((value) => (value.length > 0 && value === value.trim() ? undefined : { path: [], issue: "must be non-empty without surrounding whitespace" }))),
   identity_kind: Schema.optional(Schema.Union([Schema.Literal("user"), Schema.Literal("agent"), Schema.Literal("guest")])),
   description: Schema.optional(boundedUtf8String(320, 1)),
-  capabilities: Schema.Array(CapabilitySchema).check(
-    Schema.isMaxLength(26),
-    Schema.makeFilter((capabilities) => (uniqueStrings(capabilities) ? undefined : { path: [], issue: "must contain unique capabilities" })),
-  ),
+  capabilities: UniqueCapabilityArraySchema,
 }).check(exactKeysWithOptional(["participant_id", "display_name", "hand_raised", "admission_revision", "role", "capabilities"], ["identity_kind", "description"]));
 export const AdmissionRequestSchema = Schema.Struct({ admission_request_id: UuidSchema, participant_id: UuidSchema, display_name: boundedUtf8String(256, 1), role: RoleSchema, expires_at_ms: PositiveIntegerSchema }).check(
   exactKeys(["admission_request_id", "participant_id", "display_name", "role", "expires_at_ms"]),
-);
-const UniqueCapabilityArraySchema = Schema.Array(CapabilitySchema).check(
-  Schema.isMaxLength(26),
-  Schema.makeFilter((capabilities) => (uniqueStrings(capabilities) ? undefined : { path: [], issue: "must contain unique capabilities" })),
 );
 const RoleCapabilitiesSchema = Schema.Record(RoleSchema, UniqueCapabilityArraySchema);
 const RecordingSchema = Schema.Struct({ recording_id: UuidSchema, status: Schema.Union([Schema.Literal("starting"), Schema.Literal("recording"), Schema.Literal("stopping"), Schema.Literal("stopped"), Schema.Literal("failed")]), failure_code: Schema.NullOr(boundedUtf8String(96, 1)) }).check(

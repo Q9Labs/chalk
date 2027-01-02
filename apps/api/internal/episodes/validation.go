@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/q9labs/chalk/apps/api/internal/calllength"
+	"github.com/q9labs/chalk/apps/api/internal/capabilities"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -214,12 +215,12 @@ func validateRoleCapabilities(input map[string][]string) (map[string][]string, e
 	result := make(map[string][]string, len(input))
 	for role, values := range input {
 		roleName, err := utilities.RequiredString(role)
-		if err != nil || !utf8.ValidString(roleName) || len(roleName) > 128 || len(values) > len(validCapabilities) {
+		if err != nil || !utf8.ValidString(roleName) || len(roleName) > 128 {
 			return nil, ErrInvalidRoleCapabilities
 		}
 		seen := make(map[string]struct{}, len(values))
 		for _, capability := range values {
-			if _, ok := validCapabilities[capability]; !ok {
+			if !capabilities.Known(capability) {
 				return nil, ErrInvalidRoleCapabilities
 			}
 			if _, duplicate := seen[capability]; duplicate {
@@ -227,7 +228,7 @@ func validateRoleCapabilities(input map[string][]string) (map[string][]string, e
 			}
 			seen[capability] = struct{}{}
 		}
-		for _, capability := range capabilityOrder {
+		for _, capability := range capabilities.All() {
 			if _, ok := seen[capability]; ok {
 				result[roleName] = append(result[roleName], capability)
 			}

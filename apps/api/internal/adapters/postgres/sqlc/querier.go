@@ -712,7 +712,6 @@ type Querier interface {
 	ScreenAnnotationEnabled(ctx context.Context, defaultEnabled bool) (bool, error)
 	ScrubRecordingPresentationBaselineContent(ctx context.Context, arg ScrubRecordingPresentationBaselineContentParams) error
 	ScrubRecordingPresentationSourceContent(ctx context.Context, arg ScrubRecordingPresentationSourceContentParams) error
-	SeedDefaultSpaceRoles(ctx context.Context, arg SeedDefaultSpaceRolesParams) error
 	SetMediaPlaneKillSwitch(ctx context.Context, paused bool) error
 	SetPresentingDocumentInventory(ctx context.Context, arg SetPresentingDocumentInventoryParams) (int64, error)
 	SetRecordingCaptureConnectionActiveCommand(ctx context.Context, arg SetRecordingCaptureConnectionActiveCommandParams) (int64, error)

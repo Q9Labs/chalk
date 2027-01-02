@@ -16,6 +16,7 @@ export {
   type ReactNativeWebSocketCloseEvent,
   type ReactNativeWebSocketConstructor,
 } from "./react-native";
+export type { V1Capability } from "../generated/capabilities";
 export { V1SyncClient, V1SyncError } from "./v1-client";
 export { createV1SyncClient, type CreateV1SyncClientOptions } from "./v1-create";
 export { decodeV1ClientFrame, decodeV1ServerFrame, encodeV1ClientFrame } from "./v1-codec";
@@ -28,7 +29,6 @@ export type {
   V1AdmissionTarget,
   V1AdmissionRequest,
   V1AssignableRole,
-  V1Capability,
   V1ClientMediaPlane,
   V1CommandResult,
   V1ConnectionPhase,

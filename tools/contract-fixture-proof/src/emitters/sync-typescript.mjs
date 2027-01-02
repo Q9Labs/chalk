@@ -164,7 +164,7 @@ function renderTypeScript(contract) {
       JSON.stringify(Object.keys(contract.snapshot.admissionRequests.items).map(snakeCase)) +
       "))) return false;",
     "  const roleCapabilities = value.role_capabilities;",
-    "  if (!isObject(roleCapabilities) || Object.keys(roleCapabilities).length === 0 || !Object.values(roleCapabilities).every((capabilities) => Array.isArray(capabilities) && uniqueStrings(capabilities) && capabilities.length <= 26)) return false;",
+    `  if (!isObject(roleCapabilities) || Object.keys(roleCapabilities).length === 0 || !Object.values(roleCapabilities).every((capabilities) => Array.isArray(capabilities) && uniqueStrings(capabilities) && capabilities.length <= ${contract.capabilities.length})) return false;`,
     "  if (value.recording !== null && ((value.recording.status === 'failed') !== (value.recording.failure_code !== null))) return false;",
     "  const participantIds = new Set<unknown>();",
     "  for (const participant of value.participants) {",
@@ -317,9 +317,9 @@ function renderTypeScript(contract) {
     `export const RetryableErrorCodeSchema = ${renderLiteralUnion(contract.retryableError.codes)};`,
     `export const ProtocolErrorCodeSchema = ${renderLiteralUnion(contract.error.code)};`,
     "",
+    `const UniqueCapabilityArraySchema = Schema.Array(CapabilitySchema).check(Schema.isMaxLength(${contract.capabilities.length}), Schema.makeFilter((capabilities) => uniqueStrings(capabilities) ? undefined : { path: [], issue: 'must contain unique capabilities' }));`,
     `export const ParticipantSchema = Schema.Struct({ ${participantSchemaFields} }).check(exactKeysWithOptional(${JSON.stringify(participantRequiredKeys)}, ${JSON.stringify(participantOptionalKeys)}));`,
     "export const AdmissionRequestSchema = Schema.Struct({ admission_request_id: UuidSchema, participant_id: UuidSchema, display_name: boundedUtf8String(256, 1), role: RoleSchema, expires_at_ms: PositiveIntegerSchema }).check(exactKeys(['admission_request_id', 'participant_id', 'display_name', 'role', 'expires_at_ms']));",
-    "const UniqueCapabilityArraySchema = Schema.Array(CapabilitySchema).check(Schema.isMaxLength(26), Schema.makeFilter((capabilities) => uniqueStrings(capabilities) ? undefined : { path: [], issue: 'must contain unique capabilities' }));",
     "const RoleCapabilitiesSchema = Schema.Record(RoleSchema, UniqueCapabilityArraySchema);",
     "const RecordingSchema = Schema.Struct({ recording_id: UuidSchema, status: " +
       renderLiteralUnion(contract.snapshot.recording.fields.status) +
@@ -571,7 +571,7 @@ function snapshotMode(modes) {
 }
 
 function participantFieldSchema(name, field) {
-  const schema = name === "capabilities" ? "Schema.Array(CapabilitySchema).check(Schema.isMaxLength(26), Schema.makeFilter((capabilities) => uniqueStrings(capabilities) ? undefined : { path: [], issue: 'must contain unique capabilities' }))" : renderFieldSchema(field);
+  const schema = name === "capabilities" ? "UniqueCapabilityArraySchema" : renderFieldSchema(field);
   return schema;
 }
 

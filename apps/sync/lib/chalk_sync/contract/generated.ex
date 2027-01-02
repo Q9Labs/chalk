@@ -948,6 +948,48 @@ defmodule ChalkSync.Contract.GeneratedV1 do
     "focus.manage",
     "focus.exempt"
   ]
+  @default_role_capabilities %{
+    "owner" => [
+      "publishAudio",
+      "publishVideo",
+      "publishScreen",
+      "subscribe",
+      "raiseHand",
+      "renameSelf",
+      "sendChat",
+      "sendReaction",
+      "drawWhiteboard",
+      "manageWhiteboard",
+      "manageAdmission",
+      "assignRoles",
+      "muteOthers",
+      "stopVideoOthers",
+      "stopScreenOthers",
+      "requestMediaOthers",
+      "removeParticipant",
+      "manageRecording",
+      "startEpisode",
+      "extendEpisode",
+      "endEpisode",
+      "manageMembers",
+      "clearSpaceContent",
+      "focus.view",
+      "focus.manage",
+      "focus.exempt"
+    ],
+    "collaborator" => [
+      "publishAudio",
+      "publishVideo",
+      "publishScreen",
+      "subscribe",
+      "raiseHand",
+      "renameSelf",
+      "sendChat",
+      "sendReaction",
+      "drawWhiteboard"
+    ],
+    "observer" => ["subscribe", "sendReaction"]
+  }
   @terminal_reasons ["episode_ended", "participant_inactive", "stale_participant_generation"]
   @rejection_reasons [
     "episode_ended",
@@ -1053,6 +1095,8 @@ defmodule ChalkSync.Contract.GeneratedV1 do
   def client_commands, do: @client_commands
   def client_operations, do: @client_operations
   def limits, do: @limits
+  def capabilities, do: @capabilities
+  def default_role_capabilities, do: @default_role_capabilities
   def device_kinds, do: @device_kinds
   def close_code(code), do: Map.get(@close_codes, code)
   def metadata, do: @metadata
@@ -1560,7 +1604,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
   defp valid_admission_request?(_request, _role_capabilities), do: false
   defp valid_role_capabilities?(roles) when is_map(roles), do: map_size(roles) > 0 and
       Enum.all?(roles, fn {role, values} -> bounded_string?(role, 1, 64) and is_list(values) and
-      unique_list?(values) and length(values) <= 26 and Enum.all?(values,
+      unique_list?(values) and length(values) <= length(@capabilities) and Enum.all?(values,
       &(&1 in @capabilities)) end)
   defp valid_role_capabilities?(_roles), do: false
   defp valid_recording?(nil), do: true

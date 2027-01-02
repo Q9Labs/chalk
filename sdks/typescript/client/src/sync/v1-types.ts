@@ -2,40 +2,11 @@ import type { TelemetrySink } from "../telemetry/types";
 import type { TransportDiagnostic } from "../transport-diagnostics";
 import type { ParticipantDeviceKind } from "./device-kind";
 import type { PageLifecycle } from "./link-watch";
+import type { V1Capability } from "../generated/capabilities";
 import type { SetAdmissionPolicyCommandFrame, SyncV1ServerFrame } from "../generated/sync";
 import type { ClientMediaPlane, MediaPlaneOutcome, MediaPlaneResult, MediaPlaneTarget, MediaPublication, MediaSource } from "../media/plane";
 import type { ChalkChatReactionInput, ChalkChatReactions, ChalkChatMessage, ChalkChatPageResult, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent, ChalkSendChatMessageInput, ChalkSyncV1CollaborationCapability } from "../collaboration/types";
 import type { SyncClock, SyncIdGenerator, SyncLifecycle, SyncSocket, SyncWebSocketFactory } from "./types";
-/** `startEpisode`, `manageMembers` and `clearSpaceContent` are reserved: a role may hold them, and nothing checks them. */
-export const V1_CAPABILITIES = [
-  "publishAudio",
-  "publishVideo",
-  "publishScreen",
-  "subscribe",
-  "raiseHand",
-  "renameSelf",
-  "sendChat",
-  "sendReaction",
-  "drawWhiteboard",
-  "manageWhiteboard",
-  "manageAdmission",
-  "assignRoles",
-  "muteOthers",
-  "stopVideoOthers",
-  "stopScreenOthers",
-  "requestMediaOthers",
-  "removeParticipant",
-  "manageRecording",
-  "startEpisode",
-  "extendEpisode",
-  "endEpisode",
-  "manageMembers",
-  "clearSpaceContent",
-  "focus.view",
-  "focus.manage",
-  "focus.exempt",
-] as const;
-export type V1Capability = (typeof V1_CAPABILITIES)[number];
 // Roles are customer-defined; the wire accepts any non-empty role name.
 export type V1Role = string;
 export type V1IdentityKind = "user" | "agent" | "guest";

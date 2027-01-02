@@ -78,23 +78,6 @@ const (
 	AdmissionRequestLifetime                  = 5 * time.Minute
 )
 
-// Capability names are a closed wire vocabulary. Roles are customer-defined
-// names, so only their capability bundles are validated here.
-var capabilityOrder = []string{
-	"publishAudio", "publishVideo", "publishScreen", "subscribe", "raiseHand", "renameSelf",
-	"sendChat", "sendReaction", "drawWhiteboard", "manageWhiteboard", "manageAdmission", "assignRoles",
-	"muteOthers", "stopVideoOthers", "stopScreenOthers", "requestMediaOthers", "removeParticipant",
-	"manageRecording", "startEpisode", "extendEpisode", "endEpisode", "manageMembers", "clearSpaceContent", "focus.view", "focus.manage", "focus.exempt",
-}
-
-var validCapabilities = func() map[string]struct{} {
-	result := make(map[string]struct{}, len(capabilityOrder))
-	for _, capability := range capabilityOrder {
-		result[capability] = struct{}{}
-	}
-	return result
-}()
-
 type Repository interface {
 	ListLobbyParticipants(context.Context, utilities.ID, utilities.ID) ([]LobbyParticipant, error)
 	GetEpisodeAttendance(context.Context, utilities.ID, utilities.ID, utilities.ID) ([]AttendanceParticipant, error)

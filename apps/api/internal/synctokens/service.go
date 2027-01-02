@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/q9labs/chalk/apps/api/internal/capabilities"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -168,21 +169,13 @@ func validRole(value string) bool {
 	return value != "" && strings.TrimSpace(value) == value && utf8.ValidString(value) && len(value) <= 128
 }
 
-var validCapabilityNames = map[string]struct{}{
-	"publishAudio": {}, "publishVideo": {}, "publishScreen": {}, "subscribe": {}, "raiseHand": {}, "renameSelf": {},
-	"sendChat": {}, "sendReaction": {}, "drawWhiteboard": {}, "manageWhiteboard": {}, "manageAdmission": {}, "assignRoles": {},
-	"muteOthers": {}, "stopVideoOthers": {}, "stopScreenOthers": {}, "requestMediaOthers": {}, "removeParticipant": {},
-	"manageRecording": {}, "startEpisode": {}, "extendEpisode": {}, "endEpisode": {}, "manageMembers": {}, "clearSpaceContent": {},
-	"focus.view": {}, "focus.manage": {}, "focus.exempt": {},
-}
-
 func validCapabilities(values []string) bool {
 	seen := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		if value == "" || strings.TrimSpace(value) != value || !utf8.ValidString(value) || len(value) > 128 {
 			return false
 		}
-		if _, known := validCapabilityNames[value]; !known {
+		if !capabilities.Known(value) {
 			return false
 		}
 		if _, exists := seen[value]; exists {

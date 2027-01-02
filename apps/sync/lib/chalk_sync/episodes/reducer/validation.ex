@@ -3,14 +3,10 @@ defmodule ChalkSync.Episodes.Reducer.Validation do
   Shape checks for Episode state: names, roles, capabilities and the exact keys of a snapshot.
   """
 
+  alias ChalkSync.Contract.GeneratedV1
+
   @admission_policies ["open", "knock", "members_only"]
-  @capabilities ~w(
-    publishAudio publishVideo publishScreen subscribe raiseHand renameSelf sendChat
-    sendReaction drawWhiteboard manageWhiteboard manageAdmission assignRoles muteOthers
-    stopVideoOthers stopScreenOthers requestMediaOthers removeParticipant manageRecording
-    startEpisode extendEpisode endEpisode manageMembers clearSpaceContent focus.view focus.manage focus.exempt
-  )
-  @max_capabilities 26
+  @capabilities GeneratedV1.capabilities()
   @max_display_name_bytes 256
   @max_participants 500
   @max_role_bytes 64
@@ -18,7 +14,6 @@ defmodule ChalkSync.Episodes.Reducer.Validation do
 
   def max_participants, do: @max_participants
   def admission_policies, do: @admission_policies
-  def capabilities, do: @capabilities
 
   def valid_state?(state) do
     with true <- state.status in ["active", "ended"],
@@ -166,7 +161,7 @@ defmodule ChalkSync.Episodes.Reducer.Validation do
 
   defp valid_capabilities?(values) when is_list(values),
     do:
-      length(values) <= @max_capabilities and Enum.uniq(values) == values and
+      length(values) <= length(@capabilities) and Enum.uniq(values) == values and
         Enum.all?(values, &(&1 in @capabilities))
 
   defp valid_capabilities?(_values), do: false

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
+	"github.com/q9labs/chalk/apps/api/internal/capabilities"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/pagination"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
@@ -102,6 +103,7 @@ func createSpaceParams(input spaces.CreateSpaceInput) sqlc.CreateSpaceParams {
 		MaximumEpisodeDurationSeconds: input.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds:           input.LingerWindowSeconds,
 		CreatedByUserID:               uuid(input.CreatedByUserID),
+		DefaultRoles:                  defaultRolesJSON(),
 	}
 }
 
@@ -293,4 +295,10 @@ func (r SpaceRepository) AdoptStoredPlaneSetting(ctx context.Context, tenantID, 
 		return false, err
 	}
 	return rows == 1, nil
+}
+
+// defaultRolesJSON is the roles CreateSpace seeds. Plain strings always encode.
+func defaultRolesJSON() []byte {
+	data, _ := json.Marshal(capabilities.DefaultRoles())
+	return data
 }
