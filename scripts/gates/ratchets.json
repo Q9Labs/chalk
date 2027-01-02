@@ -166,7 +166,6 @@
     "scripts/recorder/analyze-media.mjs": 310,
     "scripts/recorder/boot-check.py": 679,
     "scripts/releases/github_release.py": 318,
-    "scripts/releases/media.py": 314,
     "scripts/releases/release.py": 644,
     "scripts/releases/test_release.py": 979,
     "sdks/typescript/client/scripts/real-browser-sync.mjs": 457,
