@@ -305,7 +305,7 @@ group by tenant_id, recording_id, source, error_code
 order by first_missed_at;
 
 -- name: ListRecordingCapturesToRepair :many
-select distinct misses.recording_id
+select distinct misses.tenant_id, misses.recording_id
 from recording_capture_misses misses
 join recording_pipelines pipelines on pipelines.recording_id = misses.recording_id and pipelines.tenant_id = misses.tenant_id
 where misses.repaired_at is null and misses.error_code not in ('limit', 'near_limit')
@@ -313,7 +313,9 @@ where misses.repaired_at is null and misses.error_code not in ('limit', 'near_li
 limit 50;
 
 -- name: RepairRecordingCapture :one
-select repair_recording_capture(sqlc.arg(recording_id)::uuid)::integer as repaired;
+select repair_recording_capture(recordings.id)::integer as repaired
+from recordings
+where recordings.id = sqlc.arg(recording_id) and recordings.tenant_id = sqlc.arg(tenant_id);
 
 -- name: GetRecordingDeleteWriteDrain :one
 select max(deadline)::timestamptz as deadline

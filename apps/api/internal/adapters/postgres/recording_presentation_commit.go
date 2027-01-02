@@ -68,6 +68,11 @@ func insertPreparedRecordingPresentation(ctx context.Context, queries recordingP
 			return recordingpresentation.ErrObjectFactsMismatch
 		}
 	}
+	return noteRecordingAssetLimit(ctx, queries, prepared)
+}
+
+// noteRecordingAssetLimit leaves a miss when the video had no room for something, or a warning when it is almost full.
+func noteRecordingAssetLimit(ctx context.Context, queries captureMissQuerier, prepared recordingpresentation.PreparedPresentation) error {
 	used := len(prepared.Assets)
 	if prepared.AssetsMissed {
 		used = recordingpresentation.MaximumAssets + 1

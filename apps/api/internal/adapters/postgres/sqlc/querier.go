@@ -404,7 +404,7 @@ type Querier interface {
 	// How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
 	// explains the removal wins, and a track without one is left out.
 	ListRecordingCaptureTrackEndings(ctx context.Context, arg ListRecordingCaptureTrackEndingsParams) ([]ListRecordingCaptureTrackEndingsRow, error)
-	ListRecordingCapturesToRepair(ctx context.Context) ([]pgtype.UUID, error)
+	ListRecordingCapturesToRepair(ctx context.Context) ([]ListRecordingCapturesToRepairRow, error)
 	ListRecordingCompletionRecoveryBundles(ctx context.Context, arg ListRecordingCompletionRecoveryBundlesParams) ([]ListRecordingCompletionRecoveryBundlesRow, error)
 	ListRecordingDeadLetters(ctx context.Context, arg ListRecordingDeadLettersParams) ([]RecordingJob, error)
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)
@@ -654,7 +654,7 @@ type Querier interface {
 	ReleaseRecordingReservation(ctx context.Context, arg ReleaseRecordingReservationParams) (ReleaseRecordingReservationRow, error)
 	ReleaseRecordingTranscriptionSource(ctx context.Context, arg ReleaseRecordingTranscriptionSourceParams) (RecordingTranscriptionSource, error)
 	RelinquishCaptureRecordingJob(ctx context.Context, arg RelinquishCaptureRecordingJobParams) (RelinquishCaptureRecordingJobRow, error)
-	RepairRecordingCapture(ctx context.Context, recordingID pgtype.UUID) (int32, error)
+	RepairRecordingCapture(ctx context.Context, arg RepairRecordingCaptureParams) (int32, error)
 	ReportRecordingCaptureMisses(ctx context.Context) ([]ReportRecordingCaptureMissesRow, error)
 	// Automatic capture completion queues the canonical MP4 export. Requests
 	// reuse it, or create it for retained on-demand captures. A

@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 )
 
@@ -22,16 +21,16 @@ func (q operationQuerier) ReportRecordingCaptureMisses(ctx context.Context) ([]s
 	return misses, err
 }
 
-func (q operationQuerier) ListRecordingCapturesToRepair(ctx context.Context) ([]pgtype.UUID, error) {
+func (q operationQuerier) ListRecordingCapturesToRepair(ctx context.Context) ([]sqlc.ListRecordingCapturesToRepairRow, error) {
 	startedAt := time.Now()
 	recordings, err := q.next.ListRecordingCapturesToRepair(ctx)
 	LogOperation(ctx, q.logger, "db.query", "ListRecordingCapturesToRepair", startedAt, err)
 	return recordings, err
 }
 
-func (q operationQuerier) RepairRecordingCapture(ctx context.Context, recordingID pgtype.UUID) (int32, error) {
+func (q operationQuerier) RepairRecordingCapture(ctx context.Context, arg sqlc.RepairRecordingCaptureParams) (int32, error) {
 	startedAt := time.Now()
-	repaired, err := q.next.RepairRecordingCapture(ctx, recordingID)
+	repaired, err := q.next.RepairRecordingCapture(ctx, arg)
 	LogOperation(ctx, q.logger, "db.query", "RepairRecordingCapture", startedAt, err)
 	return repaired, err
 }

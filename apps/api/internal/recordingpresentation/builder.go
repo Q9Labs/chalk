@@ -25,13 +25,6 @@ type assetMaterial struct {
 	Stored *ObjectFact
 }
 
-type builtPresentation struct {
-	Timeline Timeline
-	Assets   []assetMaterial
-	// AssetsMissed says that something was left out because the video already had MaximumAssets.
-	AssetsMissed bool
-}
-
 type scheduledEvent struct {
 	at       int64
 	priority int

@@ -315,7 +315,7 @@ func (q *Queries) GetTenantRecordingTombstone(ctx context.Context, arg GetTenant
 }
 
 const listRecordingCapturesToRepair = `-- name: ListRecordingCapturesToRepair :many
-select distinct misses.recording_id
+select distinct misses.tenant_id, misses.recording_id
 from recording_capture_misses misses
 join recording_pipelines pipelines on pipelines.recording_id = misses.recording_id and pipelines.tenant_id = misses.tenant_id
 where misses.repaired_at is null and misses.error_code not in ('limit', 'near_limit')
@@ -323,19 +323,24 @@ where misses.repaired_at is null and misses.error_code not in ('limit', 'near_li
 limit 50
 `
 
-func (q *Queries) ListRecordingCapturesToRepair(ctx context.Context) ([]pgtype.UUID, error) {
+type ListRecordingCapturesToRepairRow struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ListRecordingCapturesToRepair(ctx context.Context) ([]ListRecordingCapturesToRepairRow, error) {
 	rows, err := q.db.Query(ctx, listRecordingCapturesToRepair)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.UUID
+	var items []ListRecordingCapturesToRepairRow
 	for rows.Next() {
-		var recording_id pgtype.UUID
-		if err := rows.Scan(&recording_id); err != nil {
+		var i ListRecordingCapturesToRepairRow
+		if err := rows.Scan(&i.TenantID, &i.RecordingID); err != nil {
 			return nil, err
 		}
-		items = append(items, recording_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -780,11 +785,18 @@ func (q *Queries) QueueRecordingDeleteCleanupJobs(ctx context.Context, arg Queue
 }
 
 const repairRecordingCapture = `-- name: RepairRecordingCapture :one
-select repair_recording_capture($1::uuid)::integer as repaired
+select repair_recording_capture(recordings.id)::integer as repaired
+from recordings
+where recordings.id = $1 and recordings.tenant_id = $2
 `
 
-func (q *Queries) RepairRecordingCapture(ctx context.Context, recordingID pgtype.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, repairRecordingCapture, recordingID)
+type RepairRecordingCaptureParams struct {
+	RecordingID pgtype.UUID `json:"recording_id"`
+	TenantID    pgtype.UUID `json:"tenant_id"`
+}
+
+func (q *Queries) RepairRecordingCapture(ctx context.Context, arg RepairRecordingCaptureParams) (int32, error) {
+	row := q.db.QueryRow(ctx, repairRecordingCapture, arg.RecordingID, arg.TenantID)
 	var repaired int32
 	err := row.Scan(&repaired)
 	return repaired, err

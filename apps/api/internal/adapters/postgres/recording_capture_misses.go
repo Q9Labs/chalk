@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -22,8 +21,8 @@ var captureMisses, _ = otel.Meter("github.com/q9labs/chalk/apps/api/internal/rec
 type captureMissQuerier interface {
 	NoteRecordingLimit(context.Context, sqlc.NoteRecordingLimitParams) error
 	ReportRecordingCaptureMisses(context.Context) ([]sqlc.ReportRecordingCaptureMissesRow, error)
-	ListRecordingCapturesToRepair(context.Context) ([]pgtype.UUID, error)
-	RepairRecordingCapture(context.Context, pgtype.UUID) (int32, error)
+	ListRecordingCapturesToRepair(context.Context) ([]sqlc.ListRecordingCapturesToRepairRow, error)
+	RepairRecordingCapture(context.Context, sqlc.RepairRecordingCaptureParams) (int32, error)
 }
 
 // SettleCaptureMisses tells operators about each new miss, and saves again what is up now in the classes that still
@@ -35,13 +34,13 @@ func (r RecordingPipelineRepository) SettleCaptureMisses(ctx context.Context) er
 		return errors.Join(reportErr, fmt.Errorf("list recording captures to repair: %w", err))
 	}
 	for _, recording := range recordings {
-		repaired, err := r.queries.RepairRecordingCapture(ctx, recording)
+		repaired, err := r.queries.RepairRecordingCapture(ctx, sqlc.RepairRecordingCaptureParams{TenantID: recording.TenantID, RecordingID: recording.RecordingID})
 		if err != nil {
-			slog.ErrorContext(ctx, "recording capture could not be repaired", "event", "recording.capture_repair.failed", "recording_id", recording.String(), "error", err)
+			slog.ErrorContext(ctx, "recording capture could not be repaired", "event", "recording.capture_repair.failed", "recording_id", recording.RecordingID.String(), "error", err)
 			continue
 		}
 		if repaired > 0 {
-			slog.InfoContext(ctx, "recording capture repaired", "event", "recording.capture_repaired", "recording_id", recording.String(), "misses", repaired)
+			slog.InfoContext(ctx, "recording capture repaired", "event", "recording.capture_repaired", "recording_id", recording.RecordingID.String(), "misses", repaired)
 		}
 	}
 	return reportErr
