@@ -1,4 +1,5 @@
 import type { SyncClock } from "./types";
+import { syncAccessRefused } from "./v1-error";
 
 // Sync upgrades before authentication; hello and recovery run after open.
 const SYNC_DIAL_TIMEOUT_MS = 10_000;
@@ -40,10 +41,11 @@ export class SyncDialDeadline {
 
 /**
  * Starts the Sync token fetch while the socket dials instead of after it opens: on a slow link a refresh after open could outlast Sync's
- * hello deadline. A dial that fails never reads the result, so its rejection is held here; the next dial asks again.
+ * hello deadline. A dial that fails never reads the result, so its rejection is held here; the next dial asks again. A socket that
+ * opens after the fetch failed asks once more: the way is clear now, and giving that socket up would cost several seconds of backoff.
  */
-export function prefetchDialToken(token: () => string | Promise<string>): Promise<string> {
+export function prefetchDialToken(token: () => string | Promise<string>): () => Promise<string> {
   const pending = Promise.resolve().then(token);
   pending.catch(() => undefined);
-  return pending;
+  return () => pending.catch((error: unknown) => (syncAccessRefused(error) ? Promise.reject(error) : token()));
 }

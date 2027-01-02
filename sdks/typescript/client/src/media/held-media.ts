@@ -41,7 +41,9 @@ export function createHeldMedia(now: () => number): HeldMedia {
       if (window === undefined || window === seen) return;
       seen = window;
       const at = now();
-      if (live && (from === null || !awake(at) || window.window_ms > AWAKE_WINDOW_MS)) from = at;
+      const slept = !awake(at) || window.window_ms > AWAKE_WINDOW_MS;
+      if (!live && slept) from = null;
+      if (live && (from === null || slept)) from = at;
       seenAt = at;
     },
     renewing: () => {

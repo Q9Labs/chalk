@@ -29,8 +29,6 @@ export function fixture(options: { readonly grantLifetimeMs?: number; readonly r
     whenRestarted();
   };
   let syncGone = false;
-  let answersDials = false;
-  Object.assign(platform.sync, { dialNow: () => answersDials && syncPhase("live") });
   const createSync = (...input: Parameters<typeof platform.dependencies.createSyncClient>) => {
     calls.createSync += 1;
     return syncGone ? { ...platform.sync, start: async () => Promise.reject(new Error("Sync is unreachable")) } : platform.dependencies.createSyncClient(...input);
@@ -107,9 +105,14 @@ export function fixture(options: { readonly grantLifetimeMs?: number; readonly r
     bringSyncBack: () => {
       syncGone = false;
     },
-    /** Sync answers again, but its client only finds out when it is told to dial. */
-    syncAnswersDials: () => {
-      answersDials = true;
+    /** Sync goes away for a client that redials by itself, as the real one does. Once the returned call is made, its next dial gets through. */
+    loseSyncUntilDialed: () => {
+      let answers = false;
+      Object.assign(platform.sync, { restartTransport: () => {}, dialNow: () => answers && syncPhase("live") });
+      syncPhase("connecting");
+      return () => {
+        answers = true;
+      };
     },
     /** What the access service answers every refresh from now on. */
     answerRefresh: (answer: RefreshAnswer) => {

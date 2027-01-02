@@ -535,9 +535,9 @@ export class V1SyncClient implements V1CollaborationClient {
       });
     }, 0);
   }
-  async #authenticate(socket: V1Socket, pendingToken: Promise<string>): Promise<void> {
+  async #authenticate(socket: V1Socket, dialToken: () => Promise<string>): Promise<void> {
     try {
-      const token = await pendingToken;
+      const token = await dialToken();
       if (socket !== this.#socket) return;
       this.#phase = { phase: "recovering" };
       const baggage = baggageRejectingServers.has(this.#options.url) ? undefined : sessionBaggage();

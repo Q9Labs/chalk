@@ -51,11 +51,10 @@ describe("Working media carries the call through an outage (HeldCallSurvives)", 
     await test.run((lifecycle) =>
       Effect.gen(function* () {
         yield* wait(test.advance(1000));
-        test.loseSyncForGood();
-        test.syncPhase("connecting");
+        const answerDials = test.loseSyncUntilDialed();
         yield* wait(test.advance(OUTAGE_MS));
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "reconnecting", failure: null, connection: { media: "healthy" } });
-        test.syncAnswersDials();
+        answerDials();
         test.answerRefresh("replaced");
         yield* wait(test.advance(20000));
         expect(test.calls.restart).toBe(1);

@@ -186,7 +186,7 @@ describe("V1SyncClient", () => {
     let calls = 0;
     const { client, clock, sockets } = recordingClient({
       reconnectDelayMs: 1,
-      token: () => (++calls === 1 ? Promise.reject(Object.assign(new Error("Access grant request failed with HTTP 503"), { code: "access.unavailable" })) : Promise.resolve("token")),
+      token: () => (++calls <= 2 ? Promise.reject(Object.assign(new Error("Access grant request failed with HTTP 503"), { code: "access.unavailable" })) : Promise.resolve("token")),
     });
     await client.start();
     sockets[0]!.open();
