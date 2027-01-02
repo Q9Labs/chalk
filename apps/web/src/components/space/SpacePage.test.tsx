@@ -134,7 +134,7 @@ it("shows a guest the full-call page at once, and asks again only when they pres
   const full = () => Response.json({ error: { code: "episode.participant_limit_reached", message: "This call is full" } }, { status: 409 });
   await entry("access.media_proof_rejected", "design-lab", 401, () => (refusals-- > 0 ? full() : Response.json(freshArrival, { status: 201 })));
   await expectMessage("This call is full");
-  expect(document.body.textContent).toContain("There’s no room for anyone else right now.");
+  expect(document.body.textContent).toContain("Ask the host to make room, then try again.");
   expect(requests).toEqual(["fresh"]);
   const tryAgain = [...document.querySelectorAll("button")].find((button) => button.textContent === "Try again");
   await act(async () => tryAgain?.click());
