@@ -136,6 +136,8 @@
         "apps/api/internal/httpapi/sfu_publish_references.go",
         "apps/api/internal/httpapi/sfu_publish_refusal_test.go",
         "apps/api/internal/httpapi/sfu_signaling.go",
+        "apps/api/internal/httpapi/sfu_subscribe.go",
+        "apps/api/internal/httpapi/sfu_subscribe_test.go",
         "apps/api/internal/mediaplaneproviders",
         "apps/api/internal/mtls",
         "apps/api/internal/providerbridge",
