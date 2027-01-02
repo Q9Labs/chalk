@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { cleanupByRunId } from "./cleanup.mjs";
+import { cleanupByRunId, withOwnResources } from "./cleanup.mjs";
 
 const config = { api_url: "https://api.invalid", web_url: "https://web.invalid", api_key: "chalk_sk_test", tenant_id: "tenant-1" };
 const scratchDirs = [];
@@ -94,4 +94,26 @@ test("cleanup does not list Transcripts on a stack that has no Transcription", a
   };
   await withFetch(fake, () => cleanupByRunId({ ...config, transcription_disabled: true }, "run-no-transcription", directory));
   assert.ok(!calls.some((call) => call.endsWith("/transcripts")));
+});
+
+test("work disposes what it started and nothing else, also when it fails", async () => {
+  const gone = [];
+  const resource = (kind, dispose = async () => void gone.push(kind)) => ({ kind, dispose, force: () => void gone.push(`${kind} killed`) });
+  const run = { resources: [resource("held call")], cleanup: [] };
+  const joined = await withOwnResources(run, async () => {
+    run.resources.push(resource("first"), resource("second"));
+    return "joined";
+  });
+  assert.equal(joined, "joined");
+  assert.deepEqual(gone, ["second", "first"]);
+  const refused = withOwnResources(run, async () => {
+    run.resources.push(resource("third", () => Promise.reject(new Error("stuck"))));
+    throw new Error("HTTP 503");
+  });
+  await assert.rejects(refused, /HTTP 503/);
+  assert.deepEqual(gone, ["second", "first", "third killed"]);
+  assert.deepEqual(
+    run.resources.map(({ kind }) => kind),
+    ["held call"],
+  );
 });

@@ -710,10 +710,10 @@
     {
       "id": "workflow:rollback-rehearsal.yml#rehearse",
       "owner": "Release",
-      "catches": "A rollback to the previous cut that fails on a host of the production kind, such as an older controller that cannot read a newer pointer.",
+      "catches": "A release or a rollback on a host of the production kind that costs a live call a join, a seat, a second of sound or a piece of its Recording, or that fails, such as an older controller that cannot read a newer pointer.",
       "runs": ["weekly", "manual"],
       "blocks": "alert",
-      "minutes": 20,
+      "minutes": 45,
       "record": "unmeasured",
       "sample": "The rehearsal moved onto an on-demand host on 15 November; no run has been recorded there yet. Before that it ran through the Nightly host (a master run on 14 November passed)."
     },

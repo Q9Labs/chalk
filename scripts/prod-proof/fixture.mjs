@@ -49,6 +49,17 @@ export function installFixture({ speech, guest, tones = false, voiceGain, turns 
       return super.addTransceiver(track, options);
     }
   };
+  /** The receive and send counters of every connection the guest has open now. */
+  window.proofRtpRows = async () => {
+    const rows = [];
+    for (const connection of window.proofConnections) {
+      if (connection.connectionState === "closed") continue;
+      // A connection that closes between the state read and the stats read is being replaced; the next sample sees its successor.
+      const report = await connection.getStats().catch(() => new Map());
+      rows.push(...[...report.values()].filter(({ type }) => type === "inbound-rtp" || type === "outbound-rtp"));
+    }
+    return rows;
+  };
   const nativeCapture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   function cameraTrack() {
     const canvas = document.createElement("canvas");
