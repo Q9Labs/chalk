@@ -44,7 +44,10 @@ function drawFrame(before: Element): void {
   const field = nameFieldIn(frame);
   if (field) fillName(frame, field);
   // The hint can be missing for a person who is signed in. The app sends them on; take the guest entrance away already.
-  window.chalkEarlySession?.then((session) => session.ok && removeEntranceFrame(), () => undefined);
+  window.chalkEarlySession?.then(
+    (session) => session.ok && removeEntranceFrame(),
+    () => undefined,
+  );
   window.addEventListener("error", (event) => event.target instanceof HTMLScriptElement && event.target.type === "module" && appFailedToLoad(frame), true);
 }
 

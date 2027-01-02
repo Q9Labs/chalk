@@ -4,16 +4,16 @@ import { useTheme } from "../../lib/theme-context";
 import { LazyCallLimbo, LazyFailedEntry, warmLimbo } from "./lazy-limbo";
 import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readSpaceInviteToken, type JoinOptions } from "@q9labsai/chalk-client";
 import { listedRememberedDevices, PreJoinStep, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure } from "../../lib/chunkReload";
 import { takeAfterCallReload } from "../../lib/page-reload";
 import { browserSaysOnline, onceOnline } from "../../lib/online";
-import { nameFieldIn, readFrameName, removeEntranceFrame } from "../../entrance-boot/entrance-frame";
 import type * as CallSurface from "./SpaceCall";
 import { OfflineHold } from "./OfflineHold";
 import { displayNameStorageKey, savedDisplayName } from "./saved-name";
+import { useDisplayName } from "./useDisplayName";
 import { useEntrance } from "./useEntrance";
 import { useNetworkHold } from "./useNetworkHold";
 import { useLobbyParticipants } from "./useLobbyParticipants";
@@ -71,7 +71,6 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const reportFocusScope = useRef<HTMLDivElement>(null);
   const [reloadMarker] = useState(() => readInitialReloadMarker(slug ?? inviteCode));
   const [automaticName, setAutomaticName] = useState(savedDisplayName);
-  const [frameName] = useState(readFrameName);
   // A visitor who already chose devices in this browser skips the device step and joins with those devices, muted and with the camera off.
   const [rememberedDevices] = useState(() => readRememberedDevices());
   const [autoplayEntry] = useState(() => {
@@ -82,12 +81,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const resumeAutomatically = autoplayEntry.resume;
   const rememberedAutoArrival = autoplayEntry.arrive;
   const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: resumeAutomatically, stepOpen: !resumeAutomatically && !rememberedAutoArrival }));
-  const [displayName, setDisplayName] = useState(reloadMarker?.displayName ?? frameName?.name ?? automaticName);
+  const { displayName, setDisplayName, edited: nameEdited, typedEarly } = useDisplayName(automaticName, reloadMarker?.displayName);
   const [entranceSettings, setEntranceSettings] = useState<WebJoinSettings | null>(reloadMarker ? { displayName: reloadMarker.displayName, microphone: reloadMarker.microphone, camera: reloadMarker.camera } : null);
   const [callName, setCallName] = useState<string>();
   const autoArrivalAttempted = useRef(false);
   const resumeAttempted = useRef(false);
-  const nameEdited = useRef(frameName !== undefined);
   const [callSurface, setCallSurface] = useState<typeof CallSurface | null>(null);
   const session = entrance.phase === "admitted" ? entrance.joined.session : undefined;
   const subscribeReportAccess = useCallback((listener: () => void) => session?.subscribe(listener) ?? (() => undefined), [session]);
@@ -96,17 +94,6 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const ended = entrance.phase === "ended" ? entrance.call : undefined;
   const reportExpired = useReportCredentialExpired(ended?.reportExpiresAt ?? liveReportExpiresAt);
   const reportsAvailable = useProblemReports(publicAPIBaseURL(), session?.reloadMarker().tenantId ?? ended?.tenantId);
-  // The app draws over the entrance frame in this same paint. What the visitor typed there, and where the cursor is, carry on in the real field.
-  useLayoutEffect(() => {
-    const typed = readFrameName();
-    removeEntranceFrame();
-    if (!typed) return;
-    nameEdited.current = true;
-    setDisplayName(typed.name);
-    const field = typed.focused ? nameFieldIn(document) : null;
-    field?.focus({ preventScroll: true });
-    field?.setSelectionRange(...typed.selection);
-  }, []);
   const active = useRef(true);
   const arrivals = useRef<AbortController>(undefined);
   const keptAdmission = useRef<JoinedSpace>(undefined);
@@ -198,10 +185,9 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     },
     [client, defaultJoinOptions, inviteCode, latest, navigatePublicSpace, resumeReload, send, settle, slug],
   );
-  // The start page has asked already: a signed-in person never gets this far on it.
-  const mayBeSignedIn = Boolean(slug || inviteCode);
   useEffect(() => {
-    if (automaticName || reloadMarker || !mayBeSignedIn) return;
+    // The start page, which has no slug or code, has asked already: a signed-in person never gets this far on it.
+    if (automaticName || reloadMarker || !(slug || inviteCode)) return;
     let cancelled = false;
     void getAccount()
       .then((account) => {
@@ -214,7 +200,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     return () => {
       cancelled = true;
     };
-  }, [automaticName, mayBeSignedIn, reloadMarker]);
+  }, [automaticName, inviteCode, nameEdited, reloadMarker, setDisplayName, slug]);
   useEffect(() => {
     if (!rememberedAutoArrival || !rememberedDevices || autoArrivalAttempted.current) return;
     autoArrivalAttempted.current = true;
@@ -395,7 +381,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
             joining={current.phase !== "idle"}
             initialDevices={reloadMarker ? { microphone: reloadMarker.microphone, camera: reloadMarker.camera } : undefined}
             participants={lobbyParticipants}
-            accessCardClosed={frameName !== undefined}
+            accessCardClosed={typedEarly}
             onJoin={(devices: PreJoinJoinOptions) => start({ ...devices, displayName }, true)}
           />
         ) : (

@@ -76,7 +76,10 @@ async function showsTheEntranceBeforeTheApp(site, { theme, size, device }) {
     const shot = () => page.screenshot({ animations: "disabled", caret: "hide" });
     const where = `${path} on a ${size} in ${theme} mode`;
     // The site's stylesheet is held back too, so the frame has to look finished by itself.
-    await page.locator(FRAME).waitFor({ timeout: 5_000 }).catch(() => undefined);
+    await page
+      .locator(FRAME)
+      .waitFor({ timeout: 5_000 })
+      .catch(() => undefined);
     await page.evaluate(() => document.fonts.ready);
     const text = await page.evaluate(() => document.body?.innerText ?? "");
     for (const words of ["Join the call", "Your name", "Join call"]) assert.ok(text.includes(words), `${where} shows nothing before the app loads: expected "${words}", got ${JSON.stringify(text)}`);
