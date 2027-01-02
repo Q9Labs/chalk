@@ -78,9 +78,9 @@ One bounded run of live activity inside a Space. The dashboard calls it a sessio
 - Owns: per-participant attendance records (join/leave, role, published
   media), an immutable snapshot of Space config taken at start, and its
   artifacts.
-- Lifecycle: emerges when someone holding the start capability joins a Space
-  with no live Episode; an explicit `start_episode` call exists for ceremony
-  and warm-up but is never a prerequisite. Ends explicitly
+- Lifecycle: emerges when someone joins a Space with no live Episode. The
+  `start_episode` operation and the `startEpisode` capability are reserved:
+  the operation is refused and the capability decides nothing. Ends explicitly
   (capability-gated `end_episode`), naturally (last leave plus a configurable
   linger window, so a blip rejoin continues the same Episode), or by deadline
   (Space-configured default duration, capability-gated live extensions, hard

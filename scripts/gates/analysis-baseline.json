@@ -320,7 +320,7 @@
     "sdks/typescript/client/src/generated/sync.ts": [48, 44, 27, 24],
     "features/scorecard/contention.mjs": [65],
     "sdks/typescript/react/src/components/participants-panel/participant-options-menu.tsx": [38],
-    "tools/contract-fixture-proof/src/emitters/sync-contract.mjs": [59],
+    "tools/contract-fixture-proof/src/emitters/sync-contract.mjs": [58],
     "sdks/typescript/client/src/generated/whiteboard-v1.ts": [78, 44],
     "sdks/typescript/react/src/components/participants-panel/participant-row.tsx": [37],
     "sdks/typescript/react/src/components/participants-panel/ParticipantsPanel.tsx": [28, 27],
