@@ -71,8 +71,7 @@ export class AccessGrantError extends TypeError {
   readonly code = "access.invalid" as const;
   constructor(
     message = "Access grant is invalid",
-    /** `call_full`: room comes back only when somebody leaves, so a join fails at once instead of waiting. */
-    readonly reason?: "connection_superseded" | "call_full",
+    readonly reason?: "connection_superseded",
   ) {
     super(message);
     this.name = "AccessGrantError";
@@ -84,6 +83,8 @@ export class AccessUnavailableError extends Error {
   constructor(
     status: number,
     readonly retryAfterMs?: number,
+    /** Room comes back only when somebody leaves, so a join fails at once instead of waiting. */
+    readonly callFull?: true,
   ) {
     super(`Access grant request failed with HTTP ${status}`);
     this.name = "AccessUnavailableError";
@@ -99,7 +100,7 @@ async function requireSuccessfulResponse(response: Response): Promise<void> {
   throw new AccessGrantError(`Access grant request failed with HTTP ${status}`);
 }
 function throwConflict(code: unknown): void {
-  if (code === CALL_FULL_CODE) throw new AccessGrantError(undefined, "call_full");
+  if (code === CALL_FULL_CODE) throw new AccessUnavailableError(409, undefined, true);
   if (code === "participant.media_replacement_pending") throw new AccessUnavailableError(409);
   if (code === "participant.connection_superseded") throw new AccessGrantError(undefined, "connection_superseded");
 }

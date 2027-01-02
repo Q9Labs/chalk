@@ -8,7 +8,7 @@ import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Sub
 import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
-import { AccessGrantError, type ParsedAccessGrant } from "../access/grant";
+import { AccessGrantError, AccessUnavailableError, type ParsedAccessGrant } from "../access/grant";
 import { accessUnavailableMessage, waitingForRoom, waitingSnapshot, type CapacityWait } from "./room-wait";
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
@@ -1397,8 +1397,8 @@ function startFailure(code: LifecycleFailureCode, message: string): (cause: unkn
   return (cause) => (accessRejected(cause) ? lifecycleFailure("invalid_access", false, "Access was rejected", cause) : lifecycleFailure(code, true, message, cause));
 }
 function accessFailure({ code, cause }: ConnectionAccessFailure): ConnectionLifecycleFailure {
+  if (cause instanceof AccessUnavailableError && cause.callFull) return lifecycleFailure("participant_limit_reached", false, "This call is full", cause);
   if (code === "access.unavailable") return lifecycleFailure("access_unavailable", true, accessUnavailableMessage(cause), cause);
-  if (cause instanceof AccessGrantError && cause.reason === "call_full") return lifecycleFailure("participant_limit_reached", false, "This call is full", cause);
   return lifecycleFailure("invalid_access", false, connectionSuperseded(cause) ? "Access was rejected. Another tab or device may be using it. Rejoin explicitly to continue." : "Access was rejected", cause);
 }
 function connectionSuperseded(failure: unknown): boolean {
