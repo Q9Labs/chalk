@@ -159,7 +159,8 @@ with authorized_job as (
     where recordings.id = sqlc.arg(recording_id)
       and recordings.tenant_id = sqlc.arg(tenant_id)
       and recordings.status <> 'deleted'
-    for update of recordings
+    -- Still one reservation at a time, without blocking the rows that changes in the call add for this Recording.
+    for no key update of recordings
 ), next_values as (
     select
         greatest(

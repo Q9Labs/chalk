@@ -221,5 +221,8 @@ func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input re
 	if err := q.DeleteRecordingPresentedFiles(ctx, uuid(input.RecordingID)); err != nil {
 		return fmt.Errorf("delete recording presented files: %w", err)
 	}
+	if err := q.DeleteRecordingCaptureMisses(ctx, uuid(input.RecordingID)); err != nil {
+		return fmt.Errorf("delete recording capture misses: %w", err)
+	}
 	return nil
 }

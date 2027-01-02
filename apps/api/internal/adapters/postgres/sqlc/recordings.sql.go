@@ -51,6 +51,16 @@ func (q *Queries) CountActiveRecordingJobsForDelete(ctx context.Context, arg Cou
 	return column_1, err
 }
 
+const deleteRecordingCaptureMisses = `-- name: DeleteRecordingCaptureMisses :exec
+delete from recording_capture_misses
+where recording_id = $1
+`
+
+func (q *Queries) DeleteRecordingCaptureMisses(ctx context.Context, recordingID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecordingCaptureMisses, recordingID)
+	return err
+}
+
 const deleteRecordingMoments = `-- name: DeleteRecordingMoments :exec
 delete from recording_moments
 where recording_id = $1

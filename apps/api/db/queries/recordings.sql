@@ -279,6 +279,10 @@ where recording_id = sqlc.arg(recording_id);
 delete from recording_presented_files
 where recording_id = sqlc.arg(recording_id);
 
+-- name: DeleteRecordingCaptureMisses :exec
+delete from recording_capture_misses
+where recording_id = sqlc.arg(recording_id);
+
 -- name: GetRecordingDeleteWriteDrain :one
 select max(deadline)::timestamptz as deadline
 from (

@@ -156,6 +156,7 @@ type Querier interface {
 	DeleteExpiredMCPOAuthRequests(ctx context.Context, now pgtype.Timestamptz) (int64, error)
 	DeleteExpiredMCPOAuthTokens(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
+	DeleteRecordingCaptureMisses(ctx context.Context, recordingID pgtype.UUID) error
 	DeleteRecordingMoments(ctx context.Context, recordingID pgtype.UUID) error
 	DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error
 	DeleteRecordingPresentedFiles(ctx context.Context, recordingID pgtype.UUID) error
