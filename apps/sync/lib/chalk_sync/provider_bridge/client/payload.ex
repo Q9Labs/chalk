@@ -6,7 +6,7 @@ defmodule ChalkSync.ProviderBridge.Client.Payload do
   alias ChalkSync.RecordingPlane
   alias ChalkSync.UUID
 
-  @effects ~w(media.grant_publication media.revoke_publication media.remove_participant media.end_episode recording.start recording.stop)
+  @effects ~w(media.grant_publication media.revoke_publication media.close_subscriptions media.remove_participant media.end_episode recording.start recording.stop)
   @max_operation_id_bytes 128
   @recording_policy_snapshot_version "episode_config.v2"
   @sources ~w(microphone camera screen)

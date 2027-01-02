@@ -68,7 +68,7 @@ func adoptPublicationClass(t *testing.T, pool *pgxpool.Pool, tenantID, spaceID, 
 	t.Helper()
 	node := &classNode{open: map[mediaplane.ClosedSourceTrack]classTrack{}}
 	service := mediapublications.NewService(postgres.NewProviderOperationRepositoryWithPool(pool))
-	executor := providerbridge.NewSFUExecutor(service, nil).WithChalkSFU(classBinding{}, func(string, int64) (providerbridge.ChalkNode, error) { return node, nil })
+	executor := providerbridge.NewSFUExecutor(service, nil).WithChalkSFU(classBinding{postgres.NewEpisodeBindings(pool)}, func(string, int64) (providerbridge.ChalkNode, error) { return node, nil })
 	return &publicationClass{t: t, pool: pool, service: service, executor: executor, node: node, tenantID: tenantID, spaceID: spaceID, episodeID: episodeID}
 }
 
@@ -230,7 +230,8 @@ func capturePlans(pool *pgxpool.Pool) postgres.RecordingCapturePlanRepository {
 	return postgres.NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(sqlc.New(pool), pool, nil)
 }
 
-type classBinding struct{}
+// classBinding reads the seats from the database and names the one node of the test.
+type classBinding struct{ postgres.EpisodeBindings }
 
 func (classBinding) BindingOf(context.Context, utilities.ID, utilities.ID) (provider, node string, generation int64, err error) {
 	return mediaplane.ProviderChalkSFU.SettingName(), "node", 1, nil
@@ -244,15 +245,8 @@ type classTrack struct {
 // classNode holds the tracks a Chalk SFU node has open. Like the node, a revoke names only the tracks it closed itself.
 type classNode struct {
 	open map[mediaplane.ClosedSourceTrack]classTrack
-}
-
-func (n *classNode) openTracks() []string {
-	tracks := []string{}
-	for track := range n.open {
-		tracks = append(tracks, track.ConnectionID+"/"+track.MID)
-	}
-	slices.Sort(tracks)
-	return tracks
+	// received holds the MIDs of what each connection receives.
+	received map[string][]string
 }
 
 // drop ends the person's session the way a closed tab does, with nothing told to the API.
@@ -265,6 +259,9 @@ func (n *classNode) drop(person *classPerson) {
 }
 
 func (n *classNode) CloseTracks(_ context.Context, request mediaplane.CloseTracksRequest) (mediaplane.CloseTracksResponse, error) {
+	if request.ReceiveOnly {
+		return n.closeReceived(request)
+	}
 	already := true
 	for _, track := range request.Tracks {
 		key := mediaplane.ClosedSourceTrack{ConnectionID: request.ConnectionID, MID: track.Mid}

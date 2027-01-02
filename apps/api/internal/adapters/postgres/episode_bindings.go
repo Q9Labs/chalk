@@ -57,6 +57,23 @@ func (e EpisodeBindings) BindingOf(ctx context.Context, tenantID, episodeID util
 	return *provider, *node, generation, nil
 }
 
+// UnsubscribedConnection answers the media connection of an active seat whose role does not allow subscribe, and "" for
+// any other seat, including one that left or joined again since.
+func (e EpisodeBindings) UnsubscribedConnection(ctx context.Context, tenantID, episodeID, participantID utilities.ID, participantGeneration int64) (string, error) {
+	var connectionID string
+	err := e.db.QueryRow(ctx, `select media_connection_id from participants
+		where tenant_id = $1 and episode_id = $2 and id = $3 and generation = $4 and media_connection_generation = $4
+			and status = 'active' and media_connection_id is not null and not ('subscribe' = any(capabilities))`,
+		uuid(tenantID), uuid(episodeID), uuid(participantID), participantGeneration).Scan(&connectionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the seat's media connection: %w", err)
+	}
+	return connectionID, nil
+}
+
 func (e EpisodeBindings) CaptureSupported(ctx context.Context, tenantID, episodeID utilities.ID) error {
 	provider, _, _, err := e.BindingOf(ctx, tenantID, episodeID)
 	if err != nil {

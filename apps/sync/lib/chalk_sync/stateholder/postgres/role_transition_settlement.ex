@@ -7,7 +7,7 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionSettlement do
   alias ChalkSync.Stateholder.Postgres.SQL.RoleTransitionSettlement, as: SQL
   alias ChalkSync.UUID
 
-  # A source stop settles only as applied. The role change took effect when it was committed, so
+  # A role stop settles only as applied. The role change took effect when it was committed, so
   # no outcome may reject it afterwards; a stop Sync cannot finish stays pending.
   def settle_child(connection, episode, child_id) do
     params = Scope.episode(episode) ++ [Scope.uuid(child_id)]

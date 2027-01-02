@@ -26,6 +26,11 @@ defmodule ChalkSync.Live.MediaPlaneTestAdapter do
   end
 
   @impl true
+  def close_subscriptions(adapter, operation_id, episode, participant_id) do
+    call(adapter, :close_subscriptions, operation_id, [episode, participant_id])
+  end
+
+  @impl true
   def remove_participant(adapter, operation_id, episode, participant_id) do
     call(adapter, :remove_participant, operation_id, [episode, participant_id])
   end

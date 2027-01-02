@@ -106,7 +106,12 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner do
          publications,
          {:change, event, next_state}
        ) do
-    lost_sources = lost_publication_sources(policy, affected.role, affected.next_role)
+    lost_sources =
+      Enum.filter(
+        [:microphone, :camera, :screen],
+        &loses?(policy, affected, PublicationGrants.capability(&1))
+      )
+
     reservations = lock_publication_reservations(connection, identity.episode, affected)
 
     exercised_sources =
@@ -120,7 +125,9 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner do
       |> Enum.uniq()
       |> Enum.sort()
 
-    if exercised_sources == [] do
+    loses_subscribe = loses?(policy, affected, "subscribe")
+
+    if exercised_sources == [] and not loses_subscribe do
       CommandPersistence.commit(connection, identity, command, event, next_state)
     else
       Persist.persist_pending_role_transition(
@@ -130,7 +137,8 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner do
         event,
         next_state,
         affected,
-        exercised_sources
+        exercised_sources,
+        loses_subscribe
       )
     end
   end
@@ -142,15 +150,9 @@ defmodule ChalkSync.Stateholder.Postgres.RoleTransitionPlanner do
     |> Enum.map(&PublicationGrants.from_row/1)
   end
 
-  defp lost_publication_sources(policy, old_role, new_role) do
-    old = Map.get(policy.role_capabilities, old_role, [])
-    new = Map.get(policy.role_capabilities, new_role, [])
-
-    [:microphone, :camera, :screen]
-    |> Enum.filter(fn source ->
-      capability = PublicationGrants.capability(source)
-      capability in old and capability not in new
-    end)
+  defp loses?(policy, affected, capability) do
+    capability in Map.get(policy.role_capabilities, affected.role, []) and
+      capability not in Map.get(policy.role_capabilities, affected.next_role, [])
   end
 
   # A source is open while the registry still holds its publication id. A microphone muted in

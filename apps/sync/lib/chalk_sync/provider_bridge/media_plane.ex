@@ -113,6 +113,13 @@ defmodule ChalkSync.ProviderBridge.MediaPlane do
   end
 
   @impl true
+  def close_subscriptions(adapter, operation_id, episode, participant_id) do
+    operation(adapter, operation_id, episode, "media.close_subscriptions",
+      participant_id: participant_id
+    )
+  end
+
+  @impl true
   def remove_participant(adapter, operation_id, episode, participant_id) do
     operation(adapter, operation_id, episode, "media.remove_participant",
       participant_id: participant_id

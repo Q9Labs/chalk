@@ -2,6 +2,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer do
   @moduledoc false
 
   alias ChalkSync.Stateholder.ExternalOperation
+  alias ChalkSync.Stateholder.OperationTable
   alias ChalkSync.Stateholder.Postgres.Authority
   alias ChalkSync.Stateholder.Postgres.Control
   alias ChalkSync.Stateholder.Postgres.ExternalOperationDecision
@@ -11,6 +12,7 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer do
   alias ChalkSync.Stateholder.Postgres.PublicationFences
   alias ChalkSync.Stateholder.Postgres.Recording
   alias ChalkSync.Stateholder.Postgres.Transaction
+  require OperationTable
 
   @max_attempts 100
   @obsolete_target_errors [
@@ -147,9 +149,10 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer do
   defp settle_obsolete(
          connection,
          episode,
-         %{name: :role_transition_source_stop} = external,
+         %{name: name} = external,
          _reason
-       ),
+       )
+       when OperationTable.is_role_stop_name(name),
        do:
          Outcomes.finalize_pending_operation(
            connection,

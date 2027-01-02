@@ -66,6 +66,15 @@ defmodule ChalkSync.ExternalOperationConsumer.Dispatch do
   defp media_arguments(adapter, episode, %{name: :role_transition_source_stop} = operation),
     do: revoke_arguments(adapter, episode, operation, operation.source)
 
+  defp media_arguments(
+         adapter,
+         episode,
+         %{name: :role_transition_subscription_stop} = operation
+       ) do
+    {:close_subscriptions,
+     [adapter, operation.external_operation_id, episode, operation.target_participant_id]}
+  end
+
   defp media_arguments(adapter, episode, %{name: name} = operation)
        when name in [:remove_participant] do
     {:remove_participant,

@@ -35,7 +35,7 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.RoleTransitionPlanner do
       request_key, request_fingerprint, operation_name,
       target_participant_id, target_participant_generation, source, payload, control_revision
     ) values (
-      $1, $2, $3, $4, $5, $6, $7, 'role_transition_source_stop', $8, $9, $10, $11,
+      $1, $2, $3, $4, $5, $6, $7, $12, $8, $9, $10, $11,
       nextval('sync_source_control_revisions')
     )
     """

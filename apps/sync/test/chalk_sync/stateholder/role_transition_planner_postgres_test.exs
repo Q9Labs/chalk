@@ -1,6 +1,7 @@
 defmodule ChalkSync.Stateholder.RoleTransitionPlannerPostgresTest do
   use ExUnit.Case, async: false
 
+  alias ChalkSync.Episodes.Reducer
   alias ChalkSync.ExternalOperationConsumer.Execution
   alias ChalkSync.Live.MediaPlaneTestAdapter
   alias ChalkSync.Stateholder.Command
@@ -125,6 +126,70 @@ defmodule ChalkSync.Stateholder.RoleTransitionPlannerPostgresTest do
     assert {:ok, %{result: :committed}} = demote(host, target, "demote-nothing-open-01", [])
   end
 
+  # A role without subscribe may not see or hear the others. Sync does not know what a seat
+  # receives, so losing it always asks the SFU, and the role change is done once the SFU confirms.
+  test "a role change that takes subscribe away stops what the participant receives", %{
+    connection: connection
+  } do
+    %{episode: episode, identities: [host, target]} = seed_presenters(connection)
+
+    assert {:ok, %{result: :pending, external_operation_id: parent_id}} =
+             assign(host, target, "lose-subscribe-01", "presenter", [])
+
+    assert stop_sources(connection, episode, parent_id) == []
+    assert fenced_sources(connection, episode, target) == []
+
+    {:ok, adapter} = MediaPlaneTestAdapter.start_link()
+    MediaPlaneTestAdapter.put_outcome(adapter, :close_subscriptions, {:terminal_failure, :gone})
+    stop = claim_stop(connection, episode, parent_id, nil)
+
+    execute =
+      &Execution.execute_operation(episode, &1, {MediaPlaneTestAdapter, adapter}, nil, fn a,
+                                                                                          b,
+                                                                                          c ->
+        Postgres.finalize_operation(a, b, c)
+      end)
+
+    # It never gives up, because the role change has already taken effect.
+    assert :pending = execute.(%{stop | attempt_count: 100})
+    assert parent_status(connection, episode, parent_id) == "pending"
+
+    MediaPlaneTestAdapter.put_outcome(adapter, :close_subscriptions, :confirmed)
+    assert :confirmed = execute.(stop)
+    assert parent_status(connection, episode, parent_id) == "applied"
+
+    participant_id = target.participant_id
+
+    assert [
+             {:close_subscriptions, _, [^episode, ^participant_id]},
+             {:close_subscriptions, _, [^episode, ^participant_id]}
+           ] = MediaPlaneTestAdapter.calls(adapter)
+  end
+
+  test "a role change that gives subscribe stops nothing", %{connection: connection} do
+    %{identities: [host, target]} = seed_presenters(connection, "presenter")
+
+    assert {:ok, %{result: :committed}} =
+             assign(host, target, "gain-subscribe-01", "collaborator", [])
+  end
+
+  defp seed_presenters(connection, role \\ "collaborator") do
+    roles =
+      Map.put(Reducer.new(UUID.generate()).role_capabilities, "presenter", [
+        "publishAudio",
+        "publishScreen",
+        "publishVideo"
+      ])
+
+    fixture =
+      SyncPostgres.seed_episode(connection, 2, %{role_capabilities: roles}, %{
+        participants: [%{role: "owner"}, %{role: role, capabilities: roles[role]}]
+      })
+
+    on_exit(fn -> SyncPostgres.cleanup(connection, fixture.episode) end)
+    fixture
+  end
+
   defp publication(identity, source, enabled, publication_id) do
     %{
       participant_id: identity.participant_id,
@@ -134,11 +199,14 @@ defmodule ChalkSync.Stateholder.RoleTransitionPlannerPostgresTest do
     }
   end
 
-  defp demote(host, target, command_id, publications) do
+  defp demote(host, target, command_id, publications),
+    do: assign(host, target, command_id, "observer", publications)
+
+  defp assign(host, target, command_id, role, publications) do
     {:ok, command} =
       Command.new(command_id, :assign_roles, %{
         "participantId" => target.participant_id,
-        "role" => "observer"
+        "role" => role
       })
 
     Postgres.begin_role_transition(host, command, publications)
@@ -192,7 +260,7 @@ defmodule ChalkSync.Stateholder.RoleTransitionPlannerPostgresTest do
         """
         select external_operation_id from sync_external_operations
         where tenant_id = $1 and space_id = $2 and episode_id = $3
-          and parent_external_operation_id = $4 and source = $5
+          and parent_external_operation_id = $4 and source is not distinct from $5
         """,
         Scope.episode(episode) ++ [Scope.uuid(parent_id), source]
       ).rows

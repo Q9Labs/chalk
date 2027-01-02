@@ -10,7 +10,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-type boundEpisode struct{}
+type boundEpisode struct{ EpisodeProviders }
 
 func (boundEpisode) BindingOf(context.Context, utilities.ID, utilities.ID) (string, string, int64, error) {
 	return mediaplane.ProviderChalkSFU.SettingName(), "sfu-a", 1, nil

@@ -51,6 +51,13 @@ defmodule ChalkSync.MediaPlane do
               participant_id :: String.t(),
               source()
             ) :: outcome()
+  @doc "Stops everything the participant receives, unless its role allows it to subscribe again."
+  @callback close_subscriptions(
+              adapter :: term(),
+              operation_id :: String.t(),
+              EpisodeKey.t(),
+              participant_id :: String.t()
+            ) :: outcome()
   @callback remove_participant(
               adapter :: term(),
               operation_id :: String.t(),
