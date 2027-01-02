@@ -5,21 +5,17 @@ import "slices"
 type Scope string
 
 const (
-	ScopeTenantsRead   Scope = "tenants:read"
-	ScopeTenantsWrite  Scope = "tenants:write"
-	ScopeTenantsDelete Scope = "tenants:delete"
+	ScopeTenantsRead  Scope = "tenants:read"
+	ScopeTenantsWrite Scope = "tenants:write"
 
-	ScopeMembershipsRead   Scope = "memberships:read"
-	ScopeMembershipsWrite  Scope = "memberships:write"
-	ScopeMembershipsDelete Scope = "memberships:delete"
+	ScopeMembershipsRead  Scope = "memberships:read"
+	ScopeMembershipsWrite Scope = "memberships:write"
 
-	ScopeSpacesRead   Scope = "spaces:read"
-	ScopeSpacesWrite  Scope = "spaces:write"
-	ScopeSpacesDelete Scope = "spaces:delete"
+	ScopeSpacesRead  Scope = "spaces:read"
+	ScopeSpacesWrite Scope = "spaces:write"
 
-	ScopeEpisodesRead   Scope = "episodes:read"
-	ScopeEpisodesWrite  Scope = "episodes:write"
-	ScopeEpisodesDelete Scope = "episodes:delete"
+	ScopeEpisodesRead  Scope = "episodes:read"
+	ScopeEpisodesWrite Scope = "episodes:write"
 
 	ScopeFocusRead Scope = "focus:read"
 
@@ -30,10 +26,6 @@ const (
 	ScopeTranscriptionsRead   Scope = "transcriptions:read"
 	ScopeTranscriptionsWrite  Scope = "transcriptions:write"
 	ScopeTranscriptionsDelete Scope = "transcriptions:delete"
-
-	ScopeSigningKeysRead   Scope = "signing_keys:read"
-	ScopeSigningKeysWrite  Scope = "signing_keys:write"
-	ScopeSigningKeysDelete Scope = "signing_keys:delete"
 
 	ScopeAPIKeysRead   Scope = "api_keys:read"
 	ScopeAPIKeysWrite  Scope = "api_keys:write"
@@ -47,16 +39,12 @@ const (
 var AllScopes = []Scope{
 	ScopeTenantsRead,
 	ScopeTenantsWrite,
-	ScopeTenantsDelete,
 	ScopeMembershipsRead,
 	ScopeMembershipsWrite,
-	ScopeMembershipsDelete,
 	ScopeSpacesRead,
 	ScopeSpacesWrite,
-	ScopeSpacesDelete,
 	ScopeEpisodesRead,
 	ScopeEpisodesWrite,
-	ScopeEpisodesDelete,
 	ScopeFocusRead,
 	ScopeRecordingsRead,
 	ScopeRecordingsWrite,
@@ -64,9 +52,6 @@ var AllScopes = []Scope{
 	ScopeTranscriptionsRead,
 	ScopeTranscriptionsWrite,
 	ScopeTranscriptionsDelete,
-	ScopeSigningKeysRead,
-	ScopeSigningKeysWrite,
-	ScopeSigningKeysDelete,
 	ScopeAPIKeysRead,
 	ScopeAPIKeysWrite,
 	ScopeAPIKeysDelete,

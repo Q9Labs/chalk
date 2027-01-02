@@ -24,7 +24,7 @@ export async function createProofKey(run) {
   run.signal.throwIfAborted();
   const key = await run.ownerRequest("POST", `${run.tenantPath}/api-keys`, {
     name: run.label,
-    scopes: ["spaces:read", "spaces:write", "episodes:read", "episodes:write", "recordings:read", "transcriptions:read", "transcriptions:write"],
+    scopes: ["spaces:read", "spaces:write", "episodes:read", "episodes:write", "recordings:read", "recordings:write", "transcriptions:read", "transcriptions:write"],
     expires_at: new Date(Date.now() + 55 * 60 * 1000).toISOString(),
   });
   run.ownership = { keyId: key.api_key.id };

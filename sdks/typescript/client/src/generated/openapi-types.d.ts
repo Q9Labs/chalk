@@ -807,7 +807,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Request recording export */
+    /**
+     * Request recording export
+     * @description Starts the MP4 export of a finished recording, or returns the export it already has. Credentials need recordings:write.
+     */
     post: operations["requestRecordingExport"];
     delete?: never;
     options?: never;

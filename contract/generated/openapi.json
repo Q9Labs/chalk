@@ -7261,6 +7261,7 @@
     },
     "/v1/tenants/{tenant_id}/recordings/{recording_id}/export": {
       "post": {
+        "description": "Starts the MP4 export of a finished recording, or returns the export it already has. Credentials need recordings:write.",
         "operationId": "requestRecordingExport",
         "parameters": [
           {
