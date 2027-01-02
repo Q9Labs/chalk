@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,6 +205,17 @@ func (f *Fleet) Node(id string) (*Adapter, error) {
 	return nil, fmt.Errorf("%w: %w: node %q", mediaplane.ErrPlaneUnavailable, ErrUnknownNode, id)
 }
 
+// Nodes returns every node of the fleet, window nodes included.
+func (f *Fleet) Nodes() []*Adapter {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	nodes := slices.Clone(f.nodes)
+	for _, window := range f.windows {
+		nodes = append(nodes, window.adapter)
+	}
+	return nodes
+}
+
 // Allocation returns the adapter of the node an Episode is bound to, issued under the binding's
 // boot incarnation (empty when the caller has none) and generation. Every create, source control
 // and capture it sends names that generation, so the node refuses it once the Episode is retired
@@ -255,14 +267,8 @@ func (f *Fleet) Health(node string) (NodeHealth, bool) {
 // node keeps a record that says so, and it too is out of placement.
 func (f *Fleet) Probe(ctx context.Context) {
 	f.refreshWindows(ctx)
-	f.mu.Lock()
-	nodes := append([]*Adapter(nil), f.nodes...)
-	for _, window := range f.windows {
-		nodes = append(nodes, window.adapter)
-	}
-	f.mu.Unlock()
 	var wg sync.WaitGroup
-	for _, node := range nodes {
+	for _, node := range f.Nodes() {
 		wg.Go(func() { f.probeNode(ctx, node) })
 	}
 	wg.Wait()

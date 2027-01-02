@@ -34,10 +34,10 @@ type sourceKey struct {
 // while the current time is before until. A grant after a revoke or a lapsed lease
 // starts a new window, so packets held from the unauthorized time are never resent.
 // opens counts the windows the source has started, so inspection can tell each
-// window, and each gap between windows, apart.
+// window, and each gap between windows, apart. renewed is when its latest grant applied.
 type leaseWindow struct {
-	since, until int64
-	opens        uint64
+	since, until, renewed int64
+	opens                 uint64
 }
 
 // open reports whether a packet arriving now may be sent now.
@@ -235,7 +235,7 @@ func (n *Node) applySourceControls(request protocol.SourceControlRequest, result
 			n.trail(slog.LevelInfo, EventSourceLeaseLost, protocol.Scope{TenantID: request.TenantID, EpisodeID: request.EpisodeID, ParticipantID: control.ParticipantID}, "source", control.Source, "cause", "revoked", "revision", control.Revision)
 		default:
 			current := authority.window.Load()
-			window := &leaseWindow{since: current.since, until: now + int64(lease), opens: current.opens}
+			window := &leaseWindow{since: current.since, until: now + int64(lease), renewed: now, opens: current.opens}
 			if authority.revoked || !authority.allows(now, now) {
 				window.since = now
 				window.opens++

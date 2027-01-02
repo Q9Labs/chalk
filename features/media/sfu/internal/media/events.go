@@ -43,6 +43,7 @@ const (
 	EventSourceLeaseLost        = "sfu.source.lease_lost"
 	EventNegotiationFailed      = "sfu.negotiation.failed"
 	EventControlFailed          = "sfu.control.failed"
+	EventControlSilence         = "sfu.control.silence"
 	EventMediaIngress           = "sfu.media.ingress"
 	EventMediaEgress            = "sfu.media.egress"
 	EventMediaTransport         = "sfu.media.transport"
@@ -112,6 +113,7 @@ var EventFields = map[string][]string{
 	EventSourceLeaseLost:     {"source", "cause", "revision"},
 	EventNegotiationFailed:   {"step", "reason"},
 	EventControlFailed:       {"operation", "status", "code", "detail"},
+	EventControlSilence:      {"state", "held", "outage_ms"},
 	EventMediaIngress: {
 		"source", "media_kind", "mid", "packets", "bytes", "lost", "repaired", "nack_requested", "keyframe_repairs",
 		"pli_sent", "jitter_ms", "bitrate_bps", "layers", "layers_active", "held", "final",

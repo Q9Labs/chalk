@@ -46,7 +46,7 @@ func (w *apiWiring) startServersAndWorkers(signalCtx context.Context, server *ht
 		w.chalkSFU.Probe(signalCtx)
 		go w.chalkSFU.Watch(signalCtx)
 		// Chalk SFU nodes forward a source only while the API renews its grant.
-		go providerbridge.NewSourceLeases(postgres.NewSourceGrants(w.pool), w.chalkNodes).Run(signalCtx)
+		go providerbridge.NewSourceLeases(postgres.NewSourceGrants(w.pool), w.chalkNodes, providerbridge.LeasePassNodesOf(w.chalkSFU.Nodes)).Run(signalCtx)
 	}
 	if w.capturePlanWake != nil {
 		// One LISTEN connection per process wakes every capture plan wait.

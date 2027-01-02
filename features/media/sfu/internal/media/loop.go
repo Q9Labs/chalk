@@ -32,6 +32,7 @@ func (n *Node) run() {
 		case <-allocate.C:
 			n.allocate()
 		case <-health.C:
+			n.holdThroughSilence(monotonic())
 			n.guard.observePacer(pacerLoad{dropped: n.totals.counts.PacerDrops, sent: n.totals.out[classVideo].packets})
 			n.guard.tick()
 			n.pressure.stealSample(monotonic(), n.guard.recentSteal())
