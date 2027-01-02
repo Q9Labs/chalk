@@ -185,6 +185,9 @@ export class V1SyncClient implements V1CollaborationClient {
   restartTransport(): void {
     this.#recover("lifecycle transport deadline");
   }
+  dialNow(): void {
+    this.#timers.schedule("reconnect", () => this.#connect(), 0);
+  }
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
@@ -532,9 +535,9 @@ export class V1SyncClient implements V1CollaborationClient {
       });
     }, 0);
   }
-  async #authenticate(socket: V1Socket, pendingToken: Promise<string>): Promise<void> {
+  async #authenticate(socket: V1Socket, dialToken: () => Promise<string>): Promise<void> {
     try {
-      const token = await pendingToken;
+      const token = await dialToken();
       if (socket !== this.#socket) return;
       this.#phase = { phase: "recovering" };
       const baggage = baggageRejectingServers.has(this.#options.url) ? undefined : sessionBaggage();
@@ -890,10 +893,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#emit();
     if (!this.#transportAvailable) return;
     this.#timers.cancel("reconnect");
-    if (retryNow) {
-      this.#timers.schedule("reconnect", () => this.#connect(), 0);
-      return;
-    }
+    if (retryNow) return this.#timers.schedule("reconnect", () => this.#connect(), 0);
     const configuredDelay = this.#options.reconnectDelayMs;
     // Cover brief service restarts without a growing gap; sustained failures
     // still back off, and explicitly configured retry policies are unchanged.

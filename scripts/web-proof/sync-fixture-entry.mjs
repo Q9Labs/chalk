@@ -26,7 +26,18 @@ let dialCount = 0;
 globalThis.WebSocket = new Proxy(globalThis.WebSocket, {
   construct(target, args) { dialCount += 1; return Reflect.construct(target, args); }
 });
-const client = createSpaceClientForPlatform({ space: "fixture", baseUrl: location.origin, getAccess: async () => ({ subject: { tenant_id: "tenant-1", space_id: "space-1", episode_id: "episode-1", participant_id: participant, participant_generation: 1 }, sync: { token: token("chalk-sync"), expires_at: expires }, media: { token: token("chalk-media"), expires_at: expires, provider: "chalk_sfu", client_payload: { connectionId: "connection-1", iceServers: [], episodeRef: "episode-1", capabilities: {} } } }) }, { apiBaseUrl: location.origin, syncUrl: location.origin.replace("http", "ws") + "/v1/sync", whiteboardUrl: null, onConnectionDiagnostic: event => diagnostics.push(event) });
+const peers = [];
+globalThis.RTCPeerConnection = class extends globalThis.RTCPeerConnection {
+  constructor(...args) { super(...args); peers.push(this); }
+};
+/** The fixture has no SFU, so its media connection fails only when a proof says so. */
+globalThis.failMedia = () => {
+  for (const peer of peers) {
+    Object.defineProperty(peer, "connectionState", { configurable: true, value: "failed" });
+    peer.dispatchEvent(new Event("connectionstatechange"));
+  }
+};
+const client = createSpaceClientForPlatform({ space: "fixture", baseUrl: location.origin, getAccess: async () => { if (!navigator.onLine) throw new TypeError("Failed to fetch"); return { subject: { tenant_id: "tenant-1", space_id: "space-1", episode_id: "episode-1", participant_id: participant, participant_generation: 1 }, sync: { token: token("chalk-sync"), expires_at: expires }, media: { token: token("chalk-media"), expires_at: expires, provider: "chalk_sfu", client_payload: { connectionId: "connection-1", iceServers: [], episodeRef: "episode-1", capabilities: {} } } }; } }, { apiBaseUrl: location.origin, syncUrl: location.origin.replace("http", "ws") + "/v1/sync", whiteboardUrl: null, onConnectionDiagnostic: event => diagnostics.push(event) });
 const root = createRoot(document.getElementById("root"));
 `;
 }

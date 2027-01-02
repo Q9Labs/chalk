@@ -15,28 +15,31 @@ CONSTANTS
     MaxTerminal,       \* Sync terminal frames (episode_ended, participant_removed, ...)
     MaxRefreshFaults,  \* access refreshes that fail
     MaxLeaves,         \* Leave calls
-    SyncMayDie,        \* TRUE lets Sync go down and never come back
+    SyncMayDie,        \* TRUE lets Sync go down and never come back, and media after it
     RqRule,            \* "syncWins" = a queued sync recovery is never downgraded (the code), "overwrite" = the newest kind wins (finding F1)
     LeaveRule,         \* "stops" = Leave ends the recovery first (the code), "keepsRunning" = it runs on while Leave waits (finding F2)
-    GrantRule,         \* "failsOnExpiry" = a refresh that fails after the grant ran out fails the Connection (the code), "staysLive" = it retries for ever (finding F3)
+    GrantRule,         \* "failsOnExpiry" = a refresh that fails after the grant ran out fails the Connection unless media carries it (the code), "staysLive" = it retries for ever (finding F3)
     Break              \* "none", or a variant of the code that must break one rule
 
 VARIABLES
     conn, epoch, busy, q,                       \* actor: model.state, model.epoch, work in flight, queue
     syncP, term, mediaP, syncDead,              \* the world: Sync client phase and terminal reason, media phase
+    mediaDead, mediaLate,                       \* media that never comes back, and media down for longer than its own recovery window
     rq, fib, fibE, fibKind, pk, okS, okM,       \* recovery: recoveryQueued and the recovery fiber
     grant, rf,                                  \* access grant and refresh fiber
     sf, mf, tf, rfault, lvs,                    \* fault budgets spent
     leaveRan, endObserved, removalSeen, removedByHost, restartInLeave,  \* history for the rules
+    verdict,                                    \* history: the worst an outage verdict did, see OutageVerdict
     seat,                                       \* what the server says of the seat: "held", "lapsed" (lease ran out) or "taken" (removed, left)
     rejoins, takenBack                          \* lost-seat rejoins spent, and whether one ever took back a seat that had not lapsed
 
 coreV == <<conn, epoch, busy, q>>
-worldV == <<syncP, term, mediaP, syncDead>>
+downV == <<syncDead, mediaDead, mediaLate>>
+worldV == <<syncP, term, mediaP, downV>>
 recV == <<rq, fib, fibE, fibKind, pk, okS, okM>>
 accV == <<grant, rf>>
 budV == <<sf, mf, tf, rfault, lvs>>
-histV == <<leaveRan, endObserved, removalSeen, removedByHost, restartInLeave>>
+histV == <<leaveRan, endObserved, removalSeen, removedByHost, restartInLeave, verdict>>
 seatV == <<seat, rejoins, takenBack>>
 vars == <<coreV, worldV, recV, accV, budV, histV, seatV>>
 
@@ -61,17 +64,17 @@ TypeOK ==
     /\ seat \in {"held", "lapsed", "taken"} /\ rejoins \in 0..1 /\ takenBack \in BOOLEAN
     /\ conn \in ConnStates /\ epoch \in 0..(MaxEpoch + 2) /\ busy \in {"none", "join", "leave"}
     /\ \A i \in 1..Len(q) : q[i].t \in Items
-    /\ syncP \in SyncPhases /\ term \in Reasons /\ mediaP \in MediaPhases /\ syncDead \in BOOLEAN
+    /\ syncP \in SyncPhases /\ term \in Reasons /\ mediaP \in MediaPhases /\ syncDead \in BOOLEAN /\ mediaDead \in BOOLEAN /\ mediaLate \in BOOLEAN
     /\ rq \in Kinds /\ fib \in Stages /\ pk \in Kinds /\ fibKind \in Kinds /\ okS \in BOOLEAN /\ okM \in BOOLEAN
-    /\ grant \in Grants /\ rf \in Refreshes
+    /\ grant \in Grants /\ rf \in Refreshes /\ verdict \in {"none", "hasty", "overdue"}
 
 Init ==
     /\ conn = "idle" /\ epoch = 0 /\ busy = "none" /\ q = <<>>
-    /\ syncP = "stopped" /\ term = "none" /\ mediaP = "idle" /\ syncDead = FALSE
+    /\ syncP = "stopped" /\ term = "none" /\ mediaP = "idle" /\ syncDead = FALSE /\ mediaDead = FALSE /\ mediaLate = FALSE
     /\ rq = "none" /\ fib = "none" /\ fibE = 0 /\ fibKind = "none" /\ pk = "none" /\ okS = FALSE /\ okM = FALSE
     /\ grant = "none" /\ rf = "none"
     /\ sf = 0 /\ mf = 0 /\ tf = 0 /\ rfault = 0 /\ lvs = 0
-    /\ leaveRan = FALSE /\ endObserved = FALSE /\ removalSeen = FALSE /\ removedByHost = FALSE /\ restartInLeave = FALSE
+    /\ leaveRan = FALSE /\ endObserved = FALSE /\ removalSeen = FALSE /\ removedByHost = FALSE /\ restartInLeave = FALSE /\ verdict = "none"
     /\ seat = "held" /\ rejoins = 0 /\ takenBack = FALSE
 
 \* ---- Shared effects --------------------------------------------------------
@@ -81,7 +84,7 @@ FibIdle == /\ fib' = "none" /\ fibE' = 0 /\ fibKind' = "none" /\ pk' = "none" /\
 \* stopPorts (lifecycle.ts:350): rq cleared, scope closed (kills the fibers), clients stopped, grant cleared.
 StopPortsRq(r) ==
     /\ rq' = r /\ FibIdle
-    /\ syncP' = "stopped" /\ term' = "none" /\ mediaP' = "idle" /\ syncDead' = FALSE
+    /\ syncP' = "stopped" /\ term' = "none" /\ mediaP' = "idle" /\ syncDead' = FALSE /\ mediaDead' = FALSE /\ mediaLate' = FALSE
     /\ grant' = "none" /\ rf' = "none"
 StopPorts == StopPortsRq("none")
 
@@ -113,6 +116,13 @@ Ends(end, rest) ==
           /\ rejoins' = 1 /\ takenBack' = (takenBack \/ seat # "lapsed")
        \/ /\ conn' = end /\ q' = rest /\ UNCHANGED <<epoch, rejoins, takenBack>>
 
+\* mediaCarriesCall (lifecycle.ts): losing Sync or access alone leaves a call standing while its media is live, or dropped so
+\* recently that its own recovery window is still open.
+Carried == mediaP = "live" \/ ~mediaLate
+
+\* What an outage verdict did to the call: "hasty" ended one that media still carried, "overdue" kept one that nothing carried.
+OutageVerdict(ended) == verdict' = (IF ended /\ mediaP = "live" THEN "hasty" ELSE IF ~ended /\ ~Carried THEN "overdue" ELSE verdict)
+
 \* ---- The user ---------------------------------------------------------------
 
 UserJoin ==
@@ -135,7 +145,7 @@ CanTake(t) == busy = "none" /\ q # <<>> /\ q[1].t = t
 \* performJoin (lifecycle.ts): a new epoch, new clients, on a seat the server holds.
 NewCall ==
     /\ epoch' = epoch + 1 /\ conn' = "joining" /\ busy' = "join"
-    /\ syncP' = "connecting" /\ term' = "none" /\ mediaP' = "connecting" /\ syncDead' = FALSE
+    /\ syncP' = "connecting" /\ term' = "none" /\ mediaP' = "connecting" /\ syncDead' = FALSE /\ mediaDead' = FALSE /\ mediaLate' = FALSE
     /\ rq' = "none" /\ FibIdle
     /\ grant' = "fresh" /\ rf' = "none"
     /\ seat' = "held" /\ UNCHANGED <<rejoins, takenBack>>
@@ -146,7 +156,7 @@ ProcessJoin ==
     /\ UNCHANGED budV
     /\ IF conn \in {"idle", "left", "failed"}
        THEN /\ NewCall
-            /\ leaveRan' = FALSE /\ endObserved' = FALSE /\ removalSeen' = FALSE /\ removedByHost' = FALSE /\ restartInLeave' = FALSE
+            /\ leaveRan' = FALSE /\ endObserved' = FALSE /\ removalSeen' = FALSE /\ removedByHost' = FALSE /\ restartInLeave' = FALSE /\ verdict' = "none"
        ELSE UNCHANGED <<epoch, conn, busy, worldV, recV, accV, histV, seatV>>
 
 \* The join a lost seat queued. Leave cancels it (joinCancelled), so it keeps leaveRan.
@@ -185,7 +195,7 @@ ProcessSnapS ==
             /\ endObserved' = TRUE
             /\ removalSeen' = (removalSeen \/ term = "participant_removed")
             /\ removedByHost' = (removedByHost \/ term = "participant_removed")
-            /\ UNCHANGED <<leaveRan, restartInLeave>>
+            /\ UNCHANGED <<leaveRan, restartInLeave, verdict>>
        ELSE IF syncP = "terminal" /\ term = "participant_inactive"
        THEN \* settleTerminalSnapshot: rejoinLostSeat, else finishTerminalSnapshot (timed out)
             /\ Ends("left", Tail(q)) /\ UNCHANGED histV
@@ -193,7 +203,7 @@ ProcessSnapS ==
        THEN \* failForSnapshot(invalid_access) -> commitSnapshotFailure
             /\ Ends("failed", Tail(q))
             /\ removalSeen' = (removalSeen \/ term = "participant_removed")
-            /\ UNCHANGED <<leaveRan, endObserved, removedByHost, restartInLeave>>
+            /\ UNCHANGED <<leaveRan, endObserved, removedByHost, restartInLeave, verdict>>
        ELSE IF Active /\ syncP \in {"connecting", "recovering", "terminal"}
        THEN /\ Keep /\ RecoverPost("sync", rq, conn)
             /\ UNCHANGED <<worldV, accV, histV>>
@@ -232,7 +242,7 @@ ProcessFin ==
 \* The failure branch of the recovery loop (lifecycle.ts:722): failForSnapshot after a failure that cannot recover.
 ProcessFail ==
     /\ CanTake("fail")
-    /\ UNCHANGED <<busy, budV, leaveRan, restartInLeave, removedByHost>>
+    /\ UNCHANGED <<busy, budV, leaveRan, restartInLeave, removedByHost, verdict>>
     /\ IF q[1].e = epoch /\ Active
        THEN /\ IF q[1].o = "episode_ended"
                THEN Keep /\ conn' = "left" /\ StopPorts
@@ -241,14 +251,15 @@ ProcessFail ==
             /\ removalSeen' = (removalSeen \/ q[1].o = "participant_removed")
        ELSE Keep /\ UNCHANGED <<conn, worldV, recV, accV, endObserved, removalSeen>>
 
-\* Exhaustion handler (lifecycle.ts:730): a sync plan with Sync live hands over to media; a sync plan with Sync
-\* down fails the Connection; a media plan only reports and keeps going in the background.
+\* Exhaustion handler (recoveryExhausted): a sync plan with Sync live hands over to media; a sync plan with Sync
+\* down fails the Connection unless media carries the call, which then keeps trying in the background; a media plan only
+\* reports and keeps going in the background.
 ProcessExh ==
     /\ CanTake("exh")
-    /\ UNCHANGED <<busy, budV, histV>>
-    /\ IF q[1].e = epoch /\ Active /\ pk = "sync" /\ syncP # "live"
-       THEN Ends("failed", Tail(q))
-       ELSE /\ Keep /\ UNCHANGED <<conn, worldV, accV>>
+    /\ UNCHANGED <<busy, budV, leaveRan, endObserved, removalSeen, removedByHost, restartInLeave>>
+    /\ IF q[1].e = epoch /\ Active /\ pk = "sync" /\ syncP # "live" /\ (~Carried \/ Break = "sync_loss_ends_held") /\ Break # "held_forever"
+       THEN Ends("failed", Tail(q)) /\ OutageVerdict(TRUE)
+       ELSE /\ Keep /\ UNCHANGED <<conn, worldV, accV, verdict>>
             /\ rq' = (IF q[1].e = epoch /\ Active /\ pk = "sync" /\ syncP = "live" THEN "media" ELSE rq)
             /\ fib' = (IF fib = "waitExh" THEN "afterExh" ELSE fib)
             /\ UNCHANGED <<fibE, fibKind, pk, okS, okM>>
@@ -256,7 +267,7 @@ ProcessExh ==
 \* restartSync's enqueue (lifecycle.ts:869): a new Sync client replaces the dead one.
 ProcessRest ==
     /\ CanTake("rest")
-    /\ UNCHANGED <<epoch, busy, budV, histV, conn, rq, accV, syncDead, mediaP>>
+    /\ UNCHANGED <<epoch, busy, budV, histV, conn, rq, accV, downV, mediaP>>
     /\ IF q[1].e = epoch /\ Active
        THEN /\ q' = PushSnap(Tail(q), "snapS")
             /\ syncP' = "connecting" /\ term' = "none"
@@ -271,7 +282,7 @@ ProcessRest ==
 ProcessLeave ==
     /\ CanTake("leave")
     /\ q' = Tail(q)
-    /\ UNCHANGED <<epoch, worldV, accV, budV, endObserved, removalSeen, removedByHost, restartInLeave>>
+    /\ UNCHANGED <<epoch, worldV, accV, budV, endObserved, removalSeen, removedByHost, restartInLeave, verdict>>
     /\ IF conn \in {"idle", "left"} \/ (Break = "leave_ignored" /\ conn = "reconnecting")
        THEN UNCHANGED <<conn, busy, recV, leaveRan>>
        ELSE /\ conn' = "leaving" /\ busy' = "leave" /\ leaveRan' = TRUE
@@ -284,22 +295,23 @@ LeaveEnds ==
 
 \* The refresh result (lifecycle.ts:326): invalid access fails the Connection; unavailable retries with backoff,
 \* timed to land when the grant runs out. A refresh that fails once the grant has run out fails the Connection with
-\* access_unavailable (GrantRule "failsOnExpiry"). The lifecycle only learns that the grant ran out from that
-\* failed refresh, so under "failsOnExpiry" the model has no separate expired state to sit live on.
+\* access_unavailable (GrantRule "failsOnExpiry") unless media carries the call, which then keeps asking.
 ProcessRefr ==
     /\ CanTake("refr")
-    /\ UNCHANGED <<busy, budV, histV>>
+    /\ UNCHANGED <<busy, budV, leaveRan, endObserved, removalSeen, removedByHost, restartInLeave>>
     /\ IF q[1].e = epoch /\ Active
        THEN IF q[1].o = "ok"
-            THEN /\ Keep /\ grant' = "fresh" /\ rf' = "sleep" /\ UNCHANGED <<conn, worldV, recV>>
+            THEN /\ Keep /\ grant' = "fresh" /\ rf' = "sleep" /\ UNCHANGED <<conn, worldV, recV, verdict>>
             ELSE IF q[1].o = "unavailable"
-            THEN \/ /\ Keep /\ rf' = "sleep" /\ UNCHANGED <<conn, worldV, recV, grant>>
-                 \/ /\ GrantRule = "failsOnExpiry" /\ grant = "stale"
-                    /\ Ends("failed", Tail(q))
-            ELSE IF Break = "refresh_invalid_retries"
-            THEN /\ Keep /\ grant' = "revoked" /\ rf' = "sleep" /\ UNCHANGED <<conn, worldV, recV>>
-            ELSE Ends("failed", Tail(q))
-       ELSE Keep /\ UNCHANGED <<conn, worldV, recV, accV>>
+            THEN IF grant = "expired" /\ GrantRule = "failsOnExpiry" /\ (~Carried \/ Break = "expiry_ends_held")
+                 THEN Ends("failed", Tail(q)) /\ OutageVerdict(TRUE)
+                 ELSE /\ Keep /\ rf' = "sleep" /\ UNCHANGED <<conn, worldV, recV, grant>>
+                      /\ IF grant = "expired" THEN OutageVerdict(FALSE) ELSE UNCHANGED verdict
+            ELSE /\ UNCHANGED verdict
+                 /\ IF Break = "refresh_invalid_retries"
+                    THEN /\ Keep /\ grant' = "revoked" /\ rf' = "sleep" /\ UNCHANGED <<conn, worldV, recV>>
+                    ELSE Ends("failed", Tail(q))
+       ELSE Keep /\ UNCHANGED <<conn, worldV, recV, accV, verdict>>
 
 \* ---- Recovery fiber (lifecycle.ts:697-753) ---------------------------------
 
@@ -344,14 +356,14 @@ AttemptRestartMedia ==
     /\ mediaP' = "recovering" /\ q' = PushSnap(q, "snapM")
     /\ okM' = FALSE
     /\ restartInLeave' = (restartInLeave \/ conn = "leaving")
-    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, rq, fib, fibE, fibKind, pk, okS, accV, budV, leaveRan, endObserved, removalSeen, removedByHost>>
+    /\ UNCHANGED <<conn, epoch, busy, syncP, term, downV, rq, fib, fibE, fibKind, pk, okS, accV, budV, leaveRan, endObserved, removalSeen, removedByHost, verdict>>
 
 \* recoverSync: a terminal Sync client that may recover is replaced (access.getSyncToken, then createSyncClient).
 AttemptRestartSync ==
     /\ fib = "attempt" /\ syncP = "terminal" /\ term = "transient"
     /\ q' = Append(q, Item("rest", fibE, "none")) /\ fib' = "waitRest"
     /\ restartInLeave' = (restartInLeave \/ conn = "leaving")
-    /\ UNCHANGED <<conn, epoch, busy, worldV, rq, fibE, fibKind, pk, okS, okM, accV, budV, leaveRan, endObserved, removalSeen, removedByHost>>
+    /\ UNCHANGED <<conn, epoch, busy, worldV, rq, fibE, fibKind, pk, okS, okM, accV, budV, leaveRan, endObserved, removalSeen, removedByHost, verdict>>
 
 AttemptSucceeds ==
     /\ fib = "attempt" /\ okS /\ okM
@@ -386,7 +398,7 @@ BackoffWakes ==
 
 \* The refresh fiber wakes before the grant runs out, so a grant only expires after a refresh has failed.
 GrantAges ==
-    /\ Active /\ grant \in {"fresh", "stale"} /\ (grant = "fresh" \/ (rfault > 0 /\ GrantRule = "staysLive"))
+    /\ Active /\ grant \in {"fresh", "stale"} /\ (grant = "fresh" \/ rfault > 0)
     /\ grant' = (IF grant = "fresh" THEN "stale" ELSE "expired")
     /\ UNCHANGED <<coreV, worldV, recV, rf, budV, histV>>
 
@@ -409,22 +421,22 @@ RefreshReturns ==
 SyncDials ==
     /\ syncP = "connecting" /\ ~syncDead
     /\ syncP' = "recovering" /\ q' = PushSnap(q, "snapS")
-    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, syncDead, recV, accV, budV, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, downV, recV, accV, budV, histV>>
 
 SyncWelcome ==
     /\ syncP = "recovering" /\ ~syncDead
     /\ syncP' = "live" /\ q' = PushSnap(q, "snapS")
-    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, syncDead, recV, accV, budV, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, downV, recV, accV, budV, histV>>
 
 SyncDrops ==
     /\ syncP \in {"live", "recovering"} /\ sf < MaxSyncFaults
     /\ syncP' = "connecting" /\ q' = PushSnap(q, "snapS") /\ sf' = sf + 1
-    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, syncDead, recV, accV, mf, tf, rfault, lvs, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, downV, recV, accV, mf, tf, rfault, lvs, histV>>
 
 SyncDies ==
     /\ SyncMayDie /\ ~syncDead /\ syncP \in {"live", "recovering"} /\ sf < MaxSyncFaults
     /\ syncP' = "connecting" /\ syncDead' = TRUE /\ q' = PushSnap(q, "snapS") /\ sf' = sf + 1
-    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, recV, accV, mf, tf, rfault, lvs, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, term, mediaP, mediaDead, mediaLate, recV, accV, mf, tf, rfault, lvs, histV>>
 
 \* A terminal frame fixes what the server says of the seat. Sync reports a lapsed seat and one taken away while the
 \* client was not listening alike, as participant_inactive.
@@ -440,7 +452,7 @@ SyncTerminates ==
          (syncP' = "terminal" /\ term' = r /\ seat' \in SeatAfter(r))
     /\ UNCHANGED <<rejoins, takenBack>>
     /\ q' = PushSnap(q, "snapS") /\ tf' = tf + 1
-    /\ UNCHANGED <<conn, epoch, busy, mediaP, syncDead, recV, accV, sf, mf, rfault, lvs, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, mediaP, downV, recV, accV, sf, mf, rfault, lvs, histV>>
 
 \* The server can let the seat go, or a host can take it, before the client hears of it (or without it ever hearing).
 SeatEnds ==
@@ -451,22 +463,34 @@ SeatEnds ==
 MediaConnects ==
     /\ mediaP = "connecting"
     /\ mediaP' = "live" /\ q' = PushSnap(q, "snapM")
-    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, recV, accV, budV, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, syncP, term, downV, recV, accV, budV, histV>>
 
 MediaDrops ==
     /\ mediaP = "live" /\ mf < MaxMediaFaults
     /\ mediaP' = "recovering" /\ q' = PushSnap(q, "snapM") /\ mf' = mf + 1
-    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, recV, accV, sf, tf, rfault, lvs, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, syncP, term, downV, recV, accV, sf, tf, rfault, lvs, histV>>
+
+\* A network gone for good takes media after Sync. Media gone alone never ends a call, so it is not a case of its own.
+MediaDies ==
+    /\ syncDead /\ ~mediaDead /\ mediaP \in {"live", "recovering"}
+    /\ mediaP' = "recovering" /\ mediaDead' = TRUE /\ q' = PushSnap(q, "snapM")
+    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, mediaLate, recV, accV, budV, histV>>
 
 MediaHeals ==
-    /\ mediaP = "recovering"
-    /\ mediaP' = "live" /\ q' = PushSnap(q, "snapM")
-    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, recV, accV, budV, histV>>
+    /\ mediaP = "recovering" /\ ~mediaDead
+    /\ mediaP' = "live" /\ mediaLate' = FALSE /\ q' = PushSnap(q, "snapM")
+    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, mediaDead, recV, accV, budV, histV>>
 
 MediaFails ==
-    /\ mediaP = "recovering"
+    /\ mediaP = "recovering" /\ ~mediaDead
     /\ mediaP' = "failed" /\ q' = PushSnap(q, "snapM")
-    /\ UNCHANGED <<conn, epoch, busy, syncP, term, syncDead, recV, accV, budV, histV>>
+    /\ UNCHANGED <<conn, epoch, busy, syncP, term, downV, recV, accV, budV, histV>>
+
+\* MEDIA_RECOVERY_TIMEOUT_MS after media stopped being live (mediaLostAt).
+MediaRunsLate ==
+    /\ mediaP \in {"recovering", "failed"} /\ ~mediaLate
+    /\ mediaLate' = TRUE
+    /\ UNCHANGED <<coreV, syncP, term, mediaP, syncDead, mediaDead, recV, accV, budV, histV>>
 
 \* `Same` leaves the seat alone; the other actions say what becomes of it.
 Same(action) == action /\ UNCHANGED seatV
@@ -480,7 +504,7 @@ Next ==
     \/ Same(AttemptSucceeds) \/ Same(AttemptFatal) \/ Same(AttemptExhausted) \/ Same(AfterExh) \/ Same(BackoffWakes)
     \/ Same(GrantAges) \/ Same(RefreshStarts) \/ Same(RefreshReturns)
     \/ Same(SyncDials) \/ Same(SyncWelcome) \/ Same(SyncDrops) \/ Same(SyncDies) \/ SyncTerminates \/ SeatEnds
-    \/ Same(MediaConnects) \/ Same(MediaDrops) \/ Same(MediaHeals) \/ Same(MediaFails)
+    \/ Same(MediaConnects) \/ Same(MediaDrops) \/ Same(MediaDies) \/ Same(MediaHeals) \/ Same(MediaFails) \/ Same(MediaRunsLate)
 
 \* Everything the code does by itself must eventually happen. A Sync or media client that keeps trying
 \* eventually connects (strong fairness, because a media that fails between tries is only intermittently
@@ -494,7 +518,7 @@ Fair ==
     /\ WF_vars(Same(AttemptRestartMedia)) /\ WF_vars(Same(AttemptRestartSync)) /\ WF_vars(Same(AttemptSucceeds))
     /\ WF_vars(Same(AttemptFatal)) /\ WF_vars(Same(AttemptExhausted)) /\ WF_vars(Same(AfterExh)) /\ WF_vars(Same(BackoffWakes))
     /\ WF_vars(Same(RefreshStarts)) /\ WF_vars(Same(RefreshReturns))
-    /\ SF_vars(Same(SyncDials)) /\ SF_vars(Same(SyncWelcome)) /\ SF_vars(Same(MediaConnects)) /\ SF_vars(Same(MediaHeals))
+    /\ SF_vars(Same(SyncDials)) /\ SF_vars(Same(SyncWelcome)) /\ SF_vars(Same(MediaConnects)) /\ SF_vars(Same(MediaHeals)) /\ WF_vars(Same(MediaRunsLate))
 
 Spec == Init /\ [][Next]_vars
 LiveSpec == Spec /\ Fair
@@ -521,17 +545,24 @@ RemovalReported == (removalSeen /\ conn \in {"left", "failed"}) => removedByHost
 
 \* An access grant the server rejected never leaves the client live.
 RevokedGrantNotLive == grant = "revoked" => ~Active
-\* An expired grant (the refresh keeps failing) never leaves the client live.
-ExpiredGrantNotLive == grant = "expired" => conn # "live"
+\* An expired grant (the refresh keeps failing) leaves the client live only while media is live, or while its drop is being
+\* handled. Once media no longer carries the call, the next refresh that fails ends it.
+ExpiredGrantNotLive ==
+    /\ (grant = "expired" /\ conn = "live") => (mediaP = "live" \/ rq # "none" \/ Has("snapM"))
+    /\ verdict # "overdue"
+
+\* A call whose media is live never ends because Sync or access is away. Only an answer ends it: a final Sync frame,
+\* refused access, or Leave.
+HeldCallSurvives == verdict # "hasty"
 
 \* The client joins again by itself only on a seat whose lease ran out, never on one a host removed or someone left.
 TakenSeatStaysOut == ~takenBack
 \* Once a rejoin is queued, nothing left over from the old seat ends the call before it runs.
 OldSeatCannotEndRejoin == Has("rejoin") => conn \in {"reconnecting", "leaving", "left"}
 
-\* A recovery that is under way ends: live again, failed, or left. With SyncMayDie this says that a Sync
-\* that never comes back ends the Connection, whichever transport complained last.
-RecoveryEnds == (conn = "reconnecting") ~> (conn # "reconnecting")
+\* A recovery that is under way ends: live again, failed, or left. With SyncMayDie this says that a Sync that never comes
+\* back ends the Connection once media is gone too, whichever transport complained last. Only live media may keep it waiting.
+RecoveryEnds == (conn = "reconnecting") ~> (conn # "reconnecting" \/ (syncP # "live" /\ mediaP = "live"))
 
 \* A queued Leave always ends the call, whatever was queued or running around it.
 LeaveEndsCall == Has("leave") ~> (conn \in {"idle", "left"})

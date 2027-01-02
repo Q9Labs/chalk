@@ -110,4 +110,14 @@ describe("V1SyncClient dial deadline", () => {
     await redial(harness);
     expect(await dialAllowance(harness)).toBe(30_000);
   });
+
+  it("says hello on the socket that opens as an outage ends, though the token fetch of that dial failed during it", async () => {
+    let reachable = false;
+    const harness = await started({ token: async () => (reachable ? "token" : Promise.reject(new Error("The access service is unreachable"))) });
+    reachable = true;
+    harness.sockets[0]!.open();
+    await settle();
+    expect(harness.sockets[0]!.closeCalls).toEqual([]);
+    expect(harness.sockets[0]!.frames()).toMatchObject([{ type: "hello", token: "token" }]);
+  });
 });
