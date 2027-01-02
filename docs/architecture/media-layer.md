@@ -54,7 +54,7 @@ Capacity is a packet budget per node size in [node.json](../../features/media/sf
 
 ## What it does not do
 
-- **A live Episode never moves off a healthy node.** The host guard and drain stop new Episodes only, and the API moves an Episode only when its node is lost. An unbooked class that outgrows the room left on its node has joins refused even when another node is empty.
+- **A live Episode never moves off a healthy node.** The host guard and drain stop new Episodes only, and the API moves an Episode only when its node is lost, or drains and holds nothing of the Episode any more. An unbooked class that outgrows the room left on its node has joins refused even when another node is empty.
 - **An Episode never spans nodes.** One class cannot be larger than one node admits, and every Participant connects to that node from wherever they are.
 - **There is no node above 2 vCPU.** The node size table has those two sizes and nothing larger is measured.
 - **Nothing caps the cameras a Participant receives or mutes silence.** Every tile on screen gets its video, and Opus keeps sending while nobody speaks.

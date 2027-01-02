@@ -44,6 +44,9 @@ const (
 	// LossRestarted: the node answers with another boot incarnation than the binding's, so
 	// it holds nothing of the Episode.
 	LossRestarted LossReason = "node_restarted"
+	// LossDraining: the node drains for a restart and holds no Participant of the Episode, so it refuses the next join
+	// as a new Episode (see Node.register in the SFU).
+	LossDraining LossReason = "node_draining"
 )
 
 // Recovery outcomes, the second metric label.
