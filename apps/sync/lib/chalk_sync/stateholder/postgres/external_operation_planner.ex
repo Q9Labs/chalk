@@ -17,6 +17,16 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationPlanner do
 
   @max_pending_operations 2_048
 
+  # `start_episode` is reserved. A join starts an Episode, so the Episode of a live socket has
+  # already started. The answer never changes, so it needs no receipt, and the receipt table takes none.
+  def accept_transaction(_connection, _identity, %{name: :start_episode} = operation) do
+    %OperationDecision{
+      request_key: operation.request_key,
+      result: :rejected,
+      reason: :invalid_state
+    }
+  end
+
   def accept_transaction(connection, identity, operation) do
     Transaction.configure(connection)
     control = Authority.lock_control(connection, identity.episode)

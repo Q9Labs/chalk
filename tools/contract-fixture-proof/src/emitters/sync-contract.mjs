@@ -312,6 +312,11 @@ function validateSyncContractDocument(value) {
   if (JSON.stringify(capabilities) !== JSON.stringify(expectedCapabilities)) {
     throw new Error("Invalid sync v1 contract: capability namespace must be the closed contract set");
   }
+  // A reserved capability stays valid in a stored role, but nothing checks it.
+  const reservedCapabilities = requireArrayProperty(value, "reservedCapabilities", "reserved capabilities are required");
+  if (reservedCapabilities.some((capability) => !capabilities.includes(capability))) {
+    throw new Error("Invalid sync v1 contract: reserved capabilities must be in the capability namespace");
+  }
   const policy = requireObjectProperty(value, "policy", "policy is required");
   if (JSON.stringify(policy.defaultRoles) !== JSON.stringify(["owner", "collaborator", "observer"])) {
     throw new Error("Invalid sync v1 contract: default roles must be owner, collaborator, and observer");

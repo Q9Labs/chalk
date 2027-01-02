@@ -6,6 +6,7 @@ import type { SetAdmissionPolicyCommandFrame, SyncV1ServerFrame } from "../gener
 import type { ClientMediaPlane, MediaPlaneOutcome, MediaPlaneResult, MediaPlaneTarget, MediaPublication, MediaSource } from "../media/plane";
 import type { ChalkChatReactionInput, ChalkChatReactions, ChalkChatMessage, ChalkChatPageResult, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent, ChalkSendChatMessageInput, ChalkSyncV1CollaborationCapability } from "../collaboration/types";
 import type { SyncClock, SyncIdGenerator, SyncLifecycle, SyncSocket, SyncWebSocketFactory } from "./types";
+/** `startEpisode`, `manageMembers` and `clearSpaceContent` are reserved: a role may hold them, and nothing checks them. */
 export const V1_CAPABILITIES = [
   "publishAudio",
   "publishVideo",

@@ -209,6 +209,7 @@
     "focus.manage",
     "focus.exempt"
   ],
+  "reservedCapabilities": ["startEpisode", "manageMembers", "clearSpaceContent"],
   "policy": {
     "defaultRoles": ["owner", "collaborator", "observer"],
     "defaultRoleCapabilities": {
