@@ -167,8 +167,8 @@ an already pinned snapshot to a region added since it was built.
 The controller refuses to start while the pinned snapshot is missing from a
 region, so the release fails rather than strand a region. A release that moves
 the SFU no longer waits for or interrupts any class on a controller-kept node.
-The live-call guard (`allow_live_calls`) still applies: the API and Sync restart
-on every deploy.
+The live-call guard (`allow_live_calls`) still applies to static nodes, whose
+restart cuts sound and video (`docs/managed-release.md`).
 
 ### Moving from static standing nodes
 
