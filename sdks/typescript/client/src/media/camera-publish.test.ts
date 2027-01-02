@@ -18,10 +18,10 @@ function cameraInit(h: ReturnType<typeof createHarness>): RTCRtpTransceiverInit 
   return init!;
 }
 
-it("publishes one camera stream on a WebRTC implementation without camera simulcast", async () => {
+it("holds a camera to 900 kbps on a WebRTC implementation without camera simulcast", async () => {
   const h = createHarness({ cameraSimulcast: false });
   await publishCamera(h);
-  expect(cameraInit(h).sendEncodings).toBeUndefined();
+  expect(cameraInit(h).sendEncodings).toEqual([{ maxBitrate: 900_000 }]);
 });
 
 it("keeps the camera simulcast layers on a WebRTC implementation that supports them", async () => {
