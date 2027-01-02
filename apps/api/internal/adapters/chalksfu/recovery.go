@@ -248,14 +248,6 @@ func (a *Adapter) WithFence(fence func(context.Context) error) *Adapter {
 	return &fenced
 }
 
-// WithMove returns an adapter that places the Episode again when a draining node refuses a join because nobody of the
-// Episode is on it any more. move answers the adapter of the Episode's new node.
-func (a *Adapter) WithMove(move func(context.Context) (*Adapter, error)) *Adapter {
-	moving := *a
-	moving.move = move
-	return &moving
-}
-
 // checkIncarnation refuses a node's answer from an incarnation other than the one the
 // Episode is bound to.
 func (a *Adapter) checkIncarnation(answered string) error {

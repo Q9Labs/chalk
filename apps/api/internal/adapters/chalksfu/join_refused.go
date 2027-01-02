@@ -10,6 +10,14 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 )
 
+// WithMove returns an adapter that places the Episode again when a draining node refuses a join because nobody of the
+// Episode is on it any more. move answers the adapter of the Episode's new node.
+func (a *Adapter) WithMove(move func(context.Context) (*Adapter, error)) *Adapter {
+	moving := *a
+	moving.move = move
+	return &moving
+}
+
 // joinRefused answers a join its node refused: on the Episode's next node when this one drains or the Episode moved
 // away under the join, else with what the caller should do about it. When no node takes the Episode the caller waits
 // and asks again: a draining node opens as soon as it has restarted.
