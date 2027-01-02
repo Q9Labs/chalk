@@ -54,7 +54,7 @@ BreakNames == {
     "rt_skips_provider",             \* external_operation_consumer.ex dispatches role_transition_source_stop as local
     "rem_skips_provider",            \* ... dispatches remove_participant as local
     "end_skips_provider",            \* ... dispatches end operations as local
-    "rem_skips_close",               \* apps/api sfu_executor.go confirms a remove on the revoke alone
+    "rem_skips_close",               \* apps/api sfu_remove.go confirms a remove on the revoke alone
     "close_leaves_fence",            \* the SFU's RemoveParticipant closes the session but does not raise the fence
     "grant_settles_stop",            \* publication_grants.ex complete_transaction settles the pending source stop when a grant fails
     "rt_gives_up",                   \* external_operation_consumer.ex fails a source stop after @max_attempts, as it does the other operations
@@ -474,7 +474,7 @@ ProviderRuns(o) ==
                    gans, sess, fence, fOwner, st, orev, att, claim, osent,
                    why, applied, nop, nph, natt>>
 
-(* A remove, first step (sfu_executor.go, revokeSources): the provider     *)
+(* A remove, first step (sfu_remove.go, stopParticipant): the provider     *)
 (* revokes the source. Nobody hears an answer yet. When the API fails      *)
 (* between the steps, a retry goes on from here.                           *)
 ProviderRevokes ==

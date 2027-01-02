@@ -58,7 +58,7 @@
         "apps/sync/lib/chalk_sync/stateholder/postgres/sql/publication_grants.ex",
         "apps/sync/lib/chalk_sync/stateholder/postgres/sql/role_transition_planner.ex",
         "apps/sync/test/chalk_sync/external_operations_findings_test.exs",
-        "apps/api/internal/providerbridge/sfu_executor.go",
+        "apps/api/internal/providerbridge/sfu_remove.go",
         "features/media/sfu/internal/media/node_create.go",
         "features/media/sfu/internal/media/node_remove.go"
       ]

@@ -44,12 +44,9 @@ type EpisodeProviders interface {
 // closes tracks, ends one Participant's session and ends the Episode's sessions and reservations.
 type ChalkNode interface {
 	TrackCloser
+	ParticipantCloser
 	EndEpisodeSessions(context.Context, mediaplane.EndEpisodeInput) ([]mediaplane.SessionOutcome, error)
 	ControlSources(context.Context, mediaplane.ControlSourcesInput) ([]mediaplane.SourceControlResult, error)
-	// CloseParticipant closes the Participant's session at the scope's generation or an older one
-	// and refuses a later create at those. It succeeds when there is none, and returns
-	// ErrUnsupportedOperation from a node too old to do it.
-	CloseParticipant(context.Context, mediaplane.Scope) error
 }
 
 // ChalkNodes returns the control surface of the SFU node an Episode is bound to, issued under the
@@ -166,11 +163,7 @@ func (e SFUExecutor) execute(ctx context.Context, input provideroperations.Opera
 		}
 	}
 	if chalk != nil && input.Effect != provideroperations.EffectEndEpisode && input.ControlRevision > 0 {
-		revoked := e.revokeSources(ctx, chalk, input)
-		if input.Effect != provideroperations.EffectRemoveParticipant || !delivered(revoked) {
-			return revoked
-		}
-		return closeRemovedParticipant(ctx, chalk, input, revoked)
+		return e.stopParticipant(ctx, chalk, input)
 	}
 
 	snapshot, err := e.publications.Latest(ctx, input.TenantID, input.EpisodeID)
@@ -300,11 +293,10 @@ func (e SFUExecutor) execute(ctx context.Context, input provideroperations.Opera
 	return ExecutionResult{Outcome: provideroperations.OutcomeConfirmed}
 }
 
-// revokeSources fences the sources on the Chalk SFU, which stops forwarding and closes
-// the publications admitted before the revoke. A track a newer grant admitted stays
-// open, so the executor records as closed only the tracks the node reports and never
-// follows the revoke with a close of its own. A record a lost response leaves open is
-// settled by remote track reconciliation.
+// revokeSources fences the sources on the Chalk SFU, which stops forwarding and closes the
+// publications admitted before the revoke. A track a newer grant admitted stays open, so the executor
+// records as closed only the tracks the node reports and never follows the revoke with a track close
+// of its own. A record a lost response leaves open is settled by remote track reconciliation.
 func (e *SFUExecutor) revokeSources(ctx context.Context, chalk ChalkNode, input provideroperations.OperationInput) ExecutionResult {
 	applied, closed, result := controlSources(ctx, chalk, input, mediaplane.SourceRevoke)
 	if result != nil {
@@ -339,31 +331,6 @@ func (e *SFUExecutor) revokeSources(ctx context.Context, chalk ChalkNode, input 
 		}
 	}
 	return ExecutionResult{Outcome: provideroperations.OutcomeConfirmed}
-}
-
-func delivered(result ExecutionResult) bool {
-	return result.Outcome == provideroperations.OutcomeConfirmed || result.Outcome == provideroperations.OutcomeSatisfied
-}
-
-// closeRemovedParticipant ends the removed Participant's session, so a client that ignores the
-// removal stops receiving too. It runs after the revoke, which reports the tracks it closed, and the
-// removal is confirmed only once both are done. A node that predates the route confirms on the
-// revoke alone, because a retry could not close the session there either.
-func closeRemovedParticipant(ctx context.Context, chalk ChalkNode, input provideroperations.OperationInput, revoked ExecutionResult) ExecutionResult {
-	err := chalk.CloseParticipant(ctx, mediaplane.Scope{
-		TenantID: input.TenantID.String(), EpisodeID: input.EpisodeID.String(),
-		ParticipantID: input.ParticipantID.String(), Generation: input.ParticipantGeneration,
-	})
-	if errors.Is(err, mediaplane.ErrUnsupportedOperation) {
-		slog.WarnContext(ctx, "SFU node cannot close a removed participant's session", "operation_id", input.OperationID, "effect", input.Effect, "stage", "close_participant", "error_code", "unsupported_effect")
-		return revoked
-	}
-	if err != nil {
-		result := providerExecutionFailure(err)
-		slog.WarnContext(ctx, "Provider media cleanup failed", "operation_id", input.OperationID, "effect", input.Effect, "stage", "close_participant", "error_code", result.Reason)
-		return result
-	}
-	return revoked
 }
 
 // bound resolves the Episode's Chalk SFU node. Historical providers are not executed.

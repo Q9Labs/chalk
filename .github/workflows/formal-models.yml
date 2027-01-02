@@ -28,6 +28,7 @@ on:
       - apps/api/internal/capturesignaling/**
       - apps/api/internal/httpapi/telemetry.go
       - apps/api/internal/providerbridge/sfu_executor.go
+      - apps/api/internal/providerbridge/sfu_remove.go
       - apps/api/internal/publicinviteapp/**
       - apps/api/internal/publicinvites/**
       - apps/api/internal/recorderfleet/**
